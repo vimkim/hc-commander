@@ -1,0 +1,286 @@
+"""Read-only snapshot loader combining state.db, hc terminals, and WebContributor plugins."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from hc_commander.config import CommanderConfig
+from hc_commander.domain.models import CommanderError, to_jsonable
+from hc_commander.plugins.api import PLUGIN_API_VERSION, PluginRegistry
+from hc_commander.runtime.daemon import get_auto_status
+from hc_commander.runtime.ops import collect_signals
+from hc_commander.store.repo import StateRepo
+from hc_commander.transport.hc_client import HcClient
+
+__all__ = [
+    "load_web_status",
+    "load_web_terminals",
+    "load_web_decisions",
+    "load_web_commands",
+    "load_web_audit",
+    "load_web_plugins",
+]
+
+
+def _open_ro_if_exists(state_dir: Path) -> StateRepo | None:
+    db_path = state_dir / "state.db"
+    if not db_path.exists():
+        return None
+    return StateRepo(db_path, readonly=True)
+
+
+def _fetch_live_terminals(
+    session: str | None,
+    socket_path: str | None,
+) -> tuple[list[dict[str, Any]], list[Any], str]:
+    try:
+        with HcClient(session=session, socket_path=socket_path, timeout=5.0) as client:
+            targets = client.list_terminals(all=False)
+            targets.sort(key=lambda t: (t.attention_rank, t.group or "", t.address))
+            rows = [
+                {
+                    "terminal_key": t.terminal_key,
+                    "address": t.address,
+                    "name": t.name,
+                    "group": t.group,
+                    "role": t.role,
+                    "owner": t.owner,
+                    "launcher": t.launcher,
+                    "managed": t.is_managed,
+                    "state": t.state,
+                    "effective_status": t.effective_status,
+                    "attention_rank": t.attention_rank,
+                    "reported": t.reported,
+                    "turn": t.turn,
+                    "cwd": t.cwd,
+                    "where": t.where,
+                }
+                for t in targets
+            ]
+            return rows, targets, ""
+    except CommanderError as exc:
+        return [], [], exc.message
+    except Exception as exc:
+        return [], [], f"{type(exc).__name__}: {exc}"
+
+
+def _apply_web_contributors(
+    registry: PluginRegistry,
+    snapshot: dict[str, Any],
+) -> tuple[
+    dict[str, list[dict[str, str]]],
+    dict[str, list[dict[str, str]]],
+    list[dict[str, Any]],
+    list[str],
+]:
+    badges_map: dict[str, list[dict[str, str]]] = {}
+    links_map: dict[str, list[dict[str, str]]] = {}
+    banners: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for contributor in registry.web_contributors:
+        try:
+            enr = contributor.enrich(snapshot)
+        except Exception as exc:
+            warnings.append(f"web:{contributor.plugin_id}: {type(exc).__name__}: {exc}")
+            continue
+        banners.extend(dict(b) for b in enr.banners)
+        for tkey, items in enr.badges_by_terminal.items():
+            badges_map.setdefault(tkey, []).extend(dict(i) for i in items)
+        for tkey, items in enr.links_by_terminal.items():
+            links_map.setdefault(tkey, []).extend(dict(i) for i in items)
+    return badges_map, links_map, banners, warnings
+
+
+def load_web_status(
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    state_dir: Path,
+    session: str | None = None,
+    socket_path: str | None = None,
+) -> dict[str, Any]:
+    repo = _open_ro_if_exists(state_dir)
+    if repo is None:
+        auto: dict[str, Any] = {
+            "effective_mode": "off",
+            "auto_decide_enabled": False,
+            "watch_only": False,
+            "daemon_running": False,
+            "daemon_pid": None,
+            "daemon_started_at": None,
+            "daemon_heartbeat_at": None,
+            "last_decide_at": None,
+            "hc_connected": False,
+            "last_error": "",
+            "open_decisions": 0,
+            "pending_commands": 0,
+            "paused_terminals": 0,
+            "decide_interval_seconds": config.core.decide_interval_seconds,
+            "state_dir": str(state_dir),
+        }
+    else:
+        try:
+            auto = get_auto_status(repo, config, state_dir=state_dir)
+        finally:
+            repo.close()
+
+    rows, targets, hc_err = _fetch_live_terminals(session, socket_path)
+    warnings: list[str] = []
+    if hc_err:
+        warnings.append(f"hc: {hc_err}")
+
+    banners: list[dict[str, Any]] = []
+    if registry.signals and targets:
+        _, sig_banners, sig_warnings = collect_signals(registry, targets)
+        banners.extend(sig_banners)
+        warnings.extend(sig_warnings)
+
+    _, _, web_banners, web_warnings = _apply_web_contributors(
+        registry, {"auto": auto, "terminals": rows}
+    )
+    banners.extend(web_banners)
+    warnings.extend(web_warnings)
+
+    return {
+        "auto": auto,
+        "hc_reachable": not bool(hc_err),
+        "live_terminals": len(rows),
+        "attention_terminals": sum(1 for r in rows if r["attention_rank"] == 0),
+        "banners": banners,
+        "warnings": warnings,
+    }
+
+
+def load_web_terminals(
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    state_dir: Path,
+    session: str | None = None,
+    socket_path: str | None = None,
+) -> dict[str, Any]:
+    rows, targets, hc_err = _fetch_live_terminals(session, socket_path)
+    warnings: list[str] = []
+    if hc_err:
+        warnings.append(f"hc: {hc_err}")
+
+    db_map: dict[str, dict[str, Any]] = {}
+    open_by_term: dict[str, int] = {}
+    repo = _open_ro_if_exists(state_dir)
+    if repo is not None:
+        try:
+            for item in repo.list_terminals():
+                db_map[item["terminal_key"]] = item
+            for dec in repo.list_decisions(status="open"):
+                open_by_term[dec.terminal_key] = open_by_term.get(dec.terminal_key, 0) + 1
+        finally:
+            repo.close()
+
+    sig_map = {}
+    banners: list[dict[str, Any]] = []
+    if registry.signals and targets:
+        sig_map, sig_banners, sig_warnings = collect_signals(registry, targets)
+        banners.extend(sig_banners)
+        warnings.extend(sig_warnings)
+
+    badges_map, links_map, web_banners, web_warnings = _apply_web_contributors(
+        registry, {"terminals": rows}
+    )
+    banners.extend(web_banners)
+    warnings.extend(web_warnings)
+
+    enriched: list[dict[str, Any]] = []
+    for row in rows:
+        tkey = row["terminal_key"]
+        db_row = db_map.get(tkey, {})
+        sig_entry = sig_map.get(tkey)
+        badges: list[dict[str, str]] = []
+        links: list[dict[str, str]] = []
+        if sig_entry is not None:
+            badges.extend(dict(b) for b in sig_entry.badges)
+            links.extend(dict(lnk) for lnk in sig_entry.links)
+        badges.extend(badges_map.get(tkey, []))
+        links.extend(links_map.get(tkey, []))
+
+        triage_data = None
+        if db_row.get("triage_json"):
+            try:
+                triage_data = json.loads(db_row["triage_json"])
+            except json.JSONDecodeError:
+                triage_data = None
+
+        enriched.append(
+            {
+                **row,
+                "paused": bool(db_row.get("paused", 0)),
+                "pause_reason": str(db_row.get("pause_reason", "")),
+                "breaker_tripped": bool(db_row.get("breaker_tripped", 0)),
+                "consecutive_auto": int(db_row.get("consecutive_auto", 0)),
+                "open_decisions": open_by_term.get(tkey, 0),
+                "triage": triage_data,
+                "badges": badges,
+                "links": links,
+            }
+        )
+
+    return {
+        "terminals": enriched,
+        "banners": banners,
+        "warnings": warnings,
+    }
+
+
+def load_web_decisions(
+    *,
+    state_dir: Path,
+    status: str | None = "open",
+) -> dict[str, Any]:
+    repo = _open_ro_if_exists(state_dir)
+    if repo is None:
+        return {"decisions": []}
+    try:
+        filter_status = None if status == "all" else status
+        items = [to_jsonable(d) for d in repo.list_decisions(status=filter_status)]
+        return {"decisions": items}
+    finally:
+        repo.close()
+
+
+def load_web_commands(
+    *,
+    state_dir: Path,
+    status: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    repo = _open_ro_if_exists(state_dir)
+    if repo is None:
+        return {"commands": []}
+    try:
+        items = [to_jsonable(c) for c in repo.list_commands(status=status, limit=limit)]
+        return {"commands": items}
+    finally:
+        repo.close()
+
+
+def load_web_audit(*, state_dir: Path, limit: int = 50) -> dict[str, Any]:
+    repo = _open_ro_if_exists(state_dir)
+    if repo is None:
+        return {"audit": []}
+    try:
+        return {"audit": repo.list_audit(limit=limit)}
+    finally:
+        repo.close()
+
+
+def load_web_plugins(registry: PluginRegistry) -> dict[str, Any]:
+    return {
+        "api_version": PLUGIN_API_VERSION,
+        "plugins": list(registry.loaded_plugins.values()),
+        "diagnostics": [to_jsonable(d) for d in registry.diagnostics],
+        "guards": [getattr(g, "guard_id", "") for g in registry.guards],
+        "watchers": [w.plugin_id for w in registry.watchers],
+        "notifiers": sorted(registry.notifiers.keys()),
+        "provisioners": sorted(registry.provisioners.keys()),
+    }

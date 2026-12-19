@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>hc-commander API Docs</title>
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("hcc-theme") === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --line: #dee2e6;
+      --ink: #212529;
+      --accent: #1c7ed6;
+    }
+    :root[data-theme="dark"] {
+      --bg: #282c34;
+      --surface: #21252b;
+      --line: #3e4451;
+      --ink: #abb2bf;
+      --accent: #61afef;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+      font-size: 13px;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    button {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      padding: 4px 10px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/">Back to hc-commander</a>
+    <button id="theme-btn" type="button">Dark mode</button>
+  </div>
+  <div id="api-reference"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.0"></script>
+  <script>
+    (function () {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const btn = document.getElementById("theme-btn");
+      btn.textContent = isDark ? "Light mode" : "Dark mode";
+      btn.addEventListener("click", function () {
+        const nextDark = document.documentElement.getAttribute("data-theme") !== "dark";
+        if (nextDark) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        } else {
+          document.documentElement.removeAttribute("data-theme");
+        }
+        try {
+          localStorage.setItem("hcc-theme", nextDark ? "dark" : "light");
+        } catch (e) {}
+        btn.textContent = nextDark ? "Light mode" : "Dark mode";
+      });
+      Scalar.createApiReference("#api-reference", {
+        url: "/openapi.json",
+        darkMode: false
+      });
+    })();
+  </script>
+</body>
+</html>

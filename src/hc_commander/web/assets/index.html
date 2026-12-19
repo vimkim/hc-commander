@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>hc-commander</title>
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("hcc-theme") === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --hover: #f1f3f5;
+      --line: #dee2e6;
+      --line-strong: #ced4da;
+      --ink: #212529;
+      --muted: #5c6670;
+      --accent: #1c7ed6;
+      --ok: #2b8a3e;
+      --warn: #b07219;
+      --danger: #c92a2a;
+      --done: #7048e8;
+      --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    :root[data-theme="dark"] {
+      --bg: #282c34;
+      --surface: #21252b;
+      --hover: #2c313a;
+      --line: #3e4451;
+      --line-strong: #4b5263;
+      --ink: #abb2bf;
+      --muted: #8e95a3;
+      --accent: #61afef;
+      --ok: #98c379;
+      --warn: #e5c07b;
+      --danger: #e06c75;
+      --done: #c678dd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line-strong);
+      margin-bottom: 18px;
+    }
+    h1 {
+      font-size: 18px;
+      margin: 0;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    h2 {
+      font-size: 14px;
+      margin: 24px 0 8px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button, input[type="password"], input[type="text"], select {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--line-strong);
+      padding: 5px 10px;
+      border-radius: 3px;
+    }
+    button { cursor: pointer; }
+    button:hover { background: var(--hover); }
+    button.primary {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .summary-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .summary-row span strong { font-weight: 600; }
+    .banner {
+      padding: 8px 12px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--warn);
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    th {
+      font-weight: 600;
+      color: var(--muted);
+      font-size: 12px;
+      background: var(--bg);
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--hover); }
+    .mono { font-family: var(--font-mono); font-size: 12px; }
+    .muted { color: var(--muted); }
+    .state-ok { color: var(--ok); }
+    .state-warn { color: var(--warn); }
+    .state-danger { color: var(--danger); }
+    .state-done { color: var(--done); }
+    .badge {
+      display: inline-block;
+      border: 1px solid var(--line-strong);
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      margin-right: 4px;
+      margin-bottom: 2px;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .empty {
+      padding: 14px 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    footer {
+      margin-top: 28px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .auth-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>hc-commander</h1>
+        <div class="muted" id="subhead">Loading status</div>
+      </div>
+      <div class="controls">
+        <div class="auth-bar" id="auth-bar">
+          <input type="password" id="token-input" placeholder="Write token" aria-label="Write token">
+          <button id="login-btn" class="primary">Sign in</button>
+          <button id="logout-btn" style="display:none">Sign out</button>
+        </div>
+        <button id="refresh-btn">Refresh</button>
+        <button id="theme-btn" type="button">Dark mode</button>
+      </div>
+    </header>
+
+    <div class="summary-row" id="summary-row">
+      <span>Mode: <strong id="st-mode">-</strong></span>
+      <span>Daemon: <strong id="st-daemon">-</strong></span>
+      <span>herdr-core: <strong id="st-hc">-</strong></span>
+      <span>Live: <strong id="st-live">0</strong></span>
+      <span>Attention: <strong id="st-attn">0</strong></span>
+      <span>Open decisions: <strong id="st-dec">0</strong></span>
+      <span>Pending commands: <strong id="st-cmd">0</strong></span>
+    </div>
+
+    <div id="banners"></div>
+
+    <h2>Terminals</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Address</th>
+            <th>Group</th>
+            <th>Name</th>
+            <th>Status</th>
+            <th>Notes</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="terminals-body"></tbody>
+      </table>
+      <div class="empty" id="terminals-empty" style="display:none">No live terminals.</div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:24px;margin-bottom:8px;">
+      <h2 style="margin:0;">Decisions</h2>
+      <select id="decision-filter" aria-label="Decision filter">
+        <option value="open">Open</option>
+        <option value="all">All</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Terminal</th>
+            <th>Summary</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="decisions-body"></tbody>
+      </table>
+      <div class="empty" id="decisions-empty" style="display:none">No decisions.</div>
+    </div>
+
+    <h2>Operator commands</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Actor</th>
+            <th>Action</th>
+            <th>Terminal</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="commands-body"></tbody>
+      </table>
+      <div class="empty" id="commands-empty" style="display:none">No queued commands.</div>
+    </div>
+
+    <h2>Audit log</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Actor</th>
+            <th>Action</th>
+            <th>Outcome</th>
+            <th>Target</th>
+          </tr>
+        </thead>
+        <tbody id="audit-body"></tbody>
+      </table>
+      <div class="empty" id="audit-empty" style="display:none">No audit entries.</div>
+    </div>
+
+    <footer>
+      <span>Read-only SQLite snapshot; writes queue into operator_commands.</span>
+      <a href="/api-docs">API Docs</a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      let authenticated = false;
+
+      function esc(str) {
+        return String(str == null ? "" : str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function stateClass(status) {
+        if (status === "blocked" || status === "error" || status === "first_message_unsent" || status === "failed") return "state-danger";
+        if (status === "done" || status === "resolved") return "state-done";
+        if (status === "working" || status === "idle" || status === "ok") return "state-ok";
+        return "muted";
+      }
+
+      function updateThemeLabel() {
+        const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+        document.getElementById("theme-btn").textContent = isDark ? "Light mode" : "Dark mode";
+      }
+
+      document.getElementById("theme-btn").addEventListener("click", function () {
+        const nextDark = document.documentElement.getAttribute("data-theme") !== "dark";
+        if (nextDark) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        } else {
+          document.documentElement.removeAttribute("data-theme");
+        }
+        try {
+          localStorage.setItem("hcc-theme", nextDark ? "dark" : "light");
+        } catch (e) {}
+        updateThemeLabel();
+      });
+      updateThemeLabel();
+
+      async function postJson(url, body) {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body || {})
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          alert((data.error && data.error.message) || ("Request failed: " + res.status));
+          return null;
+        }
+        return data;
+      }
+
+      function renderAuth() {
+        document.getElementById("token-input").style.display = authenticated ? "none" : "";
+        document.getElementById("login-btn").style.display = authenticated ? "none" : "";
+        document.getElementById("logout-btn").style.display = authenticated ? "" : "none";
+      }
+
+      document.getElementById("login-btn").addEventListener("click", async function () {
+        const token = document.getElementById("token-input").value.trim();
+        if (!token) return;
+        const res = await postJson("/api/auth/login", { token: token });
+        if (res && res.authenticated) {
+          authenticated = true;
+          document.getElementById("token-input").value = "";
+          renderAuth();
+          await refresh();
+        }
+      });
+
+      document.getElementById("logout-btn").addEventListener("click", async function () {
+        await postJson("/api/auth/logout", {});
+        authenticated = false;
+        renderAuth();
+        await refresh();
+      });
+
+      document.getElementById("decision-filter").addEventListener("change", refresh);
+      document.getElementById("refresh-btn").addEventListener("click", refresh);
+
+      async function refresh() {
+        const filter = document.getElementById("decision-filter").value;
+        const [authRes, statusRes, termRes, decRes, cmdRes, auditRes] = await Promise.all([
+          fetch("/api/auth/status").then(function (r) { return r.json(); }),
+          fetch("/api/status").then(function (r) { return r.json(); }),
+          fetch("/api/terminals").then(function (r) { return r.json(); }),
+          fetch("/api/decisions?status=" + encodeURIComponent(filter)).then(function (r) { return r.json(); }),
+          fetch("/api/commands").then(function (r) { return r.json(); }),
+          fetch("/api/audit").then(function (r) { return r.json(); })
+        ]);
+
+        authenticated = Boolean(authRes.authenticated);
+        renderAuth();
+
+        const auto = statusRes.auto || {};
+        document.getElementById("subhead").textContent =
+          "State dir: " + (auto.state_dir || "-") +
+          (auto.last_decide_at ? " | Last decide: " + auto.last_decide_at : "");
+        document.getElementById("st-mode").textContent = auto.effective_mode || "off";
+        document.getElementById("st-daemon").textContent = auto.daemon_running ? ("running (" + auto.daemon_pid + ")") : "stopped";
+        document.getElementById("st-daemon").className = auto.daemon_running ? "state-ok" : "muted";
+        document.getElementById("st-hc").textContent = statusRes.hc_reachable ? "connected" : "unreachable";
+        document.getElementById("st-hc").className = statusRes.hc_reachable ? "state-ok" : "state-danger";
+        document.getElementById("st-live").textContent = String(statusRes.live_terminals || 0);
+        document.getElementById("st-attn").textContent = String(statusRes.attention_terminals || 0);
+        document.getElementById("st-dec").textContent = String(auto.open_decisions || 0);
+        document.getElementById("st-cmd").textContent = String(auto.pending_commands || 0);
+
+        const bannerEl = document.getElementById("banners");
+        const bannerItems = []
+          .concat((statusRes.banners || []).map(function (b) { return b.label || b.text || JSON.stringify(b); }))
+          .concat(statusRes.warnings || []);
+        bannerEl.innerHTML = bannerItems.map(function (msg) {
+          return '<div class="banner">' + esc(msg) + '</div>';
+        }).join("");
+
+        const terms = termRes.terminals || [];
+        document.getElementById("terminals-empty").style.display = terms.length ? "none" : "block";
+        document.getElementById("terminals-body").innerHTML = terms.map(function (t) {
+          const badges = (t.badges || []).map(function (b) {
+            return '<span class="badge">' + esc(b.label || b.text || "") + '</span>';
+          }).join("");
+          const links = (t.links || []).map(function (l) {
+            return ' <a href="' + esc(l.url || "#") + '" target="_blank" rel="noreferrer">' + esc(l.label || "link") + '</a>';
+          }).join("");
+          const pauseNote = t.paused ? '<span class="state-warn">[paused: ' + esc(t.pause_reason || "manual") + ']</span> ' : "";
+          const actionBtn = authenticated
+            ? (t.paused
+                ? '<button data-resume="' + esc(t.terminal_key) + '">Resume</button>'
+                : '<button data-pause="' + esc(t.terminal_key) + '">Pause</button>')
+            : '<span class="muted">Sign in</span>';
+          return '<tr>' +
+            '<td class="mono">' + esc(t.address) + '</td>' +
+            '<td>' + esc(t.group || "-") + '</td>' +
+            '<td>' + esc(t.name || "-") + '</td>' +
+            '<td class="' + stateClass(t.effective_status) + '">' + esc(t.effective_status) + '</td>' +
+            '<td>' + pauseNote + badges + links + '</td>' +
+            '<td>' + actionBtn + '</td>' +
+            '</tr>';
+        }).join("");
+
+        const decs = decRes.decisions || [];
+        document.getElementById("decisions-empty").style.display = decs.length ? "none" : "block";
+        document.getElementById("decisions-body").innerHTML = decs.map(function (d) {
+          let actHtml = '<span class="muted">' + (d.status === "open" ? "Sign in" : "-") + '</span>';
+          if (authenticated && d.status === "open") {
+            actHtml =
+              (d.recommendation ? '<button class="primary" data-dec-accept="' + d.id + '">Accept</button> ' : "") +
+              '<button data-dec-reply="' + d.id + '">Reply</button> ' +
+              '<button data-dec-resolve="' + d.id + '">Resolve</button>';
+          }
+          return '<tr>' +
+            '<td class="mono">' + d.id + '</td>' +
+            '<td class="mono">' + esc(d.terminal_key) + '</td>' +
+            '<td>' + esc(d.summary) + (d.recommendation ? '<div class="muted">Rec: ' + esc(d.recommendation) + '</div>' : '') + '</td>' +
+            '<td class="' + stateClass(d.status) + '">' + esc(d.status) + '</td>' +
+            '<td>' + actHtml + '</td>' +
+            '</tr>';
+        }).join("");
+
+        const cmds = cmdRes.commands || [];
+        document.getElementById("commands-empty").style.display = cmds.length ? "none" : "block";
+        document.getElementById("commands-body").innerHTML = cmds.map(function (c) {
+          const cancelBtn = (authenticated && c.status === "pending")
+            ? '<button data-cmd-cancel="' + c.id + '">Cancel</button>'
+            : '<span class="muted">-</span>';
+          return '<tr>' +
+            '<td class="mono">' + c.id + '</td>' +
+            '<td>' + esc(c.actor) + '</td>' +
+            '<td>' + esc(c.action) + '</td>' +
+            '<td class="mono">' + esc(c.terminal_key) + '</td>' +
+            '<td class="' + stateClass(c.status) + '">' + esc(c.status) + (c.error ? '<div class="state-danger">' + esc(c.error) + '</div>' : '') + '</td>' +
+            '<td>' + cancelBtn + '</td>' +
+            '</tr>';
+        }).join("");
+
+        const audit = auditRes.audit || [];
+        document.getElementById("audit-empty").style.display = audit.length ? "none" : "block";
+        document.getElementById("audit-body").innerHTML = audit.map(function (a) {
+          return '<tr>' +
+            '<td class="mono">' + esc(a.ts) + '</td>' +
+            '<td>' + esc(a.actor) + '</td>' +
+            '<td>' + esc(a.action) + '</td>' +
+            '<td class="' + stateClass(a.outcome) + '">' + esc(a.outcome) + '</td>' +
+            '<td class="mono">' + esc(a.terminal_key || a.group_key || "-") + '</td>' +
+            '</tr>';
+        }).join("");
+
+        document.querySelectorAll("[data-pause]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            await postJson("/api/terminals/" + encodeURIComponent(el.getAttribute("data-pause")) + "/pause", {});
+            await refresh();
+          });
+        });
+        document.querySelectorAll("[data-resume]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            await postJson("/api/terminals/" + encodeURIComponent(el.getAttribute("data-resume")) + "/resume", {});
+            await refresh();
+          });
+        });
+        document.querySelectorAll("[data-dec-accept]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            await postJson("/api/decisions/" + el.getAttribute("data-dec-accept") + "/act", { action: "accept_recommended" });
+            await refresh();
+          });
+        });
+        document.querySelectorAll("[data-dec-reply]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const msg = prompt("Reply message to send to terminal:");
+            if (!msg) return;
+            await postJson("/api/decisions/" + el.getAttribute("data-dec-reply") + "/act", { action: "custom_reply", message: msg });
+            await refresh();
+          });
+        });
+        document.querySelectorAll("[data-dec-resolve]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            await postJson("/api/decisions/" + el.getAttribute("data-dec-resolve") + "/act", { action: "resolve_only" });
+            await refresh();
+          });
+        });
+        document.querySelectorAll("[data-cmd-cancel]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            await postJson("/api/commands/" + el.getAttribute("data-cmd-cancel") + "/cancel", {});
+            await refresh();
+          });
+        });
+      }
+
+      refresh();
+      setInterval(refresh, 10000);
+    })();
+  </script>
+</body>
+</html>

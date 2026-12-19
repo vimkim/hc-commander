@@ -9,6 +9,7 @@ dependencies = []
 [project.scripts]
 hcc = "hc_commander.cli.main:main"
 hc-commander = "hc_commander.cli.main:main"
+hcc-web = "hc_commander.web.server:main"
 
 [dependency-groups]
 dev = ["ruff>=0.6", "pytest>=8.0"]
