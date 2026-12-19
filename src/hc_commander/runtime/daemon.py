@@ -112,7 +112,7 @@ def _guarded_dispatch(
 ) -> tuple[bool, str, str]:
     signals_map, _, _ = collect_signals(registry, [target]) if registry.signals else ({}, [], [])
     entry = signals_map.get(target.terminal_key)
-    ctx_signals = entry.facts if entry is not None else {}
+    ctx_signals = {**(entry.facts if entry is not None else {}), "actor": actor}
     guard = evaluate_guards(
         registry.guards,
         target,

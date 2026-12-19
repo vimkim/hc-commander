@@ -54,10 +54,14 @@ class _FakeClient:
 class _Guard:
     guard_id = "test:guard"
 
+    def __init__(self) -> None:
+        self.seen_actors: list[str | None] = []
+
     def prompt_fragments(self, target, signals) -> list[str]:
         return []
 
     def evaluate_action(self, target, *, text: str, action: str, signals) -> GuardDecision:
+        self.seen_actors.append(signals.get("actor"))
         if "FORBID" in text:
             return GuardDecision("deny", self.guard_id, "forbidden text")
         return GuardDecision("allow", self.guard_id, "")
@@ -114,8 +118,9 @@ def test_daemon_lock_rejects_duplicate(tmp_path: Path) -> None:
 
 def test_process_pending_commands_covers_all_actions(tmp_path: Path) -> None:
     cfg = CommanderConfig()
+    guard = _Guard()
     reg = PluginRegistry()
-    reg.register_policy_guard(_Guard())
+    reg.register_policy_guard(guard)
     client = _FakeClient(_target())
 
     with StateRepo(tmp_path / "state.db") as repo:
@@ -171,6 +176,7 @@ def test_process_pending_commands_covers_all_actions(tmp_path: Path) -> None:
         assert by_id[c_accept.id].status == "done"
         assert client.sent == [("t1", "go ahead")]
         assert repo.list_decisions(status="open") == []
+        assert "web" in guard.seen_actors
 
 
 def test_watcher_tick_isolates_errors_and_honors_interval(tmp_path: Path) -> None:
