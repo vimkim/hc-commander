@@ -73,6 +73,17 @@ def _register_plugin_instance(
         )
         return
 
+    if plugin_id in registry.loaded_plugins:
+        registry.diagnostics.append(
+            PluginLoadDiagnostic(
+                plugin_id=plugin_id,
+                status="skipped",
+                source=source,
+                error="already loaded",
+            )
+        )
+        return
+
     hooks: list[str] = []
     registry._active_hooks = hooks
     try:

@@ -71,3 +71,39 @@ forbid_send_patterns = ["drop table"]
     guard_ids = {g.guard_id for g in registry.guards}
     assert "sample:no_rm" in guard_ids
     assert "core:regex_forbid" in guard_ids
+
+
+def test_duplicate_plugin_id_skips_second_registration(tmp_path: Path) -> None:
+    plugin_file = tmp_path / "dup_plugin.py"
+    plugin_file.write_text(
+        """
+class DupPlugin:
+    id = "dup"
+    api_version = 1
+    calls = 0
+    def register(self, registry):
+        DupPlugin.calls += 1
+
+_INSTANCE = DupPlugin()
+
+def get_plugin():
+    return _INSTANCE
+""",
+        encoding="utf-8",
+    )
+    cfg = parse_config_text(
+        f"""
+[plugins]
+paths = [
+    "{tmp_path}:dup_plugin:get_plugin",
+    "{tmp_path}:dup_plugin:get_plugin",
+]
+"""
+    )
+    registry = load_plugins(cfg)
+    assert "dup" in registry.loaded_plugins
+    loaded = [d for d in registry.diagnostics if d.plugin_id == "dup" and d.status == "loaded"]
+    skipped = [d for d in registry.diagnostics if d.plugin_id == "dup" and d.status == "skipped"]
+    assert len(loaded) == 1
+    assert len(skipped) == 1
+    assert skipped[0].error == "already loaded"

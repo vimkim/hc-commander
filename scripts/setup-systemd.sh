@@ -17,6 +17,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=${repo_dir}
+Environment="PATH=${PATH}"
 ExecStart=${uv_bin} run hcc daemon run
 Restart=on-failure
 RestartSec=5
@@ -34,6 +35,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=${repo_dir}
+Environment="PATH=${PATH}"
 ExecStart=${uv_bin} run hcc-web --host ${host} --port ${port}
 Restart=on-failure
 RestartSec=5
