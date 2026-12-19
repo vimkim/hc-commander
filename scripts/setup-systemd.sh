@@ -18,6 +18,7 @@ After=network.target
 Type=simple
 WorkingDirectory=${repo_dir}
 Environment="PATH=${PATH}"
+EnvironmentFile=-%h/.config/hc-commander/daemon.env
 ExecStart=${uv_bin} run hcc daemon run
 Restart=on-failure
 RestartSec=5
