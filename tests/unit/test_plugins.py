@@ -1,0 +1,73 @@
+"""Unit tests for plugin loading, API version checks, and built-in codex invariant."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from hc_commander.config import parse_config_text
+from hc_commander.plugins.api import PluginRegistry
+from hc_commander.plugins.builtins import resolve_interactive_launcher
+from hc_commander.plugins.loader import load_plugins
+
+
+def test_codex_builtin_always_includes_no_daemon() -> None:
+    plan = resolve_interactive_launcher("codex", PluginRegistry(), model="o4-mini")
+    assert "--no-daemon" in plan.argv
+    assert "--model" in plan.argv
+
+
+def test_load_path_plugin_and_reject_bad_version(tmp_path: Path) -> None:
+    plugin_file = tmp_path / "sample_plugins.py"
+    plugin_file.write_text(
+        """
+from hc_commander.domain.models import GuardDecision
+
+class _Guard:
+    guard_id = "sample:no_rm"
+    def prompt_fragments(self, target, signals):
+        return ["No rm -rf /"]
+    def evaluate_action(self, target, *, text, action, signals):
+        if "rm -rf /" in text:
+            return GuardDecision("deny", self.guard_id, "blocked")
+        return GuardDecision("allow", self.guard_id, "")
+
+class GoodPlugin:
+    id = "sample"
+    api_version = 1
+    def register(self, registry):
+        registry.register_policy_guard(_Guard())
+
+class BadVersionPlugin:
+    id = "bad"
+    api_version = 99
+    def register(self, registry):
+        pass
+
+def make_good():
+    return GoodPlugin()
+
+def make_bad():
+    return BadVersionPlugin()
+""",
+        encoding="utf-8",
+    )
+
+    cfg = parse_config_text(
+        f"""
+[plugins]
+paths = [
+    "{tmp_path}:sample_plugins:make_good",
+    "{tmp_path}:sample_plugins:make_bad",
+]
+
+[policy]
+forbid_send_patterns = ["drop table"]
+"""
+    )
+    registry = load_plugins(cfg)
+    assert "sample" in registry.loaded_plugins
+    assert "bad" not in registry.loaded_plugins
+    assert any(d.plugin_id == "bad" and d.status == "error" for d in registry.diagnostics)
+    guard_ids = {g.guard_id for g in registry.guards}
+    assert "sample:no_rm" in guard_ids
+    assert "core:regex_forbid" in guard_ids
