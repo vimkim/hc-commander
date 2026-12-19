@@ -1,5 +1,5 @@
 host := env_var_or_default("HOST", "0.0.0.0")
-port := env_var_or_default("PORT", "8779")
+port := env_var_or_default("PORT", "8776")
 
 [private]
 default:
@@ -72,6 +72,10 @@ build:
 # Install hcc, hc-commander, and hcc-web globally with uv tool
 sync:
     uv tool install --force --reinstall .
+
+# Install hcc skills into ~/.agents/skills and agent skill directories
+install-skills:
+    bash scripts/install-skills.sh
 
 # Remove build and test caches
 clean:

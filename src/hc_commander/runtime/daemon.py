@@ -531,7 +531,7 @@ def _start_event_thread(
         while not stop_event.is_set():
             try:
                 with HcClient(session=session, socket_path=socket_path) as sub:
-                    _, events = sub.subscribe_events(docs=["hcc.*"], event_timeout=5.0)
+                    _, events = sub.subscribe_events(docs=["hcc.*"], event_timeout=1.0)
                     backoff = 0.5
                     for ev in events:
                         if stop_event.is_set():
