@@ -1,0 +1,125 @@
+"""Output renderers for human, plain, and JSON CLI modes."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from hc_commander.domain.models import SCHEMA_VERSION, CommanderError, to_jsonable
+
+__all__ = ["output_mode", "render_success", "render_error"]
+
+
+def output_mode(*, as_json: bool, plain: bool) -> str:
+    if as_json:
+        return "json"
+    if plain:
+        return "plain"
+    return "human"
+
+
+def render_success(command: str, data: Any, *, mode: str) -> str:
+    if mode == "json":
+        payload = {"ok": True, "schema_version": SCHEMA_VERSION, "data": to_jsonable(data)}
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    if command == "status" and isinstance(data, dict):
+        targets = data.get("targets", [])
+        counts = data.get("counts", {})
+        if mode == "plain":
+            return "\n".join(
+                f"{t['address']}\t{t.get('name') or '-'}\t{t.get('group') or '-'}\t"
+                f"{t.get('effective_status')}\t{t.get('cwd')}"
+                for t in targets
+            )
+        lines = [
+            f"core={data['core']['name']} ({data['core']['version']}) "
+            f"total={counts.get('total', 0)} attention={counts.get('attention', 0)} "
+            f"done={counts.get('done', 0)} working={counts.get('working', 0)} "
+            f"idle={counts.get('idle', 0)}"
+        ]
+        for t in targets:
+            label = t.get("name") or t["address"]
+            group = t.get("group") or "-"
+            paused = " [paused]" if t.get("paused") else ""
+            lines.append(
+                f"  {t['address']:<6} {t['effective_status']:<20} {group:<18} {label}{paused}"
+            )
+        for warning in data.get("warnings", []):
+            lines.append(f"  warning: {warning}")
+        return "\n".join(lines)
+
+    if command == "find" and isinstance(data, dict):
+        matches = data.get("matches", [])
+        if mode == "plain":
+            return "\n".join(
+                f"{m['address']}\t{m.get('name') or '-'}\t{m.get('group') or '-'}\t{m['cwd']}"
+                for m in matches
+            )
+        if not matches:
+            return "no matching terminals"
+        return "\n".join(
+            f"{m['address']:<6} {m['effective_status']:<20} {m.get('group') or '-':<18} "
+            f"{m.get('name') or '-'} ({m['cwd']})"
+            for m in matches
+        )
+
+    if command == "read" and isinstance(data, dict):
+        return str(data.get("text", ""))
+
+    if command == "digest" and isinstance(data, dict):
+        changes = data.get("changes", [])
+        header = (
+            f"scope={data['scope']} live={data['total_live']} "
+            f"changes={data['change_count']} attention={data['attention_count']}"
+        )
+        if not changes:
+            return header
+        body = [
+            f"  {c['kind']:<8} {c['address']:<6} {c.get('effective_status'):<18} "
+            f"{c.get('group') or '-'} {c.get('name') or ''}".rstrip()
+            for c in changes
+        ]
+        return "\n".join([header, *body])
+
+    if command == "check" and isinstance(data, dict):
+        lines = [str(data.get("overview", ""))]
+        for item in data.get("items", []):
+            lines.append(
+                f"  [{item.get('kind')}] {item.get('terminal_key')}: {item.get('summary')}"
+            )
+        if data.get("dry_run"):
+            lines.append(f"  (dry-run: {data.get('candidate_count', 0)} candidates)")
+        return "\n".join(line for line in lines if line)
+
+    if command == "plugin_list" and isinstance(data, dict):
+        plugins = data.get("plugins", [])
+        if not plugins:
+            return "no external plugins loaded"
+        return "\n".join(
+            f"  {p['id']} (api v{p['api_version']}) hooks={','.join(p['hooks']) or '-'}"
+            for p in plugins
+        )
+
+    if command == "plugin_doctor" and isinstance(data, dict):
+        diags = data.get("diagnostics", [])
+        if not diags:
+            return "plugins ok (no diagnostics)"
+        return "\n".join(
+            f"  [{d['status']}] {d['plugin_id']} {d.get('error') or ''}".rstrip() for d in diags
+        )
+
+    if command == "config_show" and isinstance(data, dict):
+        return json.dumps(to_jsonable(data), ensure_ascii=False, indent=2)
+
+    return json.dumps(to_jsonable(data), ensure_ascii=False, indent=2)
+
+
+def render_error(err: CommanderError, *, mode: str) -> str:
+    if mode == "json":
+        payload = {"ok": False, "schema_version": SCHEMA_VERSION, "error": err.to_dict()}
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+    msg = f"error [{err.code}]: {err.message}"
+    if err.fix:
+        msg += f"\nfix: {err.fix}"
+    return msg
