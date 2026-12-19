@@ -11,8 +11,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 from hc_commander.config import CommanderConfig
+from hc_commander.domain.models import AgentStatus, SignalBatch, Target
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
+from hc_commander.web import snapshot as web_snapshot
 from hc_commander.web.auth import ensure_web_token, is_authorized, sign_session_cookie
 from hc_commander.web.openapi import PUBLIC_API_ROUTES, build_openapi_spec
 from hc_commander.web.server import create_server
@@ -151,3 +153,61 @@ def test_web_server_read_and_authenticated_write_queue(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_web_signals_cached_across_status_and_terminals(tmp_path: Path, monkeypatch) -> None:
+    class _CountingSignals:
+        plugin_id = "sig_web"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def collect(self, targets) -> SignalBatch:
+            self.calls += 1
+            return SignalBatch(plugin_id=self.plugin_id, banners=({"label": "ok"},))
+
+    target = Target(
+        core_id="core1",
+        address="t1",
+        name="t1",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "lead"},
+        status=AgentStatus(state="idle"),
+        reported=True,
+    )
+    row = {
+        "terminal_key": target.terminal_key,
+        "address": target.address,
+        "name": target.name,
+        "group": target.group,
+        "role": target.role,
+        "owner": target.owner,
+        "launcher": target.launcher,
+        "managed": target.is_managed,
+        "state": target.state,
+        "effective_status": target.effective_status,
+        "attention_rank": target.attention_rank,
+        "reported": target.reported,
+        "turn": target.turn,
+        "cwd": target.cwd,
+        "where": target.where,
+    }
+    monkeypatch.setattr(
+        web_snapshot,
+        "_fetch_live_terminals",
+        lambda _session, _sock: ([row], [target], ""),
+    )
+    web_snapshot._SIGNAL_CACHE.clear()
+
+    reg = PluginRegistry()
+    provider = _CountingSignals()
+    reg.register_signal_provider(provider)
+    cfg = CommanderConfig()
+    state_dir = tmp_path / "state"
+
+    status = web_snapshot.load_web_status(cfg, reg, state_dir=state_dir)
+    terms = web_snapshot.load_web_terminals(cfg, reg, state_dir=state_dir)
+    assert status["banners"] == [{"label": "ok"}]
+    assert terms["banners"] == [{"label": "ok"}]
+    assert provider.calls == 1

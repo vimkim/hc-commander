@@ -341,6 +341,15 @@ def run_watcher_tick(
     if not registry.watchers:
         return []
     now = now_epoch if now_epoch is not None else time.time()
+    due = []
+    for watcher in registry.watchers:
+        interval = max(0, int(getattr(watcher, "interval_seconds", 60)))
+        prev = last_runs.get(watcher.plugin_id, 0.0)
+        if prev > 0.0 and (now - prev) < interval:
+            continue
+        due.append(watcher)
+    if not due:
+        return []
     targets = client.list_terminals(all=False)
     signals_map, _, _ = collect_signals(registry, targets) if registry.signals else ({}, [], [])
     ctx = WatcherContext(
@@ -352,11 +361,7 @@ def run_watcher_tick(
         signals=signals_map,
     )
     outcomes: list[dict[str, Any]] = []
-    for watcher in registry.watchers:
-        interval = max(0, int(getattr(watcher, "interval_seconds", 60)))
-        prev = last_runs.get(watcher.plugin_id, 0.0)
-        if prev > 0.0 and (now - prev) < interval:
-            continue
+    for watcher in due:
         last_runs[watcher.plugin_id] = now
         try:
             intents = watcher.tick(ctx)

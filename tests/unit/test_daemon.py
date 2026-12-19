@@ -12,6 +12,7 @@ from hc_commander.domain.models import (
     AgentStatus,
     CommanderError,
     GuardDecision,
+    SignalBatch,
     Target,
     WatchIntent,
 )
@@ -196,3 +197,36 @@ def test_watcher_tick_isolates_errors_and_honors_interval(tmp_path: Path) -> Non
         # Calling again before interval skips both watchers.
         out2 = run_watcher_tick(client, repo, cfg, reg, last_runs=last_runs, now_epoch=120.0)
         assert out2 == []
+
+
+def test_watcher_tick_skips_signals_when_no_watcher_due(tmp_path: Path) -> None:
+    class _CountingSignals:
+        plugin_id = "sig_count"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def collect(self, targets) -> SignalBatch:
+            self.calls += 1
+            return SignalBatch(plugin_id=self.plugin_id)
+
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    signals = _CountingSignals()
+    reg.register_signal_provider(signals)
+    reg.register_watcher(_DecisionWatcher())
+    client = _FakeClient(_target())
+    last_runs: dict[str, float] = {}
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        run_watcher_tick(client, repo, cfg, reg, last_runs=last_runs, now_epoch=100.0)
+        assert signals.calls == 1
+
+        # Before interval expires, collect() must not be called.
+        out_skip = run_watcher_tick(client, repo, cfg, reg, last_runs=last_runs, now_epoch=120.0)
+        assert out_skip == []
+        assert signals.calls == 1
+
+        # Once interval expires, collect() runs again.
+        run_watcher_tick(client, repo, cfg, reg, last_runs=last_runs, now_epoch=160.0)
+        assert signals.calls == 2

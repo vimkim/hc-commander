@@ -3,16 +3,43 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from hc_commander.config import CommanderConfig
-from hc_commander.domain.models import CommanderError, to_jsonable
+from hc_commander.domain.models import CommanderError, SignalEntry, Target, to_jsonable
 from hc_commander.plugins.api import PLUGIN_API_VERSION, PluginRegistry
 from hc_commander.runtime.daemon import get_auto_status
 from hc_commander.runtime.ops import collect_signals
 from hc_commander.store.repo import StateRepo
 from hc_commander.transport.hc_client import HcClient
+
+_SIGNAL_CACHE_TTL = 60.0
+_SIGNAL_CACHE_LOCK = threading.Lock()
+_SIGNAL_CACHE: dict[
+    tuple[int, tuple[str, ...]],
+    tuple[float, dict[str, SignalEntry], list[dict[str, Any]], list[str]],
+] = {}
+
+
+def _cached_collect_signals(
+    registry: PluginRegistry,
+    targets: Sequence[Target],
+) -> tuple[dict[str, SignalEntry], list[dict[str, Any]], list[str]]:
+    key = (id(registry), tuple(t.terminal_key for t in targets))
+    now = time.monotonic()
+    with _SIGNAL_CACHE_LOCK:
+        cached = _SIGNAL_CACHE.get(key)
+        if cached is not None and (now - cached[0]) < _SIGNAL_CACHE_TTL:
+            return cached[1], list(cached[2]), list(cached[3])
+    sig_map, sig_banners, sig_warnings = collect_signals(registry, targets)
+    with _SIGNAL_CACHE_LOCK:
+        _SIGNAL_CACHE[key] = (now, sig_map, list(sig_banners), list(sig_warnings))
+    return sig_map, sig_banners, sig_warnings
+
 
 __all__ = [
     "load_web_status",
@@ -133,7 +160,7 @@ def load_web_status(
 
     banners: list[dict[str, Any]] = []
     if registry.signals and targets:
-        _, sig_banners, sig_warnings = collect_signals(registry, targets)
+        _, sig_banners, sig_warnings = _cached_collect_signals(registry, targets)
         banners.extend(sig_banners)
         warnings.extend(sig_warnings)
 
@@ -181,7 +208,7 @@ def load_web_terminals(
     sig_map = {}
     banners: list[dict[str, Any]] = []
     if registry.signals and targets:
-        sig_map, sig_banners, sig_warnings = collect_signals(registry, targets)
+        sig_map, sig_banners, sig_warnings = _cached_collect_signals(registry, targets)
         banners.extend(sig_banners)
         warnings.extend(sig_warnings)
 
