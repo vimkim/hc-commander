@@ -69,9 +69,9 @@ logs:
 build:
     uv build
 
-# Install hcc, hc-commander, and hcc-web globally with uv tool
+# Sync dependencies, reinstall CLI and skills, and restart running services
 sync:
-    uv tool install --force --reinstall .
+    bash scripts/sync.sh
 
 # Install hcc skills into ~/.agents/skills and agent skill directories
 install-skills:
