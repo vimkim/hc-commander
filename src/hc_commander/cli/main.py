@@ -8,6 +8,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from hc_commander.cli.cmd_check import dispatch_check, register_check_commands
+from hc_commander.cli.cmd_daemon import (
+    dispatch_auto,
+    dispatch_daemon,
+    dispatch_web,
+    register_daemon_commands,
+)
+from hc_commander.cli.cmd_decision import dispatch_decision, register_decision_commands
 from hc_commander.cli.cmd_ops import dispatch_ops, register_ops_commands
 from hc_commander.cli.cmd_plugin import (
     dispatch_config,
@@ -49,6 +56,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     register_ops_commands(sub, common)
     register_check_commands(sub, common)
+    register_daemon_commands(sub, common)
+    register_decision_commands(sub, common)
     register_plugin_commands(sub, common)
     return parser
 
@@ -72,7 +81,28 @@ def main(argv: Sequence[str] | None = None) -> None:
             sys.stdout.write(render_success(name, data, mode=mode) + "\n")
             raise SystemExit(EXIT_OK)
 
+        if args.command == "web":
+            dispatch_web(args)
+            return
+
+        if args.command == "decision":
+            name, data = dispatch_decision(args)
+            sys.stdout.write(render_success(name, data, mode=mode) + "\n")
+            raise SystemExit(EXIT_OK)
+
         registry = load_plugins(config)
+        if args.command == "auto":
+            name, data = dispatch_auto(args, config=config, registry=registry)
+            sys.stdout.write(render_success(name, data, mode=mode) + "\n")
+            if name == "auto_doctor" and not data.get("healthy", True):
+                raise SystemExit(1)
+            raise SystemExit(EXIT_OK)
+
+        if args.command == "daemon":
+            name, data = dispatch_daemon(args, config=config, registry=registry)
+            sys.stdout.write(render_success(name, data, mode=mode) + "\n")
+            raise SystemExit(EXIT_OK)
+
         if args.command == "plugin":
             name, data = dispatch_plugin(
                 args,

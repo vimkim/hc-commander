@@ -1,3 +1,6 @@
+host := env_var_or_default("HOST", "0.0.0.0")
+port := env_var_or_default("PORT", "8779")
+
 [private]
 default:
     @just --list
@@ -26,11 +29,47 @@ test-unit:
 test-integration:
     uv run pytest tests/integration -v
 
+# Run hcc-web in the foreground on HOST:PORT
+serve:
+    uv run hcc-web --host {{host}} --port {{port}}
+
+# Run the supervision daemon in the foreground
+daemon-run:
+    uv run hcc daemon run
+
+# Render and register systemd user units without starting them
+setup:
+    bash scripts/setup-systemd.sh
+
+# Run prerequisite health checks
+doctor:
+    uv run hcc auto doctor
+
+# Start systemd user services
+up:
+    bash scripts/service-ctl.sh up
+
+# Stop systemd user services
+down:
+    bash scripts/service-ctl.sh down
+
+# Restart systemd user services
+restart:
+    bash scripts/service-ctl.sh restart
+
+# Show systemd user service status
+status:
+    bash scripts/service-ctl.sh status
+
+# Show recent systemd user service logs
+logs:
+    bash scripts/service-ctl.sh logs
+
 # Build wheel and source distribution
 build:
     uv build
 
-# Install hcc and hc-commander globally with uv tool
+# Install hcc, hc-commander, and hcc-web globally with uv tool
 sync:
     uv tool install --force --reinstall .
 

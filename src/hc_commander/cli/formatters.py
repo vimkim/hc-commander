@@ -112,6 +112,29 @@ def render_success(command: str, data: Any, *, mode: str) -> str:
     if command == "config_show" and isinstance(data, dict):
         return json.dumps(to_jsonable(data), ensure_ascii=False, indent=2)
 
+    if command == "auto_status" and isinstance(data, dict):
+        return (
+            f"mode={data.get('effective_mode')} "
+            f"daemon={'running' if data.get('daemon_running') else 'stopped'} "
+            f"open_decisions={data.get('open_decisions', 0)} "
+            f"pending_commands={data.get('pending_commands', 0)} "
+            f"paused={data.get('paused_terminals', 0)}"
+        )
+
+    if command == "auto_doctor" and isinstance(data, dict):
+        checks = data.get("checks", [])
+        return "\n".join(
+            f"  [{'ok' if c['ok'] else 'fail'}] {c['name']}: {c['detail']}" for c in checks
+        )
+
+    if command == "decision_list" and isinstance(data, dict):
+        items = data.get("decisions", [])
+        if not items:
+            return "no decisions"
+        return "\n".join(
+            f"  #{d['id']} [{d['status']}] {d['terminal_key']}: {d['summary']}" for d in items
+        )
+
     return json.dumps(to_jsonable(data), ensure_ascii=False, indent=2)
 
 
