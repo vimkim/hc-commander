@@ -367,7 +367,9 @@ def spawn_target(
         first_message_ok = bool(target.first_message.sent) if target.first_message else None
     elif prompt:
         # Guard the initial prompt too before sending to a non-template terminal.
-        guard = evaluate_guards(registry.guards, target, text=prompt, action="send", signals={})
+        guard = evaluate_guards(
+            registry.guards, target, text=prompt, action="send", signals={"actor": actor}
+        )
         if guard.verdict in ("deny", "escalate"):
             repo.append_audit(
                 actor=actor,
@@ -415,7 +417,7 @@ def send_target(
     target = _resolve_target(client, terminal)
     signals_map, _, _ = collect_signals(registry, [target]) if registry.signals else ({}, [], [])
     entry = signals_map.get(target.terminal_key)
-    ctx_signals = entry.facts if entry is not None else {}
+    ctx_signals = {**(entry.facts if entry is not None else {}), "actor": actor}
 
     guard = evaluate_guards(
         registry.guards,
@@ -525,7 +527,7 @@ def close_target(
     target = _resolve_target(client, terminal)
     signals_map, _, _ = collect_signals(registry, [target]) if registry.signals else ({}, [], [])
     entry = signals_map.get(target.terminal_key)
-    ctx_signals = entry.facts if entry is not None else {}
+    ctx_signals = {**(entry.facts if entry is not None else {}), "actor": actor}
 
     all_items: list[CloseCheckItem] = []
     for gate in registry.close_gates:

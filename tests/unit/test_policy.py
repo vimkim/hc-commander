@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from hc_commander.config import CommanderConfig
 from hc_commander.domain.models import GuardDecision, Target
 from hc_commander.domain.policy import RegexForbidGuard, evaluate_guards
+from hc_commander.plugins.api import PluginRegistry
+from hc_commander.runtime.ops import send_target, spawn_target
+from hc_commander.store.repo import StateRepo
 
 
 def _target() -> Target:
@@ -72,3 +77,68 @@ def test_evaluate_guards_chains_rewrites_and_fails_closed() -> None:
     rw = evaluate_guards([_RewriteGuard()], target, text="BAD", action="send")
     assert rw.verdict == "rewrite"
     assert rw.rewritten_text == "SAFE"
+
+
+def test_spawn_and_send_propagate_actor_into_guard_signals(tmp_path: Path) -> None:
+    class _ActorGuard:
+        guard_id = "test:actor"
+
+        def __init__(self) -> None:
+            self.seen: list[tuple[str, str | None]] = []
+
+        def prompt_fragments(self, target: Target, signals: Mapping[str, Any]) -> list[str]:
+            return []
+
+        def evaluate_action(
+            self, target: Target, *, text: str, action: str, signals: Mapping[str, Any]
+        ) -> GuardDecision:
+            self.seen.append((action, signals.get("actor")))
+            return GuardDecision("allow", self.guard_id, "")
+
+    class _FakeClient:
+        core_id = "c1"
+
+        def __init__(self) -> None:
+            self._t = _target()
+
+        def list_terminals(self, *, all: bool = False, labels=None) -> list[Target]:
+            return []
+
+        def get_terminal(self, terminal: str) -> Target:
+            return self._t
+
+        def run_terminal(self, **kwargs: Any) -> Target:
+            return self._t
+
+        def send_terminal(self, terminal: str, text: str, **kwargs: Any) -> dict[str, Any]:
+            return {"turn": 1, "started": True}
+
+    guard = _ActorGuard()
+    reg = PluginRegistry()
+    reg.register_policy_guard(guard)
+    cfg = CommanderConfig()
+    client = _FakeClient()
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        spawn_target(
+            client,
+            repo,
+            cfg,
+            reg,
+            group="grp",
+            cwd=str(tmp_path),
+            launcher="shell",
+            prompt="hello",
+            actor="svc-actor",
+        )
+        send_target(
+            client,
+            repo,
+            cfg,
+            reg,
+            terminal="t1",
+            text="follow-up",
+            actor="svc-actor",
+        )
+
+    assert guard.seen == [("send", "svc-actor"), ("send", "svc-actor")]
