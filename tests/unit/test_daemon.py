@@ -1,0 +1,192 @@
+"""Unit tests for operator command draining, watcher ticking, and daemon lock."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hc_commander.config import CommanderConfig
+from hc_commander.domain.models import (
+    AgentStatus,
+    CommanderError,
+    GuardDecision,
+    Target,
+    WatchIntent,
+)
+from hc_commander.plugins.api import PluginRegistry
+from hc_commander.runtime.daemon import (
+    acquire_daemon_lock,
+    process_pending_commands,
+    run_watcher_tick,
+)
+from hc_commander.store.repo import StateRepo
+
+
+class _FakeClient:
+    core_id = "core1"
+
+    def __init__(self, target: Target) -> None:
+        self._target = target
+        self.sent: list[tuple[str, str]] = []
+
+    def list_terminals(self, *, all: bool = False, labels=None) -> list[Target]:
+        return [self._target]
+
+    def get_terminal(self, terminal: str) -> Target:
+        return self._target
+
+    def send_terminal(
+        self,
+        terminal: str,
+        text: str,
+        *,
+        if_status: str | None = None,
+        force: bool = False,
+        wait: bool = False,
+        timeout: int | None = None,
+    ) -> dict[str, Any]:
+        self.sent.append((terminal, text))
+        return {"turn": 2, "started": True}
+
+
+class _Guard:
+    guard_id = "test:guard"
+
+    def prompt_fragments(self, target, signals) -> list[str]:
+        return []
+
+    def evaluate_action(self, target, *, text: str, action: str, signals) -> GuardDecision:
+        if "FORBID" in text:
+            return GuardDecision("deny", self.guard_id, "forbidden text")
+        return GuardDecision("allow", self.guard_id, "")
+
+
+class _DecisionWatcher:
+    plugin_id = "w_dec"
+    interval_seconds = 60
+
+    def tick(self, context: Any) -> list[WatchIntent]:
+        return [
+            WatchIntent(
+                kind="decision",
+                key="k1",
+                payload={
+                    "terminal_key": "core1:t1",
+                    "group_key": "grp",
+                    "summary": "watcher raised decision",
+                },
+            )
+        ]
+
+
+class _FailingWatcher:
+    plugin_id = "w_fail"
+    interval_seconds = 60
+
+    def tick(self, context: Any) -> list[WatchIntent]:
+        raise RuntimeError("watcher exploded")
+
+
+def _target() -> Target:
+    return Target(
+        core_id="core1",
+        address="t1",
+        name="t1",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "lead"},
+        status=AgentStatus(state="idle"),
+        reported=True,
+    )
+
+
+def test_daemon_lock_rejects_duplicate(tmp_path: Path) -> None:
+    fh = acquire_daemon_lock(tmp_path)
+    try:
+        with pytest.raises(CommanderError) as exc:
+            acquire_daemon_lock(tmp_path)
+        assert exc.value.code == "DAEMON_ALREADY_RUNNING"
+    finally:
+        fh.close()
+
+
+def test_process_pending_commands_covers_all_actions(tmp_path: Path) -> None:
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    reg.register_policy_guard(_Guard())
+    client = _FakeClient(_target())
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        dec = repo.upsert_decision(
+            dedupe_key="d1",
+            terminal_key="core1:t1",
+            group_key="grp",
+            summary="Need reply",
+            recommendation="go ahead",
+        )
+        c_bad = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="send",
+            payload={"text": "FORBID me"},
+        )
+        c_mismatch = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="other-grp",
+            action="send",
+            payload={"text": "hello"},
+        )
+        c_pause = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            action="pause",
+            payload={"reason": "ops"},
+        )
+        c_resume = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            action="resume",
+            payload={},
+        )
+        c_accept = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="decision_accept",
+            payload={"decision_id": dec.id, "text": "go ahead"},
+        )
+
+        process_pending_commands(client, repo, cfg, reg)
+        by_id = {c.id: c for c in repo.list_commands(status=None)}
+        assert by_id[c_bad.id].status == "failed"
+        assert "forbidden text" in by_id[c_bad.id].error
+        assert by_id[c_mismatch.id].status == "failed"
+        assert "GROUP_MISMATCH" in by_id[c_mismatch.id].error
+        assert by_id[c_pause.id].status == "done"
+        assert by_id[c_resume.id].status == "done"
+        assert by_id[c_accept.id].status == "done"
+        assert client.sent == [("t1", "go ahead")]
+        assert repo.list_decisions(status="open") == []
+
+
+def test_watcher_tick_isolates_errors_and_honors_interval(tmp_path: Path) -> None:
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    reg.register_watcher(_FailingWatcher())
+    reg.register_watcher(_DecisionWatcher())
+    client = _FakeClient(_target())
+    last_runs: dict[str, float] = {}
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        out1 = run_watcher_tick(client, repo, cfg, reg, last_runs=last_runs, now_epoch=100.0)
+        assert any(o.get("outcome") == "error" and o["plugin_id"] == "w_fail" for o in out1)
+        assert any(o.get("kind") == "decision" and o["outcome"] == "ok" for o in out1)
+        assert len(repo.list_decisions(status="open")) == 1
+
+        # Calling again before interval skips both watchers.
+        out2 = run_watcher_tick(client, repo, cfg, reg, last_runs=last_runs, now_epoch=120.0)
+        assert out2 == []
