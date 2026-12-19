@@ -1,0 +1,28 @@
+[project]
+name = "hc-commander"
+version = "0.1.0"
+description = "General-purpose orchestration CLI and plugin host for herdr-core (hc)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+hcc = "hc_commander.cli.main:main"
+hc-commander = "hc_commander.cli.main:main"
+
+[dependency-groups]
+dev = ["ruff>=0.6", "pytest>=8.0"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.10"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
