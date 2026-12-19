@@ -1,0 +1,794 @@
+"""Background daemon loop, brokered command queue consumer, watcher runner, and doctor."""
+
+from __future__ import annotations
+
+import fcntl
+import io
+import json
+import os
+import shutil
+import signal
+import threading
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from hc_commander.config import CommanderConfig, default_state_dir
+from hc_commander.domain.models import (
+    CommanderError,
+    NotificationEvent,
+    SignalEntry,
+    Target,
+    to_jsonable,
+)
+from hc_commander.domain.policy import evaluate_guards
+from hc_commander.plugins.api import PluginRegistry
+from hc_commander.plugins.builtins import resolve_script_llm_spec
+from hc_commander.runtime.decider import run_decide_cycle
+from hc_commander.runtime.ops import collect_signals, send_target, spawn_target
+from hc_commander.store.repo import StateRepo, utc_now_iso
+from hc_commander.transport.hc_client import HcClient
+
+__all__ = [
+    "WatcherContext",
+    "acquire_daemon_lock",
+    "process_pending_commands",
+    "run_watcher_tick",
+    "run_daemon_once",
+    "run_daemon_loop",
+    "get_auto_status",
+    "evaluate_doctor",
+]
+
+
+@dataclass(frozen=True)
+class WatcherContext:
+    """Context passed to each Watcher plugin tick."""
+
+    client: HcClient
+    repo: StateRepo
+    config: CommanderConfig
+    registry: PluginRegistry
+    targets: Sequence[Target]
+    signals: dict[str, SignalEntry]
+
+
+def _emit_notifications(registry: PluginRegistry, event: NotificationEvent) -> list[str]:
+    warnings: list[str] = []
+    for name, notifier in registry.notifiers.items():
+        try:
+            notifier.send(event)
+        except Exception as exc:
+            warnings.append(f"notifier:{name}: {type(exc).__name__}: {exc}")
+    return warnings
+
+
+def acquire_daemon_lock(state_dir: Path) -> io.TextIOWrapper:
+    """Acquire an exclusive non-blocking lock file for the daemon process."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = state_dir / "daemon.lock"
+    fh = lock_path.open("a+", encoding="utf-8")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        fh.close()
+        raise CommanderError(
+            "DAEMON_ALREADY_RUNNING",
+            f"another hcc daemon holds {lock_path}",
+            fix="Stop the existing daemon before starting a second instance.",
+        ) from exc
+    fh.seek(0)
+    fh.truncate()
+    fh.write(f"{os.getpid()}\n")
+    fh.flush()
+    return fh
+
+
+def _address_from_terminal_key(client: HcClient, terminal_key: str) -> str:
+    if ":" in terminal_key:
+        core_part, addr = terminal_key.split(":", 1)
+        if not client.core_id or core_part == client.core_id:
+            return addr
+    return terminal_key
+
+
+def _resolve_command_target(client: HcClient, terminal_key: str) -> Target:
+    addr = _address_from_terminal_key(client, terminal_key)
+    return client.get_terminal(addr)
+
+
+def _guarded_dispatch(
+    client: HcClient,
+    repo: StateRepo,
+    registry: PluginRegistry,
+    *,
+    actor: str,
+    target: Target,
+    text: str,
+    if_status: str | None = None,
+    force: bool = False,
+) -> tuple[bool, str, str]:
+    signals_map, _, _ = collect_signals(registry, [target]) if registry.signals else ({}, [], [])
+    entry = signals_map.get(target.terminal_key)
+    ctx_signals = entry.facts if entry is not None else {}
+    guard = evaluate_guards(
+        registry.guards,
+        target,
+        text=text,
+        action="broker_send",
+        signals=ctx_signals,
+    )
+    if guard.verdict in ("deny", "escalate"):
+        repo.append_audit(
+            actor=actor,
+            action="command_send",
+            outcome=guard.verdict,
+            terminal_key=target.terminal_key,
+            group_key=target.group,
+            rule_id=guard.rule_id,
+            detail={"reason": guard.reason},
+        )
+        if guard.verdict == "escalate":
+            repo.upsert_decision(
+                dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
+                terminal_key=target.terminal_key,
+                group_key=target.group,
+                category="policy",
+                summary=guard.reason,
+                detail={"rule_id": guard.rule_id, "actor": actor},
+            )
+            _emit_notifications(
+                registry,
+                NotificationEvent(
+                    dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
+                    kind="policy_escalate",
+                    title=f"Policy escalation on {target.name or target.address}",
+                    summary=guard.reason,
+                    terminal_key=target.terminal_key,
+                    group_key=target.group,
+                ),
+            )
+        return False, guard.rule_id, f"blocked by guard '{guard.rule_id}': {guard.reason}"
+
+    final_text = guard.rewritten_text if guard.verdict == "rewrite" else text
+    assert final_text is not None
+    client.send_terminal(
+        target.address,
+        final_text,
+        if_status=if_status,
+        force=force,
+    )
+    repo.append_audit(
+        actor=actor,
+        action="command_send",
+        outcome="ok",
+        terminal_key=target.terminal_key,
+        group_key=target.group,
+        rule_id=guard.rule_id,
+    )
+    return True, guard.rule_id, ""
+
+
+def process_pending_commands(
+    client: HcClient,
+    repo: StateRepo,
+    config: CommanderConfig,
+    registry: PluginRegistry,
+) -> list[dict[str, Any]]:
+    """Drain pending rows from operator_commands with live group checks and PolicyGuard."""
+    results: list[dict[str, Any]] = []
+    for cmd in repo.list_commands(status="pending"):
+        try:
+            payload = json.loads(cmd.payload_json) if cmd.payload_json else {}
+            if not isinstance(payload, dict):
+                raise ValueError("command payload must be a JSON object")
+
+            if cmd.action == "pause":
+                reason = str(payload.get("reason", "manual"))
+                repo.upsert_terminal(cmd.terminal_key, paused=True, pause_reason=reason)
+                repo.mark_command(cmd.id, "done")
+                repo.append_audit(
+                    actor=cmd.actor,
+                    action="pause",
+                    outcome="ok",
+                    terminal_key=cmd.terminal_key,
+                    group_key=cmd.expected_group,
+                    detail={"reason": reason, "command_id": cmd.id},
+                )
+                results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
+                continue
+
+            if cmd.action == "resume":
+                repo.upsert_terminal(
+                    cmd.terminal_key,
+                    paused=False,
+                    pause_reason="",
+                    consecutive_auto=0,
+                    breaker_tripped=False,
+                )
+                repo.mark_command(cmd.id, "done")
+                repo.append_audit(
+                    actor=cmd.actor,
+                    action="resume",
+                    outcome="ok",
+                    terminal_key=cmd.terminal_key,
+                    group_key=cmd.expected_group,
+                    detail={"command_id": cmd.id},
+                )
+                results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
+                continue
+
+            if cmd.action == "decision_resolve":
+                dec_id = payload.get("decision_id")
+                note = str(payload.get("note", "resolved via command"))
+                if not isinstance(dec_id, int):
+                    raise ValueError("decision_resolve requires integer decision_id")
+                repo.update_decision_status(dec_id, "resolve", note=note)
+                repo.mark_command(cmd.id, "done")
+                repo.append_audit(
+                    actor=cmd.actor,
+                    action="decision_resolve",
+                    outcome="ok",
+                    terminal_key=cmd.terminal_key,
+                    group_key=cmd.expected_group,
+                    detail={"decision_id": dec_id, "command_id": cmd.id},
+                )
+                results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
+                continue
+
+            if cmd.action in ("send", "decision_accept", "decision_reply"):
+                target = _resolve_command_target(client, cmd.terminal_key)
+                if cmd.expected_group and target.group != cmd.expected_group:
+                    raise CommanderError(
+                        "GROUP_MISMATCH",
+                        f"expected group '{cmd.expected_group}' but live group is "
+                        f"'{target.group or ''}'",
+                    )
+                text = str(payload.get("text", ""))
+                if not text:
+                    raise ValueError(f"{cmd.action} requires non-empty text")
+                ok, rule_id, err = _guarded_dispatch(
+                    client,
+                    repo,
+                    registry,
+                    actor=cmd.actor,
+                    target=target,
+                    text=text,
+                    if_status=payload.get("if_status"),
+                    force=bool(payload.get("force", False)),
+                )
+                if not ok:
+                    repo.mark_command(cmd.id, "failed", error=err)
+                    results.append(
+                        {
+                            "id": cmd.id,
+                            "action": cmd.action,
+                            "status": "failed",
+                            "rule_id": rule_id,
+                            "error": err,
+                        }
+                    )
+                    continue
+                if cmd.action in ("decision_accept", "decision_reply"):
+                    dec_id = payload.get("decision_id")
+                    if isinstance(dec_id, int):
+                        repo.update_decision_status(
+                            dec_id,
+                            "resolve",
+                            note="dispatched via command",
+                        )
+                    repo.upsert_terminal(
+                        target.terminal_key,
+                        paused=False,
+                        pause_reason="",
+                        consecutive_auto=0,
+                        breaker_tripped=False,
+                    )
+                repo.mark_command(cmd.id, "done")
+                results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
+                continue
+
+            raise ValueError(f"unsupported operator command action: {cmd.action!r}")
+        except CommanderError as exc:
+            err_msg = f"{exc.code}: {exc.message}"
+            repo.mark_command(cmd.id, "failed", error=err_msg)
+            repo.append_audit(
+                actor=cmd.actor,
+                action=cmd.action,
+                outcome="failed",
+                terminal_key=cmd.terminal_key,
+                group_key=cmd.expected_group,
+                detail={"command_id": cmd.id, "code": exc.code, "error": exc.message},
+            )
+            results.append(
+                {
+                    "id": cmd.id,
+                    "action": cmd.action,
+                    "status": "failed",
+                    "code": exc.code,
+                    "error": err_msg,
+                }
+            )
+        except Exception as exc:
+            err_msg = f"{type(exc).__name__}: {exc}"
+            repo.mark_command(cmd.id, "failed", error=err_msg)
+            repo.append_audit(
+                actor=cmd.actor,
+                action=cmd.action,
+                outcome="failed",
+                terminal_key=cmd.terminal_key,
+                group_key=cmd.expected_group,
+                detail={"command_id": cmd.id, "error": err_msg},
+            )
+            results.append(
+                {"id": cmd.id, "action": cmd.action, "status": "failed", "error": err_msg}
+            )
+    return results
+
+
+def run_watcher_tick(
+    client: HcClient,
+    repo: StateRepo,
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    last_runs: dict[str, float],
+    now_epoch: float | None = None,
+) -> list[dict[str, Any]]:
+    """Execute due Watcher plugins and dispatch their emitted WatchIntents."""
+    if not registry.watchers:
+        return []
+    now = now_epoch if now_epoch is not None else time.time()
+    targets = client.list_terminals(all=False)
+    signals_map, _, _ = collect_signals(registry, targets) if registry.signals else ({}, [], [])
+    ctx = WatcherContext(
+        client=client,
+        repo=repo,
+        config=config,
+        registry=registry,
+        targets=targets,
+        signals=signals_map,
+    )
+    outcomes: list[dict[str, Any]] = []
+    for watcher in registry.watchers:
+        interval = max(0, int(getattr(watcher, "interval_seconds", 60)))
+        prev = last_runs.get(watcher.plugin_id, 0.0)
+        if prev > 0.0 and (now - prev) < interval:
+            continue
+        last_runs[watcher.plugin_id] = now
+        try:
+            intents = watcher.tick(ctx)
+        except Exception as exc:
+            err = f"{type(exc).__name__}: {exc}"
+            repo.append_audit(
+                actor=f"watcher:{watcher.plugin_id}",
+                action="watcher_tick",
+                outcome="error",
+                detail={"error": err},
+            )
+            outcomes.append({"plugin_id": watcher.plugin_id, "outcome": "error", "error": err})
+            continue
+
+        for intent in intents:
+            try:
+                if intent.kind == "spawn":
+                    payload = intent.payload
+                    res = spawn_target(
+                        client,
+                        repo,
+                        config,
+                        registry,
+                        group=str(payload["group"]),
+                        cwd=payload.get("cwd"),
+                        name=payload.get("name"),
+                        role=str(payload.get("role", "worker")),
+                        launcher=payload.get("launcher"),
+                        template=payload.get("template"),
+                        labels=payload.get("labels"),
+                        prompt=payload.get("prompt"),
+                        on_existing=str(payload.get("on_existing", "reuse")),
+                        provisioner=payload.get("provisioner"),
+                        actor=f"watcher:{watcher.plugin_id}",
+                    )
+                    outcomes.append(
+                        {
+                            "plugin_id": watcher.plugin_id,
+                            "kind": "spawn",
+                            "key": intent.key,
+                            "outcome": "ok",
+                            "terminal_key": res.get("terminal_key"),
+                        }
+                    )
+                elif intent.kind == "send":
+                    payload = intent.payload
+                    send_target(
+                        client,
+                        repo,
+                        config,
+                        registry,
+                        terminal=str(payload["terminal"]),
+                        text=str(payload["text"]),
+                        if_status=payload.get("if_status"),
+                        actor=f"watcher:{watcher.plugin_id}",
+                    )
+                    outcomes.append(
+                        {
+                            "plugin_id": watcher.plugin_id,
+                            "kind": "send",
+                            "key": intent.key,
+                            "outcome": "ok",
+                        }
+                    )
+                elif intent.kind == "notify":
+                    payload = intent.payload
+                    event = NotificationEvent(
+                        dedupe_key=str(
+                            payload.get("dedupe_key", f"{watcher.plugin_id}:{intent.key}")
+                        ),
+                        kind=str(payload.get("kind", "watcher_notify")),
+                        title=str(payload.get("title", watcher.plugin_id)),
+                        summary=str(payload.get("summary", "")),
+                        terminal_key=payload.get("terminal_key"),
+                        group_key=payload.get("group_key"),
+                        metadata=dict(payload.get("metadata", {})),
+                    )
+                    _emit_notifications(registry, event)
+                    outcomes.append(
+                        {
+                            "plugin_id": watcher.plugin_id,
+                            "kind": "notify",
+                            "key": intent.key,
+                            "outcome": "ok",
+                        }
+                    )
+                elif intent.kind == "decision":
+                    payload = intent.payload
+                    dec = repo.upsert_decision(
+                        dedupe_key=str(
+                            payload.get("dedupe_key", f"{watcher.plugin_id}:{intent.key}")
+                        ),
+                        terminal_key=str(payload.get("terminal_key", "")),
+                        group_key=payload.get("group_key"),
+                        category=str(payload.get("category", watcher.plugin_id)),
+                        summary=str(payload.get("summary", "")),
+                        recommendation=str(payload.get("recommendation", "")),
+                        detail=dict(payload.get("detail", {})),
+                    )
+                    outcomes.append(
+                        {
+                            "plugin_id": watcher.plugin_id,
+                            "kind": "decision",
+                            "key": intent.key,
+                            "outcome": "ok",
+                            "decision_id": dec.id,
+                        }
+                    )
+            except Exception as exc:
+                err = f"{type(exc).__name__}: {exc}"
+                repo.append_audit(
+                    actor=f"watcher:{watcher.plugin_id}",
+                    action=f"watcher_{intent.kind}",
+                    outcome="error",
+                    detail={"key": intent.key, "error": err},
+                )
+                outcomes.append(
+                    {
+                        "plugin_id": watcher.plugin_id,
+                        "kind": intent.kind,
+                        "key": intent.key,
+                        "outcome": "error",
+                        "error": err,
+                    }
+                )
+    return outcomes
+
+
+def run_daemon_once(
+    client: HcClient,
+    repo: StateRepo,
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    last_runs: dict[str, float] | None = None,
+    run_decide: bool = False,
+) -> dict[str, Any]:
+    """Run a single deterministic daemon pass (commands, watchers, optional decide)."""
+    repo.set_meta("daemon_heartbeat_at", utc_now_iso())
+    commands = process_pending_commands(client, repo, config, registry)
+    watchers = run_watcher_tick(
+        client,
+        repo,
+        config,
+        registry,
+        last_runs=last_runs if last_runs is not None else {},
+    )
+    decide_res: dict[str, Any] | None = None
+    if run_decide:
+        decide_res = run_decide_cycle(client, repo, config, registry)
+    return {
+        "commands": commands,
+        "watchers": watchers,
+        "decide": decide_res,
+    }
+
+
+def _start_event_thread(
+    *,
+    session: str | None,
+    socket_path: str | None,
+    wake_event: threading.Event,
+    stop_event: threading.Event,
+) -> threading.Thread:
+    def _runner() -> None:
+        backoff = 0.5
+        while not stop_event.is_set():
+            try:
+                with HcClient(session=session, socket_path=socket_path) as sub:
+                    _, events = sub.subscribe_events(docs=["hcc.*"], event_timeout=5.0)
+                    backoff = 0.5
+                    for ev in events:
+                        if stop_event.is_set():
+                            return
+                        if ev.get("type") != "heartbeat":
+                            wake_event.set()
+            except Exception:
+                if stop_event.is_set():
+                    return
+                stop_event.wait(backoff)
+                backoff = min(backoff * 2.0, 10.0)
+
+    thread = threading.Thread(target=_runner, name="hcc-events", daemon=True)
+    thread.start()
+    return thread
+
+
+def run_daemon_loop(
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    session: str | None = None,
+    socket_path: str | None = None,
+    state_dir: Path | None = None,
+    poll_interval: float = 2.0,
+    once: bool = False,
+) -> dict[str, Any]:
+    """Run the persistent daemon loop or a single `--once` pass under daemon.lock."""
+    resolved_state = state_dir if state_dir is not None else default_state_dir()
+    lock_fh = acquire_daemon_lock(resolved_state)
+    db_path = resolved_state / "state.db"
+
+    stop_event = threading.Event()
+    wake_event = threading.Event()
+    signal_count = 0
+
+    def _on_signal(signum: int, _frame: Any) -> None:
+        nonlocal signal_count
+        signal_count += 1
+        stop_event.set()
+        wake_event.set()
+        if signal_count == 1:
+            os.write(2, f"hcc daemon received signal {signum}, stopping\n".encode())
+
+    prev_term = signal.getsignal(signal.SIGTERM)
+    prev_int = signal.getsignal(signal.SIGINT)
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _on_signal)
+        signal.signal(signal.SIGINT, _on_signal)
+
+    try:
+        with StateRepo(db_path) as repo:
+            repo.set_meta("daemon_pid", str(os.getpid()))
+            repo.set_meta("daemon_started_at", utc_now_iso())
+            repo.set_meta("daemon_heartbeat_at", utc_now_iso())
+            last_runs: dict[str, float] = {}
+
+            if once:
+                enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
+                watch_only = repo.get_meta("watch_only", "0") == "1"
+                with HcClient(session=session, socket_path=socket_path) as client:
+                    return run_daemon_once(
+                        client,
+                        repo,
+                        config,
+                        registry,
+                        last_runs=last_runs,
+                        run_decide=(enabled and not watch_only),
+                    )
+
+            evt_thread = _start_event_thread(
+                session=session,
+                socket_path=socket_path,
+                wake_event=wake_event,
+                stop_event=stop_event,
+            )
+            last_decide_epoch = 0.0
+            try:
+                while not stop_event.is_set():
+                    enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
+                    watch_only = repo.get_meta("watch_only", "0") == "1"
+                    now_epoch = time.time()
+                    should_decide = (
+                        enabled
+                        and not watch_only
+                        and (now_epoch - last_decide_epoch) >= config.core.decide_interval_seconds
+                    )
+                    try:
+                        with HcClient(session=session, socket_path=socket_path) as client:
+                            run_daemon_once(
+                                client,
+                                repo,
+                                config,
+                                registry,
+                                last_runs=last_runs,
+                                run_decide=should_decide,
+                            )
+                        if should_decide:
+                            last_decide_epoch = now_epoch
+                        repo.set_meta("hc_connected", "1")
+                    except CommanderError as exc:
+                        repo.set_meta("hc_connected", "0")
+                        repo.set_meta("last_error", exc.message)
+                    except Exception as exc:
+                        repo.set_meta("last_error", f"{type(exc).__name__}: {exc}")
+
+                    wake_event.wait(poll_interval)
+                    wake_event.clear()
+            finally:
+                stop_event.set()
+                evt_thread.join(timeout=2.0)
+                repo.set_meta("daemon_pid", "")
+            return {"stopped": True}
+    finally:
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGTERM, prev_term)
+            signal.signal(signal.SIGINT, prev_int)
+        try:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_fh.close()
+
+
+def _pid_alive(raw_pid: str | None) -> int | None:
+    if not raw_pid:
+        return None
+    try:
+        pid = int(raw_pid)
+    except ValueError:
+        return None
+    if pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return None
+    return pid
+
+
+def get_auto_status(
+    repo: StateRepo,
+    config: CommanderConfig,
+    *,
+    state_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Read-only status summary for auto mode, daemon liveness, and queue counts."""
+    pid = _pid_alive(repo.get_meta("daemon_pid"))
+    enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
+    watch_only = repo.get_meta("watch_only", "0") == "1"
+    if enabled and not watch_only:
+        mode = "auto"
+    elif watch_only:
+        mode = "watch_only"
+    else:
+        mode = "off"
+
+    resolved_state = state_dir if state_dir is not None else default_state_dir()
+    open_decisions = repo.list_decisions(status="open")
+    pending_commands = repo.list_commands(status="pending")
+    paused_terminals = [row for row in repo.list_terminals() if row.get("paused")]
+    return {
+        "effective_mode": mode,
+        "auto_decide_enabled": enabled,
+        "watch_only": watch_only,
+        "daemon_running": pid is not None,
+        "daemon_pid": pid,
+        "daemon_started_at": repo.get_meta("daemon_started_at"),
+        "daemon_heartbeat_at": repo.get_meta("daemon_heartbeat_at"),
+        "last_decide_at": repo.get_meta("last_decide_at"),
+        "hc_connected": repo.get_meta("hc_connected") == "1",
+        "last_error": repo.get_meta("last_error", ""),
+        "open_decisions": len(open_decisions),
+        "pending_commands": len(pending_commands),
+        "paused_terminals": len(paused_terminals),
+        "decide_interval_seconds": config.core.decide_interval_seconds,
+        "state_dir": str(resolved_state),
+    }
+
+
+def evaluate_doctor(
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    session: str | None = None,
+    socket_path: str | None = None,
+    state_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Read-only prerequisite checks for hc socket, state.db, plugins, LLM, and systemd."""
+    checks: list[dict[str, Any]] = []
+
+    # 1. hc socket
+    try:
+        with HcClient(session=session, socket_path=socket_path) as client:
+            st = client.server_status()
+            checks.append(
+                {
+                    "name": "hc_socket",
+                    "ok": True,
+                    "detail": f"connected core={st.get('core', {}).get('name', '')} "
+                    f"v{st.get('version', '')}",
+                }
+            )
+    except CommanderError as exc:
+        checks.append({"name": "hc_socket", "ok": False, "detail": exc.message})
+
+    # 2. state.db
+    resolved_state = state_dir if state_dir is not None else default_state_dir()
+    db_path = resolved_state / "state.db"
+    if db_path.exists():
+        try:
+            with StateRepo(db_path, readonly=True) as ro:
+                ro.get_meta("daemon_pid")
+            checks.append({"name": "state_db", "ok": True, "detail": str(db_path)})
+        except Exception as exc:
+            checks.append({"name": "state_db", "ok": False, "detail": str(exc)})
+    else:
+        checks.append(
+            {
+                "name": "state_db",
+                "ok": True,
+                "detail": f"not initialized yet ({db_path})",
+            }
+        )
+
+    # 3. plugins
+    plugin_errors = [d for d in registry.diagnostics if d.status == "error"]
+    checks.append(
+        {
+            "name": "plugins",
+            "ok": len(plugin_errors) == 0,
+            "detail": (f"{len(registry.loaded_plugins)} loaded, {len(plugin_errors)} errors"),
+        }
+    )
+
+    # 4. script-mode LLM launcher
+    try:
+        spec = resolve_script_llm_spec(config, config.llm.decider_launcher)
+        found = shutil.which(spec.executable) is not None
+        checks.append(
+            {
+                "name": "llm_launcher",
+                "ok": found,
+                "detail": f"{spec.name} ({spec.executable})"
+                + ("" if found else " not found on PATH"),
+            }
+        )
+    except CommanderError as exc:
+        checks.append({"name": "llm_launcher", "ok": False, "detail": exc.message})
+
+    # 5. systemd --user availability (optional info check)
+    systemctl = shutil.which("systemctl")
+    checks.append(
+        {
+            "name": "systemd_user",
+            "ok": systemctl is not None,
+            "detail": systemctl or "systemctl not found on PATH",
+            "optional": True,
+        }
+    )
+
+    healthy = all(c["ok"] for c in checks if not c.get("optional"))
+    return {
+        "healthy": healthy,
+        "checks": to_jsonable(checks),
+    }
