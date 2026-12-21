@@ -432,8 +432,18 @@
       background: var(--surface);
       border: 1px solid var(--line-strong);
       border-radius: 4px;
-      overflow-x: auto;
       padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+    .graph-canvas-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
     }
     .graph-legend {
       display: flex;
@@ -441,7 +451,6 @@
       gap: 12px;
       font-size: 11.5px;
       color: var(--muted);
-      margin-bottom: 8px;
     }
     .graph-legend-item {
       display: inline-flex;
@@ -453,11 +462,36 @@
       height: 2px;
       display: inline-block;
     }
+    .graph-zoom-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .graph-zoom-pct {
+      min-width: 44px;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .graph-viewport {
+      overflow: auto;
+      max-height: calc(100vh - 230px);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--recessed);
+      padding: 8px;
+      cursor: grab;
+    }
+    .graph-viewport.is-panning {
+      cursor: grabbing;
+      user-select: none;
+    }
     .graph-svg {
       display: block;
-      min-width: 960px;
-      width: 100%;
-      height: auto;
+      flex-shrink: 0;
+      margin: 0 auto;
     }
     .graph-phase-bg {
       fill: var(--bg);
@@ -1799,6 +1833,12 @@
       let sseLive = false;
       let sseDebounceTimer = null;
       let launchersLoaded = false;
+      let refreshInFlight = false;
+      let refreshPending = false;
+      let authLoadedOnce = false;
+      let lastPluginAutoRefreshMs = 0;
+      let pluginViewReqSeq = 0;
+      let pluginViewInFlight = false;
 
       let alertsEnabled = false;
       try {
@@ -1828,6 +1868,9 @@
       let selectedGraphNode = null;
       let selectedGraphItemKey = null;
       let graphShowEmpty = true;
+      let graphZoomMode = "fit";
+      let graphZoom = 1.0;
+      let graphLastLayout = null;
       let kanbanSearchQuery = "";
 
       function esc(str) {
@@ -3361,7 +3404,7 @@
           setAuthFeedback("");
           renderAuth();
           showToast("Signed in for write actions.", "ok");
-          await refresh();
+          await refresh({ forceAuth: true });
         } catch (err) {
           setAuthFeedback("Sign in error: " + err, "state-danger");
         } finally {
@@ -3375,126 +3418,150 @@
         authPanelOpen = false;
         setAuthFeedback("Signed out. Switched back to read-only mode.", "muted");
         renderAuth();
-        await refresh();
+        await refresh({ forceAuth: true });
       });
 
-      document.getElementById("decision-filter").addEventListener("change", refresh);
-      document.getElementById("refresh-btn").addEventListener("click", refresh);
+      document.getElementById("decision-filter").addEventListener("change", function () { refresh(); });
+      document.getElementById("refresh-btn").addEventListener("click", function () { refresh({ forceAuth: true }); });
 
-      async function refresh() {
-        const filter = document.getElementById("decision-filter").value;
-        const [authRes, statusRes, termRes, decRes, cmdRes, auditRes] = await Promise.all([
-          fetch("/api/auth/status").then(function (r) { return r.json(); }),
-          fetch("/api/status").then(function (r) { return r.json(); }),
-          fetch("/api/terminals").then(function (r) { return r.json(); }),
-          fetch("/api/decisions?status=" + encodeURIComponent(filter)).then(function (r) { return r.json(); }),
-          fetch("/api/commands").then(function (r) { return r.json(); }),
-          fetch("/api/audit").then(function (r) { return r.json(); })
-        ]);
-
-        authenticated = Boolean(authRes.authenticated);
-        authMethod = authRes.auth_method || null;
-        authUserLogin = (authRes.user && authRes.user.login) || "";
-        if (authRes.token_path) {
-          document.getElementById("auth-token-path").textContent = authRes.token_path;
+      async function refresh(opts) {
+        const options = (opts && typeof opts === "object" && !(opts instanceof Event)) ? opts : {};
+        const forceAuth = Boolean(options.forceAuth) || !authLoadedOnce;
+        const fromSse = Boolean(options.fromSse);
+        if (refreshInFlight) {
+          refreshPending = true;
+          return;
         }
-        if (authRes.token_command) {
-          document.getElementById("auth-token-cmd").textContent = authRes.token_command;
-        }
-        if (authRes.cookie_name) {
-          document.getElementById("auth-cookie-name").textContent = authRes.cookie_name;
-        }
-        renderAuth();
+        refreshInFlight = true;
+        try {
+          const filter = document.getElementById("decision-filter").value;
+          const authPromise = forceAuth
+            ? fetch("/api/auth/status").then(function (r) { return r.json(); })
+            : Promise.resolve(null);
+          const [authRes, statusRes, termRes, decRes, cmdRes, auditRes] = await Promise.all([
+            authPromise,
+            fetch("/api/status").then(function (r) { return r.json(); }),
+            fetch("/api/terminals").then(function (r) { return r.json(); }),
+            fetch("/api/decisions?status=" + encodeURIComponent(filter)).then(function (r) { return r.json(); }),
+            fetch("/api/commands").then(function (r) { return r.json(); }),
+            fetch("/api/audit").then(function (r) { return r.json(); })
+          ]);
 
-        const auto = statusRes.auto || {};
-        const subheadParts = ["State dir: " + (auto.state_dir || "-")];
-        if (auto.last_decide_at) {
-          subheadParts.push("Last decide: " + formatRelTime(auto.last_decide_at));
-        }
-        if (auto.last_error) {
-          subheadParts.push("Last error: " + auto.last_error);
-        }
-        const subheadEl = document.getElementById("subhead");
-        subheadEl.textContent = subheadParts.join(" | ");
-        subheadEl.title = auto.last_decide_at ? ("Last decide at " + auto.last_decide_at) : "";
-
-        const modeStr = auto.effective_mode || "off";
-        document.getElementById("st-mode").textContent = modeStr;
-        const modeSel = document.getElementById("auto-mode-select");
-        if (document.activeElement !== modeSel) {
-          modeSel.value = modeStr;
-        }
-        document.getElementById("st-daemon").textContent = auto.daemon_running ? ("running (" + auto.daemon_pid + ")") : "stopped";
-        document.getElementById("st-daemon").className = auto.daemon_running ? "state-ok" : "muted";
-        document.getElementById("st-hc").textContent = statusRes.hc_reachable ? "connected" : "unreachable";
-        document.getElementById("st-hc").className = statusRes.hc_reachable ? "state-ok" : "state-danger";
-
-        const openDecCount = Number(auto.open_decisions || 0);
-        const decEl = document.getElementById("st-dec");
-        decEl.textContent = String(openDecCount);
-        decEl.className = openDecCount > 0 ? "state-warn" : "";
-        const mDec = document.getElementById("mnav-dec");
-        mDec.textContent = String(openDecCount);
-        mDec.className = "mnav-badge" + (openDecCount > 0 ? " has-open" : "");
-
-        const attnCount = Number(statusRes.attention_terminals || 0);
-        const attnEl = document.getElementById("st-attn");
-        attnEl.textContent = String(attnCount);
-        attnEl.className = attnCount > 0 ? "state-danger" : "";
-        const mAttn = document.getElementById("mnav-attn");
-        mAttn.textContent = String(attnCount);
-        mAttn.className = "mnav-badge" + (attnCount > 0 ? " has-open" : "");
-
-        document.getElementById("st-live").textContent = String(statusRes.live_terminals || 0);
-        document.getElementById("st-paused").textContent = String(auto.paused_terminals || 0);
-        document.getElementById("st-cmd").textContent = String(auto.pending_commands || 0);
-
-        const bannerEl = document.getElementById("banners");
-        const bannerItems = []
-          .concat((statusRes.banners || []).map(function (b) { return b.label || b.text || JSON.stringify(b); }))
-          .concat(statusRes.warnings || []);
-        bannerEl.innerHTML = bannerItems.map(function (msg) {
-          return '<div class="banner">' + esc(msg) + '</div>';
-        }).join("");
-
-        latestTerminals = termRes.terminals || [];
-        latestTerminalByKey = {};
-        latestTerminals.forEach(function (t) {
-          latestTerminalByKey[t.terminal_key] = t;
-        });
-        latestDecisions = decRes.decisions || [];
-        latestCommands = cmdRes.commands || [];
-        latestAudit = auditRes.audit || [];
-
-        const activeEl = document.activeElement;
-        const editingDecision = Boolean(
-          activeEl &&
-          document.getElementById("decisions-body").contains(activeEl) &&
-          (activeEl.tagName === "TEXTAREA" || activeEl.tagName === "INPUT")
-        );
-        if (!editingDecision) {
-          renderDecisions();
-        }
-        renderTerminals();
-        renderActivity();
-        renderScreenContext();
-        renderScreenTerminalActions();
-        renderPtyBanner();
-        checkAttentionAlerts();
-
-        if (!deepLinkHandled) {
-          deepLinkHandled = true;
-          try {
-            const params = new URLSearchParams(window.location.search);
-            const termParam = params.get("terminal");
-            if (termParam && latestTerminalByKey[termParam]) {
-              openScreen(termParam, latestTerminalByKey[termParam].group || "");
+          if (authRes) {
+            authLoadedOnce = true;
+            authenticated = Boolean(authRes.authenticated);
+            authMethod = authRes.auth_method || null;
+            authUserLogin = (authRes.user && authRes.user.login) || "";
+            if (authRes.token_path) {
+              document.getElementById("auth-token-path").textContent = authRes.token_path;
             }
-          } catch (e) {}
-        }
+            if (authRes.token_command) {
+              document.getElementById("auth-token-cmd").textContent = authRes.token_command;
+            }
+            if (authRes.cookie_name) {
+              document.getElementById("auth-cookie-name").textContent = authRes.cookie_name;
+            }
+            renderAuth();
+          }
 
-        if (activeMainView !== "overview") {
-          loadActivePluginView(false);
+          const auto = statusRes.auto || {};
+          const subheadParts = ["State dir: " + (auto.state_dir || "-")];
+          if (auto.last_decide_at) {
+            subheadParts.push("Last decide: " + formatRelTime(auto.last_decide_at));
+          }
+          if (auto.last_error) {
+            subheadParts.push("Last error: " + auto.last_error);
+          }
+          const subheadEl = document.getElementById("subhead");
+          subheadEl.textContent = subheadParts.join(" | ");
+          subheadEl.title = auto.last_decide_at ? ("Last decide at " + auto.last_decide_at) : "";
+
+          const modeStr = auto.effective_mode || "off";
+          document.getElementById("st-mode").textContent = modeStr;
+          const modeSel = document.getElementById("auto-mode-select");
+          if (document.activeElement !== modeSel) {
+            modeSel.value = modeStr;
+          }
+          document.getElementById("st-daemon").textContent = auto.daemon_running ? ("running (" + auto.daemon_pid + ")") : "stopped";
+          document.getElementById("st-daemon").className = auto.daemon_running ? "state-ok" : "muted";
+          document.getElementById("st-hc").textContent = statusRes.hc_reachable ? "connected" : "unreachable";
+          document.getElementById("st-hc").className = statusRes.hc_reachable ? "state-ok" : "state-danger";
+
+          const openDecCount = Number(auto.open_decisions || 0);
+          const decEl = document.getElementById("st-dec");
+          decEl.textContent = String(openDecCount);
+          decEl.className = openDecCount > 0 ? "state-warn" : "";
+          const mDec = document.getElementById("mnav-dec");
+          mDec.textContent = String(openDecCount);
+          mDec.className = "mnav-badge" + (openDecCount > 0 ? " has-open" : "");
+
+          const attnCount = Number(statusRes.attention_terminals || 0);
+          const attnEl = document.getElementById("st-attn");
+          attnEl.textContent = String(attnCount);
+          attnEl.className = attnCount > 0 ? "state-danger" : "";
+          const mAttn = document.getElementById("mnav-attn");
+          mAttn.textContent = String(attnCount);
+          mAttn.className = "mnav-badge" + (attnCount > 0 ? " has-open" : "");
+
+          document.getElementById("st-live").textContent = String(statusRes.live_terminals || 0);
+          document.getElementById("st-paused").textContent = String(auto.paused_terminals || 0);
+          document.getElementById("st-cmd").textContent = String(auto.pending_commands || 0);
+
+          const bannerEl = document.getElementById("banners");
+          const bannerItems = []
+            .concat((statusRes.banners || []).map(function (b) { return b.label || b.text || JSON.stringify(b); }))
+            .concat(statusRes.warnings || []);
+          bannerEl.innerHTML = bannerItems.map(function (msg) {
+            return '<div class="banner">' + esc(msg) + '</div>';
+          }).join("");
+
+          latestTerminals = termRes.terminals || [];
+          latestTerminalByKey = {};
+          latestTerminals.forEach(function (t) {
+            latestTerminalByKey[t.terminal_key] = t;
+          });
+          latestDecisions = decRes.decisions || [];
+          latestCommands = cmdRes.commands || [];
+          latestAudit = auditRes.audit || [];
+
+          const activeEl = document.activeElement;
+          const editingDecision = Boolean(
+            activeEl &&
+            document.getElementById("decisions-body").contains(activeEl) &&
+            (activeEl.tagName === "TEXTAREA" || activeEl.tagName === "INPUT")
+          );
+          if (!editingDecision) {
+            renderDecisions();
+          }
+          renderTerminals();
+          renderActivity();
+          renderScreenContext();
+          renderScreenTerminalActions();
+          renderPtyBanner();
+          checkAttentionAlerts();
+
+          if (!deepLinkHandled) {
+            deepLinkHandled = true;
+            try {
+              const params = new URLSearchParams(window.location.search);
+              const termParam = params.get("terminal");
+              if (termParam && latestTerminalByKey[termParam]) {
+                openScreen(termParam, latestTerminalByKey[termParam].group || "");
+              }
+            } catch (e) {}
+          }
+
+          if (activeMainView !== "overview") {
+            if (!fromSse || (!pluginViewInFlight && (Date.now() - lastPluginAutoRefreshMs) >= 5000)) {
+              loadActivePluginView(false);
+            }
+          }
+        } finally {
+          refreshInFlight = false;
+          if (refreshPending) {
+            refreshPending = false;
+            refresh({ forceAuth: false, fromSse: true });
+          }
         }
       }
 
@@ -3601,6 +3668,9 @@
       async function loadActivePluginView(forceRefresh) {
         if (activeMainView === "overview") return;
         const container = document.getElementById("plugin-view-section");
+        const reqSeq = ++pluginViewReqSeq;
+        pluginViewInFlight = true;
+        lastPluginAutoRefreshMs = Date.now();
         if (!latestPluginViewData || latestPluginViewData.view_id !== activeMainView) {
           container.innerHTML = '<div class="empty">Loading ' + esc(activeMainView) + '...</div>';
         }
@@ -3615,6 +3685,7 @@
         try {
           const res = await fetch("/api/views/" + encodeURIComponent(activeMainView) + (q ? "?" + q : ""));
           const payload = await res.json().catch(function () { return {}; });
+          if (reqSeq !== pluginViewReqSeq) return;
           if (!res.ok) {
             container.innerHTML = '<div class="banner">' + esc((payload.error && payload.error.message) || ("View failed: " + res.status)) + '</div>';
             return;
@@ -3628,7 +3699,13 @@
             container.innerHTML = '<pre class="mono">' + esc(JSON.stringify(payload, null, 2)) + '</pre>';
           }
         } catch (err) {
-          container.innerHTML = '<div class="banner">Failed to load view: ' + esc(err) + '</div>';
+          if (reqSeq === pluginViewReqSeq) {
+            container.innerHTML = '<div class="banner">Failed to load view: ' + esc(err) + '</div>';
+          }
+        } finally {
+          if (reqSeq === pluginViewReqSeq) {
+            pluginViewInFlight = false;
+          }
         }
       }
 
@@ -3868,7 +3945,34 @@
 
         const totalW = padX * 2 + Math.max(1, phases.length) * colW + Math.max(0, phases.length - 1) * colGap;
         const totalH = padY + maxRows * rowH + Math.max(0, maxRows - 1) * rowGap + 48;
-        return { pos: pos, width: totalW, height: totalH, colW: colW, colGap: colGap, padX: padX };
+        const minY = -64;
+        const vbHeight = totalH - minY;
+        return { pos: pos, width: totalW, height: totalH, minY: minY, vbHeight: vbHeight, colW: colW, colGap: colGap, padX: padX };
+      }
+
+      function applyGraphZoom() {
+        const vp = document.getElementById("graph-viewport");
+        const svg = document.getElementById("graph-svg");
+        if (!vp || !svg || !graphLastLayout) return 1.0;
+        const vbW = graphLastLayout.width;
+        const vbH = graphLastLayout.vbHeight;
+        const availW = Math.max(320, vp.clientWidth - 16);
+        const availH = Math.max(260, Math.min(window.innerHeight - 250, 760));
+        const fitScale = Math.max(0.35, Math.min(1.0, availW / vbW, availH / vbH));
+        const effectiveScale = graphZoomMode === "fit"
+          ? fitScale
+          : Math.max(0.35, Math.min(2.0, graphZoom));
+        svg.style.width = Math.round(vbW * effectiveScale) + "px";
+        svg.style.height = Math.round(vbH * effectiveScale) + "px";
+        const label = document.getElementById("graph-zoom-label");
+        if (label) {
+          label.textContent = Math.round(effectiveScale * 100) + "%";
+        }
+        const fitBtn = document.getElementById("graph-zoom-fit");
+        if (fitBtn) {
+          fitBtn.classList.toggle("active-view", graphZoomMode === "fit");
+        }
+        return effectiveScale;
       }
 
       function edgePathD(srcBox, dstBox, edge, idx) {
@@ -3921,6 +4025,7 @@
         const activeFocusNode = selectedGraphNode || (selectedItem ? selectedItem.state : null);
 
         const layout = computeGraphLayout(phases, nodes);
+        graphLastLayout = layout;
         const phaseRects = phases.map(function (p, idx) {
           const px = layout.padX + idx * (layout.colW + layout.colGap);
           return '<rect class="graph-phase-bg" x="' + px + '" y="8" width="' + layout.colW + '" height="' + (layout.height - 16) + '" rx="4" />' +
@@ -4074,26 +4179,101 @@
           '</div>' +
           '<div class="graph-split">' +
             '<div class="graph-canvas-wrap">' +
-              '<div class="graph-legend">' +
-                '<span class="graph-legend-item"><span class="legend-line" style="background:var(--accent)"></span> Allowed outgoing</span>' +
-                '<span class="graph-legend-item"><span class="legend-line" style="background:var(--muted)"></span> Forward</span>' +
-                '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--warn)"></span> Rework</span>' +
-                '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--danger)"></span> Escalate</span>' +
-                '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--done)"></span> Reopen</span>' +
+              '<div class="graph-canvas-bar">' +
+                '<div class="graph-legend">' +
+                  '<span class="graph-legend-item"><span class="legend-line" style="background:var(--accent)"></span> Allowed outgoing</span>' +
+                  '<span class="graph-legend-item"><span class="legend-line" style="background:var(--muted)"></span> Forward</span>' +
+                  '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--warn)"></span> Rework</span>' +
+                  '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--danger)"></span> Escalate</span>' +
+                  '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--done)"></span> Reopen</span>' +
+                '</div>' +
+                '<div class="graph-zoom-controls" role="group" aria-label="Graph zoom controls">' +
+                  '<button type="button" class="sm" id="graph-zoom-out" title="Zoom out">-</button>' +
+                  '<span class="graph-zoom-pct" id="graph-zoom-label">Fit</span>' +
+                  '<button type="button" class="sm" id="graph-zoom-in" title="Zoom in">+</button>' +
+                  '<button type="button" class="sm" id="graph-zoom-fit" title="Fit entire graph to view">Fit</button>' +
+                  '<button type="button" class="sm" id="graph-zoom-reset" title="Reset to 100%">100%</button>' +
+                '</div>' +
               '</div>' +
-              '<svg class="graph-svg" viewBox="0 0 ' + layout.width + ' ' + layout.height + '" role="img" aria-label="Workflow state machine graph">' +
-                '<defs>' +
-                  '<marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/></marker>' +
-                  '<marker id="arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/></marker>' +
-                  '<marker id="arrow-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warn)"/></marker>' +
-                  '<marker id="arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--danger)"/></marker>' +
-                '</defs>' +
-                phaseRects + edgesSvg + nodesSvg +
-              '</svg>' +
+              '<div class="graph-viewport" id="graph-viewport">' +
+                '<svg id="graph-svg" class="graph-svg" viewBox="0 ' + layout.minY + ' ' + layout.width + ' ' + layout.vbHeight + '" role="img" aria-label="Workflow state machine graph">' +
+                  '<defs>' +
+                    '<marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/></marker>' +
+                    '<marker id="arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/></marker>' +
+                    '<marker id="arrow-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warn)"/></marker>' +
+                    '<marker id="arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--danger)"/></marker>' +
+                  '</defs>' +
+                  phaseRects + edgesSvg + nodesSvg +
+                '</svg>' +
+              '</div>' +
             '</div>' +
             '<aside class="graph-inspector">' + inspectorHtml + '</aside>' +
           '</div>' +
           unregHtml;
+
+        applyGraphZoom();
+        document.getElementById("graph-zoom-out").addEventListener("click", function () {
+          const cur = applyGraphZoom();
+          graphZoomMode = "manual";
+          graphZoom = Math.max(0.35, Math.round((cur - 0.15) * 100) / 100);
+          applyGraphZoom();
+        });
+        document.getElementById("graph-zoom-in").addEventListener("click", function () {
+          const cur = applyGraphZoom();
+          graphZoomMode = "manual";
+          graphZoom = Math.min(2.0, Math.round((cur + 0.15) * 100) / 100);
+          applyGraphZoom();
+        });
+        document.getElementById("graph-zoom-fit").addEventListener("click", function () {
+          graphZoomMode = "fit";
+          applyGraphZoom();
+        });
+        document.getElementById("graph-zoom-reset").addEventListener("click", function () {
+          graphZoomMode = "manual";
+          graphZoom = 1.0;
+          applyGraphZoom();
+        });
+        const vpEl = document.getElementById("graph-viewport");
+        if (vpEl) {
+          vpEl.addEventListener("wheel", function (ev) {
+            if (!ev.ctrlKey && !ev.metaKey) return;
+            ev.preventDefault();
+            const cur = applyGraphZoom();
+            graphZoomMode = "manual";
+            const step = ev.deltaY < 0 ? 0.1 : -0.1;
+            graphZoom = Math.max(0.35, Math.min(2.0, Math.round((cur + step) * 100) / 100));
+            applyGraphZoom();
+          }, { passive: false });
+          let panActive = false;
+          let panStartX = 0;
+          let panStartY = 0;
+          let panScrollLeft = 0;
+          let panScrollTop = 0;
+          vpEl.addEventListener("mousedown", function (ev) {
+            if (ev.button !== 0) return;
+            if (ev.target && ev.target.closest && ev.target.closest("[data-graph-node], [data-graph-item], button, a")) {
+              return;
+            }
+            panActive = true;
+            panStartX = ev.clientX;
+            panStartY = ev.clientY;
+            panScrollLeft = vpEl.scrollLeft;
+            panScrollTop = vpEl.scrollTop;
+            vpEl.classList.add("is-panning");
+          });
+          vpEl.addEventListener("mousemove", function (ev) {
+            if (!panActive) return;
+            vpEl.scrollLeft = panScrollLeft - (ev.clientX - panStartX);
+            vpEl.scrollTop = panScrollTop - (ev.clientY - panStartY);
+          });
+          const stopPan = function () {
+            if (!panActive) return;
+            panActive = false;
+            vpEl.classList.remove("is-panning");
+          };
+          vpEl.addEventListener("mouseup", stopPan);
+          vpEl.addEventListener("mouseleave", stopPan);
+        }
 
         const selEl = document.getElementById("graph-item-select");
         if (selEl) {
@@ -4165,6 +4345,12 @@
         wireSpaceAndGraphTriggers(container);
       }
 
+      window.addEventListener("resize", function () {
+        if (activeMainView === "workflow" && graphZoomMode === "fit") {
+          applyGraphZoom();
+        }
+      });
+
       window.addEventListener("hashchange", function () {
         const route = parseHashRoute();
         if (route.view !== activeMainView || JSON.stringify(route.params) !== JSON.stringify(activeViewParams)) {
@@ -4192,12 +4378,13 @@
           });
           sseSource.addEventListener("change", function () {
             updateLiveBadge(true);
+            if (document.visibilityState !== "visible") return;
             if (sseDebounceTimer !== null) clearTimeout(sseDebounceTimer);
             sseDebounceTimer = setTimeout(function () {
               sseDebounceTimer = null;
-              refresh();
+              refresh({ fromSse: true });
               if (selectedTerminalKey) loadScreen(false);
-            }, 250);
+            }, 500);
           });
           sseSource.onerror = function () {
             updateLiveBadge(false);
@@ -4230,7 +4417,7 @@
       refresh();
       connectSse();
       setInterval(function () {
-        if (!sseLive) refresh();
+        if (!sseLive && document.visibilityState === "visible") refresh();
       }, 15000);
     })();
   </script>

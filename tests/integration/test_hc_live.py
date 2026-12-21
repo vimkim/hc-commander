@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -137,6 +138,7 @@ def test_hc_client_cas_and_events(isolated_hc: dict) -> None:
         HcClient(socket_path=str(sock)) as sub,
     ):
         assert rpc.core_id
+        assert isinstance(rpc._rfile, io.BufferedReader)
         snap, events = sub.subscribe_events(
             labels={"hcc.managed": "1"}, docs=["hcc.*"], event_timeout=2.0
         )

@@ -19,11 +19,22 @@ from hc_commander.transport.hc_client import HcClient
 from hc_commander.transport.herdr_app import parse_herdr_app_doc
 
 _SIGNAL_CACHE_TTL = 60.0
+_SIGNAL_STALE_TTL = 300.0
 _SIGNAL_CACHE_LOCK = threading.Lock()
 _SIGNAL_CACHE: dict[
     tuple[int, tuple[str, ...]],
     tuple[float, dict[str, SignalEntry], list[dict[str, Any]], list[str]],
 ] = {}
+_SIGNAL_INFLIGHT: dict[tuple[int, tuple[str, ...]], threading.Event] = {}
+_SIGNAL_REFRESHING: set[tuple[int, tuple[str, ...]]] = set()
+
+_TERMINALS_CACHE_TTL = 0.5
+_TERMINALS_CACHE_LOCK = threading.Lock()
+_TERMINALS_CACHE: dict[
+    tuple[str | None, str | None],
+    tuple[float, list[dict[str, Any]], list[Any]],
+] = {}
+_TERMINALS_INFLIGHT: dict[tuple[str | None, str | None], threading.Event] = {}
 
 
 def _cached_collect_signals(
@@ -31,15 +42,84 @@ def _cached_collect_signals(
     targets: Sequence[Target],
 ) -> tuple[dict[str, SignalEntry], list[dict[str, Any]], list[str]]:
     key = (id(registry), tuple(t.terminal_key for t in targets))
-    now = time.monotonic()
-    with _SIGNAL_CACHE_LOCK:
-        cached = _SIGNAL_CACHE.get(key)
-        if cached is not None and (now - cached[0]) < _SIGNAL_CACHE_TTL:
-            return cached[1], list(cached[2]), list(cached[3])
-    sig_map, sig_banners, sig_warnings = collect_signals(registry, targets)
-    with _SIGNAL_CACHE_LOCK:
-        _SIGNAL_CACHE[key] = (now, sig_map, list(sig_banners), list(sig_warnings))
-    return sig_map, sig_banners, sig_warnings
+    while True:
+        now = time.monotonic()
+        wait_ev: threading.Event | None = None
+        own_ev: threading.Event | None = None
+        start_bg = False
+        stale_val: tuple[dict[str, SignalEntry], list[dict[str, Any]], list[str]] | None = None
+
+        with _SIGNAL_CACHE_LOCK:
+            cached = _SIGNAL_CACHE.get(key)
+            if cached is not None:
+                age = now - cached[0]
+                if age < _SIGNAL_CACHE_TTL:
+                    return cached[1], list(cached[2]), list(cached[3])
+                if age < _SIGNAL_STALE_TTL:
+                    stale_val = (cached[1], list(cached[2]), list(cached[3]))
+                    if key not in _SIGNAL_REFRESHING:
+                        _SIGNAL_REFRESHING.add(key)
+                        start_bg = True
+
+            if stale_val is None:
+                wait_ev = _SIGNAL_INFLIGHT.get(key)
+                if wait_ev is None:
+                    own_ev = threading.Event()
+                    _SIGNAL_INFLIGHT[key] = own_ev
+
+        if stale_val is not None:
+            if start_bg:
+
+                def _bg_refresh(
+                    bg_key: tuple[int, tuple[str, ...]] = key,
+                    bg_targets: tuple[Target, ...] = tuple(targets),
+                ) -> None:
+                    try:
+                        sig_map, sig_banners, sig_warnings = collect_signals(registry, bg_targets)
+                        with _SIGNAL_CACHE_LOCK:
+                            _SIGNAL_CACHE[bg_key] = (
+                                time.monotonic(),
+                                sig_map,
+                                list(sig_banners),
+                                list(sig_warnings),
+                            )
+                    except Exception:
+                        pass
+                    finally:
+                        with _SIGNAL_CACHE_LOCK:
+                            _SIGNAL_REFRESHING.discard(bg_key)
+
+                threading.Thread(
+                    target=_bg_refresh,
+                    name="hcc-web-sig-refresh",
+                    daemon=True,
+                ).start()
+            return stale_val
+
+        if wait_ev is not None:
+            wait_ev.wait(timeout=15.0)
+            with _SIGNAL_CACHE_LOCK:
+                cached = _SIGNAL_CACHE.get(key)
+                if cached is not None:
+                    return cached[1], list(cached[2]), list(cached[3])
+            continue
+
+        assert own_ev is not None
+        try:
+            sig_map, sig_banners, sig_warnings = collect_signals(registry, targets)
+            with _SIGNAL_CACHE_LOCK:
+                _SIGNAL_CACHE[key] = (
+                    time.monotonic(),
+                    sig_map,
+                    list(sig_banners),
+                    list(sig_warnings),
+                )
+            return sig_map, sig_banners, sig_warnings
+        finally:
+            with _SIGNAL_CACHE_LOCK:
+                if _SIGNAL_INFLIGHT.get(key) is own_ev:
+                    _SIGNAL_INFLIGHT.pop(key, None)
+            own_ev.set()
 
 
 __all__ = [
@@ -66,44 +146,78 @@ def _fetch_live_terminals(
     session: str | None,
     socket_path: str | None,
 ) -> tuple[list[dict[str, Any]], list[Any], str]:
-    try:
-        with HcClient(session=session, socket_path=socket_path, timeout=5.0) as client:
-            targets = client.list_terminals(all=False)
-            targets.sort(key=lambda t: (t.attention_rank, t.group or "", t.address))
-            hints: dict[str, Any] = {}
-            try:
-                doc_val, _ = client.doc_get("herdr-app")
-                hints = parse_herdr_app_doc(doc_val)
-            except Exception:
-                hints = {}
-            rows = []
-            for t in targets:
-                hint = hints.get(t.address) or hints.get(t.terminal_key)
-                rows.append(
-                    {
-                        "terminal_key": t.terminal_key,
-                        "address": t.address,
-                        "name": t.name,
-                        "group": t.group,
-                        "role": t.role,
-                        "owner": t.owner,
-                        "launcher": t.launcher,
-                        "managed": t.is_managed,
-                        "state": t.state,
-                        "effective_status": t.effective_status,
-                        "attention_rank": t.attention_rank,
-                        "reported": t.reported,
-                        "turn": t.turn,
-                        "cwd": t.cwd,
-                        "where": t.where,
-                        "space_hint": to_jsonable(hint) if hint else None,
-                    }
-                )
-            return rows, targets, ""
-    except CommanderError as exc:
-        return [], [], exc.message
-    except Exception as exc:
-        return [], [], f"{type(exc).__name__}: {exc}"
+    cache_key = (session, socket_path)
+    while True:
+        now = time.monotonic()
+        wait_ev: threading.Event | None = None
+        own_ev: threading.Event | None = None
+        with _TERMINALS_CACHE_LOCK:
+            cached = _TERMINALS_CACHE.get(cache_key)
+            if cached is not None and (now - cached[0]) < _TERMINALS_CACHE_TTL:
+                return [dict(r) for r in cached[1]], list(cached[2]), ""
+            wait_ev = _TERMINALS_INFLIGHT.get(cache_key)
+            if wait_ev is None:
+                own_ev = threading.Event()
+                _TERMINALS_INFLIGHT[cache_key] = own_ev
+
+        if wait_ev is not None:
+            wait_ev.wait(timeout=5.0)
+            with _TERMINALS_CACHE_LOCK:
+                cached = _TERMINALS_CACHE.get(cache_key)
+                if cached is not None and (time.monotonic() - cached[0]) < _TERMINALS_CACHE_TTL:
+                    return [dict(r) for r in cached[1]], list(cached[2]), ""
+            continue
+
+        assert own_ev is not None
+        try:
+            with HcClient(session=session, socket_path=socket_path, timeout=5.0) as client:
+                targets = client.list_terminals(all=False)
+                targets.sort(key=lambda t: (t.attention_rank, t.group or "", t.address))
+                hints: dict[str, Any] = {}
+                try:
+                    doc_val, _ = client.doc_get("herdr-app")
+                    hints = parse_herdr_app_doc(doc_val)
+                except Exception:
+                    hints = {}
+                rows = []
+                for t in targets:
+                    hint = hints.get(t.address) or hints.get(t.terminal_key)
+                    rows.append(
+                        {
+                            "terminal_key": t.terminal_key,
+                            "address": t.address,
+                            "name": t.name,
+                            "group": t.group,
+                            "role": t.role,
+                            "owner": t.owner,
+                            "launcher": t.launcher,
+                            "managed": t.is_managed,
+                            "state": t.state,
+                            "effective_status": t.effective_status,
+                            "attention_rank": t.attention_rank,
+                            "reported": t.reported,
+                            "turn": t.turn,
+                            "cwd": t.cwd,
+                            "where": t.where,
+                            "space_hint": to_jsonable(hint) if hint else None,
+                        }
+                    )
+                with _TERMINALS_CACHE_LOCK:
+                    _TERMINALS_CACHE[cache_key] = (
+                        time.monotonic(),
+                        [dict(r) for r in rows],
+                        list(targets),
+                    )
+                return rows, targets, ""
+        except CommanderError as exc:
+            return [], [], exc.message
+        except Exception as exc:
+            return [], [], f"{type(exc).__name__}: {exc}"
+        finally:
+            with _TERMINALS_CACHE_LOCK:
+                if _TERMINALS_INFLIGHT.get(cache_key) is own_ev:
+                    _TERMINALS_INFLIGHT.pop(cache_key, None)
+            own_ev.set()
 
 
 def _dedupe_badges(items: Sequence[dict[str, str]]) -> list[dict[str, str]]:

@@ -182,7 +182,7 @@ class HcClient:
         self.socket_path = resolve_socket_path(session=session, socket_path=socket_path)
         self.timeout = timeout
         self._sock: socket.socket | None = None
-        self._stream: Any = None
+        self._rfile: Any = None
         self._next_id = 0
         self.core_id: str = ""
         self.core_name: str = ""
@@ -215,7 +215,7 @@ class HcClient:
                 transient=True,
             ) from exc
         self._sock = sock
-        self._stream = sock.makefile("rwb", buffering=0)
+        self._rfile = sock.makefile("rb", buffering=65536)
         result = self.call("hello", {"generation": 1})
         core = result.get("core") or {}
         self.core_id = str(core.get("id", ""))
@@ -226,12 +226,12 @@ class HcClient:
         return result
 
     def close(self) -> None:
-        if self._stream is not None:
+        if self._rfile is not None:
             try:
-                self._stream.close()
+                self._rfile.close()
             except OSError:
                 pass
-            self._stream = None
+            self._rfile = None
         if self._sock is not None:
             try:
                 self._sock.close()
@@ -240,7 +240,7 @@ class HcClient:
             self._sock = None
 
     def _ensure_connected(self) -> None:
-        if self._sock is None or self._stream is None:
+        if self._sock is None or self._rfile is None:
             self.connect()
 
     def call(
@@ -252,7 +252,7 @@ class HcClient:
     ) -> dict[str, Any]:
         """Send one JSON-RPC request and return its result dict."""
         self._ensure_connected()
-        assert self._sock is not None and self._stream is not None
+        assert self._sock is not None and self._rfile is not None
         self._next_id += 1
         req_id = self._next_id
         payload: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id, "method": method}
@@ -263,9 +263,9 @@ class HcClient:
         if timeout is not None:
             self._sock.settimeout(timeout)
         try:
-            self._stream.write(raw_req)
+            self._sock.sendall(raw_req)
             while True:
-                line = self._stream.readline()
+                line = self._rfile.readline()
                 if not line:
                     raise CommanderError(
                         "HC_UNAVAILABLE",
@@ -524,10 +524,10 @@ class HcClient:
         snapshot = self.call("events.subscribe", params)
 
         def _iter_events() -> Iterator[dict[str, Any]]:
-            assert self._sock is not None and self._stream is not None
+            assert self._sock is not None and self._rfile is not None
             self._sock.settimeout(event_timeout)
             while True:
-                line = self._stream.readline()
+                line = self._rfile.readline()
                 if not line:
                     return
                 msg = json.loads(line.decode("utf-8"))

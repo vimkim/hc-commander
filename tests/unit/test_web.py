@@ -103,6 +103,14 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
     assert "--kanban-cols" in index
     assert "minmax(260px, 1fr)" in index
     assert "max-width: 1240px" not in index
+    for marker in (
+        'id="graph-zoom-out"',
+        'id="graph-zoom-in"',
+        'id="graph-zoom-fit"',
+        'id="graph-zoom-reset"',
+        'id="graph-viewport"',
+    ):
+        assert marker in index
     assert "—" not in index
     assert index.index('id="decisions-section"') < index.index('id="terminals-section"')
 
@@ -282,6 +290,114 @@ def test_web_signals_cached_across_status_and_terminals(tmp_path: Path, monkeypa
     assert status["banners"] == [{"label": "ok"}]
     assert terms["banners"] == [{"label": "ok"}]
     assert provider.calls == 1
+
+
+def test_web_signals_singleflight_and_stale_while_revalidate(tmp_path: Path, monkeypatch) -> None:
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from hc_commander.domain.models import SignalBatch, SignalEntry, Target
+    from hc_commander.web import snapshot as web_snapshot
+
+    gate = threading.Event()
+    started = threading.Event()
+
+    class _SlowSignals:
+        plugin_id = "slow"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def collect(self, targets):
+            self.calls += 1
+            started.set()
+            gate.wait(timeout=2.0)
+            return SignalBatch(
+                plugin_id="slow",
+                entries={t.terminal_key: SignalEntry(target_key=t.terminal_key) for t in targets},
+                banners=({"label": f"run-{self.calls}"},),
+            )
+
+    target = Target(
+        core_id="c1",
+        address="t1",
+        name=None,
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "grp"},
+    )
+    row = {
+        "terminal_key": target.terminal_key,
+        "address": target.address,
+        "name": target.name,
+        "group": target.group,
+        "role": target.role,
+        "owner": target.owner,
+        "launcher": target.launcher,
+        "managed": target.is_managed,
+        "state": target.state,
+        "effective_status": target.effective_status,
+        "attention_rank": target.attention_rank,
+        "reported": target.reported,
+        "turn": target.turn,
+        "cwd": target.cwd,
+        "where": target.where,
+    }
+    monkeypatch.setattr(
+        web_snapshot,
+        "_fetch_live_terminals",
+        lambda _session, _sock: ([row], [target], ""),
+    )
+    web_snapshot._SIGNAL_CACHE.clear()
+    web_snapshot._SIGNAL_INFLIGHT.clear()
+    web_snapshot._SIGNAL_REFRESHING.clear()
+
+    reg = PluginRegistry()
+    provider = _SlowSignals()
+    reg.register_signal_provider(provider)
+    cfg = CommanderConfig()
+    state_dir = tmp_path / "state"
+
+    # Concurrent cold requests coalesce into a single collect() call.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(web_snapshot.load_web_status, cfg, reg, state_dir=state_dir)
+        assert started.wait(timeout=2.0)
+        f2 = pool.submit(web_snapshot.load_web_terminals, cfg, reg, state_dir=state_dir)
+        time.sleep(0.05)
+        gate.set()
+        s_res = f1.result(timeout=2.0)
+        t_res = f2.result(timeout=2.0)
+    assert provider.calls == 1
+    assert s_res["banners"] == [{"label": "run-1"}]
+    assert t_res["banners"] == [{"label": "run-1"}]
+
+    # Age cache past fresh TTL (60s) but inside stale TTL (300s):
+    # returns stale run-1 immediately without blocking, while background refreshes to run-2.
+    key = (id(reg), (target.terminal_key,))
+    cached = web_snapshot._SIGNAL_CACHE[key]
+    web_snapshot._SIGNAL_CACHE[key] = (
+        time.monotonic() - (web_snapshot._SIGNAL_CACHE_TTL + 5.0),
+        cached[1],
+        cached[2],
+        cached[3],
+    )
+    gate.clear()
+    started.clear()
+    t0 = time.monotonic()
+    stale_res = web_snapshot.load_web_status(cfg, reg, state_dir=state_dir)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.2
+    assert stale_res["banners"] == [{"label": "run-1"}]
+    assert started.wait(timeout=2.0)
+    gate.set()
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if web_snapshot._SIGNAL_CACHE[key][2] == [{"label": "run-2"}]:
+            break
+        time.sleep(0.01)
+    fresh_res = web_snapshot.load_web_status(cfg, reg, state_dir=state_dir)
+    assert fresh_res["banners"] == [{"label": "run-2"}]
+    assert provider.calls == 2
 
 
 def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
