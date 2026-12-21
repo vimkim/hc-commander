@@ -99,6 +99,10 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
         "pushManager",
     ):
         assert marker in index
+    assert "max-width: none;" in index
+    assert "--kanban-cols" in index
+    assert "minmax(260px, 1fr)" in index
+    assert "max-width: 1240px" not in index
     assert "—" not in index
     assert index.index('id="decisions-section"') < index.index('id="terminals-section"')
 

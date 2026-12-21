@@ -82,9 +82,10 @@
       line-height: 1.5;
     }
     .wrap {
-      max-width: 1240px;
+      width: 100%;
+      max-width: none;
       margin: 0 auto;
-      padding: 18px 18px 44px;
+      padding: 16px 24px 44px;
     }
     header {
       display: flex;
@@ -279,47 +280,50 @@
     /* Generic Kanban Board */
     .kanban-board {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(var(--kanban-cols, 5), minmax(260px, 1fr));
+      gap: 14px;
       align-items: start;
+      overflow-x: auto;
+      padding-bottom: 6px;
     }
     .kanban-col {
-      background: var(--bg);
+      background: var(--recessed);
       border: 1px solid var(--line);
-      border-radius: 4px;
+      border-radius: 6px;
       display: flex;
       flex-direction: column;
-      max-height: calc(100vh - 220px);
+      max-height: calc(100vh - 185px);
+      min-width: 0;
     }
     .kanban-col-head {
-      padding: 9px 11px;
+      padding: 10px 12px;
       border-bottom: 1px solid var(--line);
       background: var(--surface);
       display: flex;
       align-items: center;
       justify-content: space-between;
       font-weight: 600;
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--ink-strong);
       position: sticky;
       top: 0;
       z-index: 1;
     }
     .kanban-cards {
-      padding: 8px;
+      padding: 10px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
       overflow-y: auto;
     }
     .kanban-card {
       background: var(--surface);
       border: 1px solid var(--line-strong);
-      border-radius: 4px;
-      padding: 10px;
+      border-radius: 5px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 8px;
     }
     .kanban-card:hover { border-color: var(--accent-border); }
     .kcard-top {
@@ -332,23 +336,23 @@
     .kcard-key {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-weight: 700;
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--accent);
       text-decoration: none;
     }
     .kcard-key:hover { text-decoration: underline; }
     .kcard-summary {
-      font-size: 12.8px;
-      line-height: 1.4;
+      font-size: 13.5px;
+      line-height: 1.48;
       color: var(--ink-strong);
       word-break: break-word;
     }
     .kcard-meta {
       display: flex;
       flex-wrap: wrap;
-      gap: 5px;
+      gap: 6px;
       align-items: center;
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--muted);
     }
     .wf-pill {
@@ -380,11 +384,11 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      padding: 5px 7px;
+      padding: 6px 8px;
       background: var(--recessed);
       border: 1px solid var(--line);
       border-radius: 3px;
-      font-size: 11.5px;
+      font-size: 12px;
       flex-wrap: wrap;
     }
     .space-row-info {
@@ -392,6 +396,8 @@
       align-items: center;
       gap: 6px;
       min-width: 0;
+      flex-wrap: wrap;
+      overflow-wrap: anywhere;
     }
     .space-dot {
       width: 8px;
@@ -414,12 +420,13 @@
     /* Generic State Machine Graph View */
     .graph-split {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 370px;
-      gap: 14px;
+      grid-template-columns: minmax(0, 1fr) minmax(360px, 420px);
+      gap: 16px;
       align-items: start;
     }
     @media (max-width: 1120px) {
       .graph-split { grid-template-columns: 1fr; }
+      .graph-inspector { position: static; max-height: none; }
     }
     .graph-canvas-wrap {
       background: var(--surface);
@@ -540,6 +547,8 @@
       gap: 10px;
       position: sticky;
       top: 12px;
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
     }
     .inspector-block {
       border-top: 1px solid var(--line);
@@ -766,7 +775,7 @@
       font-weight: 600;
     }
     .search-input {
-      width: 220px;
+      width: 260px;
       max-width: 100%;
     }
 
@@ -841,14 +850,14 @@
     }
     .decision-summary {
       margin-top: 7px;
-      max-width: 82ch;
+      max-width: 110ch;
       color: var(--ink);
       line-height: 1.55;
       word-break: break-word;
     }
     .decision-rec {
       margin-top: 6px;
-      max-width: 82ch;
+      max-width: 110ch;
       padding: 6px 10px;
       background: var(--bg);
       border-left: 2px solid var(--line-strong);
@@ -869,7 +878,7 @@
       display: flex;
       flex-direction: column;
       gap: 7px;
-      max-width: 82ch;
+      max-width: 110ch;
     }
     .reply-composer textarea {
       width: 100%;
@@ -897,7 +906,7 @@
     }
     th, td {
       text-align: left;
-      padding: 8px 10px;
+      padding: 9px 12px;
       border-bottom: 1px solid var(--line);
       vertical-align: top;
     }
@@ -915,7 +924,7 @@
       box-shadow: inset 3px 0 0 var(--accent);
     }
 
-    .term-cell { min-width: 128px; }
+    .term-cell { min-width: 160px; max-width: 240px; }
     .term-addr-btn {
       background: transparent;
       border: none;
@@ -937,7 +946,7 @@
       margin-top: 2px;
       word-break: break-word;
     }
-    .group-cell { min-width: 245px; }
+    .group-cell { min-width: 260px; width: 28%; }
     .group-title {
       font-weight: 500;
       color: var(--ink-strong);
@@ -984,28 +993,30 @@
     }
     .status-cell {
       white-space: nowrap;
-      min-width: 94px;
+      min-width: 110px;
+      width: 1%;
     }
     .status-sub {
       margin-top: 4px;
       font-size: 11.5px;
     }
     .summary-cell {
-      min-width: 240px;
-      max-width: 440px;
+      min-width: 300px;
+      max-width: none;
     }
     .summary-clamp {
       display: -webkit-box;
-      -webkit-line-clamp: 2;
+      -webkit-line-clamp: 3;
       -webkit-box-orient: vertical;
       overflow: hidden;
-      font-size: 12.5px;
-      line-height: 1.45;
+      font-size: 13px;
+      line-height: 1.5;
       color: var(--ink);
       word-break: break-word;
     }
     .actions-cell {
       white-space: nowrap;
+      width: 1%;
     }
     .actions-stack {
       display: flex;
@@ -1059,7 +1070,7 @@
       top: 0;
       right: 0;
       bottom: 0;
-      width: min(680px, 94vw);
+      width: min(760px, 94vw);
       z-index: 40;
       display: flex;
       flex-direction: column;
@@ -1068,7 +1079,7 @@
       box-shadow: var(--shadow-drawer);
     }
     .screen-panel.wide {
-      width: min(1040px, 96vw);
+      width: min(1280px, 96vw);
     }
     .screen-header {
       display: flex;
@@ -1354,7 +1365,10 @@
       .auth-steps { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
       .search-input { width: 100%; }
+      .kanban-board { grid-template-columns: 1fr; overflow-x: visible; }
+      .kanban-col { max-height: none; }
       .summary-cell { min-width: 0; max-width: none; }
+      .term-cell, .group-cell, .status-cell, .actions-cell { min-width: 0; max-width: none; }
       button, select { min-height: 36px; }
       #terminals-section .table-wrap { border: none; background: transparent; overflow: visible; }
       #terminals-section thead { display: none; }
@@ -3777,7 +3791,7 @@
               '<button type="button" id="kb-refresh-btn">' + esc(data.refresh_label || "Refresh") + '</button>' +
             '</div>' +
           '</div>' +
-          '<div class="kanban-board">' + colsHtml + '</div>';
+          '<div class="kanban-board" style="--kanban-cols:' + Math.max(1, columns.length) + ';">' + colsHtml + '</div>';
 
         document.getElementById("kb-search-input").addEventListener("input", function (ev) {
           kanbanSearchQuery = ev.target.value.trim();
