@@ -296,6 +296,8 @@ class DecisionRecord:
     created_at: str
     updated_at: str
     resolved_at: str | None = None
+    terminal_turn: int | None = None
+    terminal_status: str = ""
 
 
 @dataclass(frozen=True)

@@ -489,6 +489,8 @@ def send_target(
                 category="policy",
                 summary=guard.reason,
                 detail={"rule_id": guard.rule_id, "actor": actor},
+                terminal_turn=target.turn,
+                terminal_status=target.effective_status,
             )
             _emit_notifications(
                 registry,

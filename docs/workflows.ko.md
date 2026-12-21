@@ -139,5 +139,6 @@ hcc decision reopen 12
 ```
 
 - `decision act ... --action accept|reply`는 `operator_commands`에 `decision_accept` 또는 `decision_reply` 명령을 적재합니다. 데몬이 이를 꺼내 `PolicyGuard` 검사와 `expected_group` 일치를 확인한 뒤 `hc`로 전송하고, Decision을 `resolved`로 바꾸며 터미널의 `paused`와 서킷 브레이커를 해제합니다.
+- 터미널에 직접 답변해 `turn`이 증가하거나 `working` 상태로 전환되면, 데몬이 이전 턴의 미결 Decision(`circuit_breaker` 제외)을 `"auto-resolved: answered directly in terminal"`로 자동 해결하고, 자동 에스컬레이션 일시정지를 해제하며(수동 일시정지 및 서킷 브레이커는 유지), `core.user_cooldown_seconds`용 `last_user_activity_at`을 기록합니다.
 - `decision resolve`와 `decision reopen`은 터미널에 아무것도 보내지 않고 `state.db`의 Decision 상태만 즉시 변경합니다.
 - 웹 UI에서도 동일한 Decision 목록 조회와 응답 큐 적재가 가능합니다. 자세한 내용은 [웹 UI와 데몬 운영](./web-and-daemon.ko.md)을 참고하세요.

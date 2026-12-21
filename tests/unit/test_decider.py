@@ -15,7 +15,11 @@ from hc_commander.domain.models import (
     Target,
 )
 from hc_commander.plugins.api import PluginRegistry
-from hc_commander.runtime.decider import archive_stale_decisions, run_decide_cycle
+from hc_commander.runtime.decider import (
+    archive_stale_decisions,
+    reconcile_terminal_activity,
+    run_decide_cycle,
+)
 from hc_commander.store.repo import StateRepo
 
 
@@ -231,3 +235,196 @@ def test_decider_send_clears_if_idle_when_live_terminal_is_done(tmp_path: Path) 
         )
     assert res["outcomes"][0]["outcome"] == "sent"
     assert client.sent == [("t1", "next step", None)]
+
+
+def test_reconcile_resolves_escalate_and_guard_on_working_or_turn_advance(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 21, 11, 0, 0, tzinfo=UTC)
+    with StateRepo(tmp_path / "state.db") as repo:
+        repo.upsert_terminal(
+            "core1:t1",
+            group_key="grp",
+            paused=True,
+            pause_reason="escalate",
+            last_turn=2,
+            last_status="done",
+        )
+        d_esc = repo.upsert_decision(
+            dedupe_key="escalate:core1:t1:h1",
+            terminal_key="core1:t1",
+            group_key="grp",
+            summary="Need confirmation",
+            terminal_turn=2,
+            terminal_status="done",
+        )
+        d_guard = repo.upsert_decision(
+            dedupe_key="auto-guard:cubrid:no_merge:core1:t1",
+            terminal_key="core1:t1",
+            group_key="grp",
+            category="policy",
+            summary="Merge blocked",
+            terminal_turn=2,
+            terminal_status="done",
+        )
+
+        # Case 1: direct reply switches terminal to working (even before turn increments).
+        client_working = _FakeClient([_target(status="working", turn=2)])
+        res1 = reconcile_terminal_activity(client_working, repo, now=now)
+        assert len(res1) == 2
+        assert all(item["unpaused"] is True for item in res1)
+        assert repo.list_decisions(status="open") == []
+        resolved = {d.id: d for d in repo.list_decisions(status="resolved")}
+        assert resolved[d_esc.id].resolution_note == "auto-resolved: answered directly in terminal"
+        assert (
+            resolved[d_guard.id].resolution_note == "auto-resolved: answered directly in terminal"
+        )
+        trow = repo.get_terminal("core1:t1")
+        assert trow is not None
+        assert trow["paused"] == 0
+        assert trow["pause_reason"] == ""
+        assert trow["last_user_activity_at"] == now.isoformat(timespec="seconds")
+        audit_actions = [a["action"] for a in repo.list_audit()]
+        assert "decision_auto_resolve" in audit_actions
+        assert "auto_unpause" in audit_actions
+
+        # Case 2: fast reply finishes before daemon polls (done turn=2 -> done turn=3).
+        repo.upsert_terminal(
+            "core1:t1",
+            paused=True,
+            pause_reason="cubrid:no_merge_2",
+            last_turn=2,
+            last_status="done",
+        )
+        d_fast = repo.upsert_decision(
+            dedupe_key="auto-guard:cubrid:no_merge_2:core1:t1",
+            terminal_key="core1:t1",
+            group_key="grp",
+            category="policy",
+            summary="Merge blocked again",
+            terminal_turn=2,
+            terminal_status="done",
+        )
+        client_done = _FakeClient([_target(status="done", turn=3)])
+        res2 = reconcile_terminal_activity(client_done, repo, now=now + timedelta(seconds=5))
+        assert res2 == [
+            {
+                "terminal_key": "core1:t1",
+                "decision_id": d_fast.id,
+                "reason": "turn_advanced",
+                "unpaused": True,
+            }
+        ]
+        trow2 = repo.get_terminal("core1:t1")
+        assert trow2 is not None and trow2["paused"] == 0 and trow2["last_turn"] == 3
+
+
+def test_reconcile_edge_cases_and_preservations(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 21, 11, 5, 0, tzinfo=UTC)
+    with StateRepo(tmp_path / "state.db") as repo:
+        # Pre-migration / legacy decision (terminal_turn=None, terminal_status="")
+        repo.upsert_terminal(
+            "core1:legacy",
+            group_key="grp",
+            paused=True,
+            pause_reason="escalate",
+            last_turn=4,
+            last_status="done",
+        )
+        d_legacy = repo.upsert_decision(
+            dedupe_key="legacy-1",
+            terminal_key="core1:legacy",
+            group_key="grp",
+            summary="Legacy decision",
+        )
+
+        # Decision created while terminal was already working at turn=5
+        repo.upsert_terminal("core1:work", group_key="grp", last_turn=5, last_status="working")
+        d_work = repo.upsert_decision(
+            dedupe_key="work-1",
+            terminal_key="core1:work",
+            group_key="grp",
+            summary="Created while working",
+            terminal_turn=5,
+            terminal_status="working",
+        )
+
+        # Manual pause must NOT be unpaused
+        repo.upsert_terminal(
+            "core1:manual",
+            group_key="grp",
+            paused=True,
+            pause_reason="debugging locally",
+            last_turn=1,
+            last_status="done",
+        )
+
+        # Circuit breaker must NOT be auto-resolved or unpaused
+        repo.upsert_terminal(
+            "core1:brk",
+            group_key="grp",
+            paused=True,
+            pause_reason="circuit_breaker",
+            breaker_tripped=True,
+            last_turn=2,
+            last_status="done",
+        )
+        d_brk = repo.upsert_decision(
+            dedupe_key="breaker:core1:brk",
+            terminal_key="core1:brk",
+            group_key="grp",
+            category="circuit_breaker",
+            summary="Circuit breaker tripped",
+            terminal_turn=2,
+            terminal_status="done",
+        )
+
+        # Global decision with empty terminal_key must remain untouched
+        d_global = repo.upsert_decision(
+            dedupe_key="ops:health",
+            terminal_key="",
+            group_key=None,
+            category="ops_health",
+            summary="Global alert",
+        )
+
+        client_same = _FakeClient(
+            [
+                _target("legacy", status="done", turn=4),
+                _target("work", status="working", turn=5),
+                _target("manual", status="working", turn=2),
+                _target("brk", status="working", turn=3),
+            ]
+        )
+        res_same = reconcile_terminal_activity(client_same, repo, now=now)
+        assert res_same == []
+        open_ids = {d.id for d in repo.list_decisions(status="open")}
+        assert open_ids == {d_legacy.id, d_work.id, d_brk.id, d_global.id}
+        manual_row = repo.get_terminal("core1:manual")
+        assert manual_row is not None and manual_row["paused"] == 1
+        assert manual_row["pause_reason"] == "debugging locally"
+        brk_row = repo.get_terminal("core1:brk")
+        assert brk_row is not None and brk_row["paused"] == 1 and brk_row["breaker_tripped"] == 1
+
+        # Now legacy transitions to working and work advances to turn=6 -> both resolve.
+        client_next = _FakeClient(
+            [
+                _target("legacy", status="working", turn=4),
+                _target("work", status="done", turn=6),
+                _target("manual", status="done", turn=2),
+                _target("brk", status="done", turn=3),
+            ]
+        )
+        res_next = reconcile_terminal_activity(client_next, repo, now=now + timedelta(seconds=10))
+        resolved_ids = {r["decision_id"] for r in res_next}
+        assert resolved_ids == {d_legacy.id, d_work.id}
+        remaining_open = {d.id for d in repo.list_decisions(status="open")}
+        assert remaining_open == {d_brk.id, d_global.id}
+
+        # Reopening d_legacy pins it to current turn/status (4, working); poll stays no-op.
+        repo.update_decision_status(d_legacy.id, "reopen", note="reopened")
+        res_reopen = reconcile_terminal_activity(
+            _FakeClient([_target("legacy", status="working", turn=4)]),
+            repo,
+            now=now + timedelta(seconds=20),
+        )
+        assert res_reopen == []
+        assert any(d.id == d_legacy.id for d in repo.list_decisions(status="open"))

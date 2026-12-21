@@ -26,7 +26,7 @@ from hc_commander.domain.models import (
 from hc_commander.domain.policy import evaluate_guards
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import resolve_script_llm_spec
-from hc_commander.runtime.decider import run_decide_cycle
+from hc_commander.runtime.decider import reconcile_terminal_activity, run_decide_cycle
 from hc_commander.runtime.ops import (
     _emit_notifications,
     close_target,
@@ -42,6 +42,7 @@ __all__ = [
     "WatcherContext",
     "acquire_daemon_lock",
     "process_pending_commands",
+    "reconcile_terminal_activity",
     "run_watcher_tick",
     "run_daemon_once",
     "run_daemon_loop",
@@ -135,6 +136,8 @@ def _guarded_dispatch(
                 category="policy",
                 summary=guard.reason,
                 detail={"rule_id": guard.rule_id, "actor": actor},
+                terminal_turn=target.turn,
+                terminal_status=target.effective_status,
             )
             _emit_notifications(
                 registry,
@@ -337,6 +340,8 @@ def process_pending_commands(
                             category="policy",
                             summary=guard.reason,
                             detail={"rule_id": guard.rule_id, "actor": cmd.actor, "keys": keys},
+                            terminal_turn=target.turn,
+                            terminal_status=target.effective_status,
                         )
                         _emit_notifications(
                             registry,
@@ -515,6 +520,8 @@ def process_pending_commands(
                             category="policy",
                             summary=guard.reason,
                             detail={"rule_id": guard.rule_id, "actor": cmd.actor},
+                            terminal_turn=target.turn,
+                            terminal_status=target.effective_status,
                         )
                         _emit_notifications(
                             registry,
@@ -689,6 +696,7 @@ def run_watcher_tick(
     if not due:
         return []
     targets = client.list_terminals(all=False)
+    target_by_key = {t.terminal_key: t for t in targets}
     signals_map, _, _ = collect_signals(registry, targets) if registry.signals else ({}, [], [])
     ctx = WatcherContext(
         client=client,
@@ -788,16 +796,20 @@ def run_watcher_tick(
                     )
                 elif intent.kind == "decision":
                     payload = intent.payload
+                    dec_tkey = str(payload.get("terminal_key", ""))
+                    w_target = target_by_key.get(dec_tkey)
                     dec = repo.upsert_decision(
                         dedupe_key=str(
                             payload.get("dedupe_key", f"{watcher.plugin_id}:{intent.key}")
                         ),
-                        terminal_key=str(payload.get("terminal_key", "")),
+                        terminal_key=dec_tkey,
                         group_key=payload.get("group_key"),
                         category=str(payload.get("category", watcher.plugin_id)),
                         summary=str(payload.get("summary", "")),
                         recommendation=str(payload.get("recommendation", "")),
                         detail=dict(payload.get("detail", {})),
+                        terminal_turn=w_target.turn if w_target is not None else None,
+                        terminal_status=(w_target.effective_status if w_target is not None else ""),
                     )
                     _emit_notifications(
                         registry,
@@ -849,9 +861,10 @@ def run_daemon_once(
     last_runs: dict[str, float] | None = None,
     run_decide: bool = False,
 ) -> dict[str, Any]:
-    """Run a single deterministic daemon pass (commands, watchers, optional decide)."""
+    """Run a single deterministic daemon pass (commands, reconcile, watchers, optional decide)."""
     repo.set_meta("daemon_heartbeat_at", utc_now_iso())
     commands = process_pending_commands(client, repo, config, registry)
+    reconciled = reconcile_terminal_activity(client, repo)
     watchers = run_watcher_tick(
         client,
         repo,
@@ -864,6 +877,7 @@ def run_daemon_once(
         decide_res = run_decide_cycle(client, repo, config, registry)
     return {
         "commands": commands,
+        "reconciled": reconciled,
         "watchers": watchers,
         "decide": decide_res,
     }

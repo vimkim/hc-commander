@@ -122,6 +122,9 @@ class StateRepo:
         consecutive_auto: int | None = None,
         breaker_tripped: bool | None = None,
         finished_at: str | None = None,
+        last_turn: int | None = None,
+        last_status: str | None = None,
+        last_user_activity_at: str | None = None,
     ) -> None:
         now = utc_now_iso()
         existing = self.get_terminal(terminal_key)
@@ -163,14 +166,26 @@ class StateRepo:
             "finished_at": (
                 finished_at if finished_at is not None else (existing or {}).get("finished_at")
             ),
+            "last_turn": (
+                last_turn if last_turn is not None else (existing or {}).get("last_turn")
+            ),
+            "last_status": (
+                last_status if last_status is not None else (existing or {}).get("last_status", "")
+            ),
+            "last_user_activity_at": (
+                last_user_activity_at
+                if last_user_activity_at is not None
+                else (existing or {}).get("last_user_activity_at")
+            ),
         }
         self._conn.execute(
             """
             INSERT INTO terminal_state (
                 terminal_key, group_key, role, paused, excluded, pause_reason,
                 handled_key, triage_json, signals_json, consecutive_auto,
-                breaker_tripped, last_seen_at, finished_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                breaker_tripped, last_seen_at, finished_at,
+                last_turn, last_status, last_user_activity_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(terminal_key) DO UPDATE SET
                 group_key = excluded.group_key,
                 role = excluded.role,
@@ -183,7 +198,10 @@ class StateRepo:
                 consecutive_auto = excluded.consecutive_auto,
                 breaker_tripped = excluded.breaker_tripped,
                 last_seen_at = excluded.last_seen_at,
-                finished_at = excluded.finished_at
+                finished_at = excluded.finished_at,
+                last_turn = excluded.last_turn,
+                last_status = excluded.last_status,
+                last_user_activity_at = excluded.last_user_activity_at
             """,
             (
                 terminal_key,
@@ -199,6 +217,9 @@ class StateRepo:
                 row["breaker_tripped"],
                 now,
                 row["finished_at"],
+                row["last_turn"],
+                row["last_status"],
+                row["last_user_activity_at"],
             ),
         )
         self._conn.commit()
@@ -220,6 +241,9 @@ class StateRepo:
 
     @staticmethod
     def _row_to_decision(row: sqlite3.Row) -> DecisionRecord:
+        keys = row.keys()
+        raw_turn = row["terminal_turn"] if "terminal_turn" in keys else None
+        raw_status = row["terminal_status"] if "terminal_status" in keys else ""
         return DecisionRecord(
             id=int(row["id"]),
             dedupe_key=str(row["dedupe_key"]),
@@ -234,6 +258,8 @@ class StateRepo:
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),
             resolved_at=row["resolved_at"],
+            terminal_turn=int(raw_turn) if raw_turn is not None else None,
+            terminal_status=str(raw_status or ""),
         )
 
     def upsert_decision(
@@ -246,6 +272,8 @@ class StateRepo:
         recommendation: str = "",
         category: str = "general",
         detail: dict[str, Any] | None = None,
+        terminal_turn: int | None = None,
+        terminal_status: str = "",
     ) -> DecisionRecord:
         now = utc_now_iso()
         detail_json = json.dumps(to_jsonable(detail or {}), separators=(",", ":"))
@@ -254,8 +282,8 @@ class StateRepo:
             INSERT INTO decisions (
                 dedupe_key, terminal_key, group_key, category, summary,
                 recommendation, detail_json, status, resolution_note,
-                created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?)
+                created_at, updated_at, terminal_turn, terminal_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?, ?, ?)
             ON CONFLICT(dedupe_key) DO UPDATE SET
                 terminal_key = excluded.terminal_key,
                 group_key = excluded.group_key,
@@ -263,7 +291,12 @@ class StateRepo:
                 summary = excluded.summary,
                 recommendation = excluded.recommendation,
                 detail_json = excluded.detail_json,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                terminal_turn = COALESCE(decisions.terminal_turn, excluded.terminal_turn),
+                terminal_status = CASE
+                    WHEN decisions.terminal_status != '' THEN decisions.terminal_status
+                    ELSE excluded.terminal_status
+                END
             """,
             (
                 dedupe_key,
@@ -275,6 +308,8 @@ class StateRepo:
                 detail_json,
                 now,
                 now,
+                terminal_turn,
+                terminal_status,
             ),
         )
         self._conn.commit()
@@ -309,11 +344,22 @@ class StateRepo:
         next_status = transition_decision(row["status"], action)
         now = utc_now_iso()
         resolved_at = now if next_status in ("resolved", "dismissed") else None
-        self._conn.execute(
-            "UPDATE decisions SET status = ?, resolution_note = ?, updated_at = ?, "
-            "resolved_at = ? WHERE id = ?",
-            (next_status, note, now, resolved_at, decision_id),
-        )
+        if action == "reopen":
+            tkey = str(row["terminal_key"] or "")
+            term = self.get_terminal(tkey) if tkey else None
+            terminal_turn = term.get("last_turn") if term else None
+            terminal_status = str(term.get("last_status") or "") if term else ""
+            self._conn.execute(
+                "UPDATE decisions SET status = ?, resolution_note = ?, updated_at = ?, "
+                "resolved_at = ?, terminal_turn = ?, terminal_status = ? WHERE id = ?",
+                (next_status, note, now, resolved_at, terminal_turn, terminal_status, decision_id),
+            )
+        else:
+            self._conn.execute(
+                "UPDATE decisions SET status = ?, resolution_note = ?, updated_at = ?, "
+                "resolved_at = ? WHERE id = ?",
+                (next_status, note, now, resolved_at, decision_id),
+            )
         self._conn.commit()
         updated = self._conn.execute(
             "SELECT * FROM decisions WHERE id = ?", (decision_id,)

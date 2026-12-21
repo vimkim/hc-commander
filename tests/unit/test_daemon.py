@@ -20,6 +20,7 @@ from hc_commander.plugins.api import PluginRegistry
 from hc_commander.runtime.daemon import (
     acquire_daemon_lock,
     process_pending_commands,
+    run_daemon_once,
     run_watcher_tick,
 )
 from hc_commander.store.repo import StateRepo
@@ -478,3 +479,51 @@ def test_process_pending_commands_put_uploads_cleans_up_and_prompts(tmp_path: Pa
         assert not staged.exists()
         assert client.puts == [("t1", "staged.png", b"png-bytes")]
         assert client.sent == [("t1", "Please check /tmp/hc-put/staged.png")]
+
+
+def test_run_daemon_once_reconciles_direct_terminal_reply(tmp_path: Path) -> None:
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    working_target = Target(
+        core_id="core1",
+        address="t1",
+        name="t1",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "lead"},
+        status=AgentStatus(state="working"),
+        reported=True,
+        turn=2,
+    )
+    client = _FakeClient(working_target)
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        repo.upsert_terminal(
+            "core1:t1",
+            group_key="grp",
+            paused=True,
+            pause_reason="escalate",
+            last_turn=2,
+            last_status="done",
+        )
+        dec = repo.upsert_decision(
+            dedupe_key="esc-1",
+            terminal_key="core1:t1",
+            group_key="grp",
+            summary="Confirm",
+            terminal_turn=2,
+            terminal_status="done",
+        )
+
+        res = run_daemon_once(client, repo, cfg, reg)
+        assert res["reconciled"] == [
+            {
+                "terminal_key": "core1:t1",
+                "decision_id": dec.id,
+                "reason": "terminal_working",
+                "unpaused": True,
+            }
+        ]
+        assert repo.list_decisions(status="open") == []
+        trow = repo.get_terminal("core1:t1")
+        assert trow is not None and trow["paused"] == 0

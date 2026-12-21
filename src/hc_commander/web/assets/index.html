@@ -2242,6 +2242,9 @@
             (d.recommendation
               ? '<div class="decision-rec"><strong>Recommendation:</strong> ' + esc(d.recommendation) + '</div>'
               : "") +
+            (!isOpen && d.resolution_note
+              ? '<div class="decision-rec"><strong>Resolution:</strong> ' + esc(d.resolution_note) + '</div>'
+              : "") +
             replyBox +
           '</div>';
         }).join("");

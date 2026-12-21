@@ -62,3 +62,51 @@ def test_store_roundtrip_and_readonly_access(tmp_path: Path) -> None:
     with StateRepo(db_path, readonly=True) as ro:
         assert ro.get_meta("daemon_pid") == "1234"
         assert len(ro.list_decisions(status="open")) == 1
+
+
+def test_store_v3_terminal_turn_and_reopen_pinning(tmp_path: Path) -> None:
+    db_path = tmp_path / "state.db"
+    with StateRepo(db_path) as repo:
+        repo.upsert_terminal(
+            "c:t1",
+            group_key="grp",
+            last_turn=3,
+            last_status="done",
+            last_user_activity_at="2026-12-21T10:00:00+00:00",
+        )
+        trow = repo.get_terminal("c:t1")
+        assert trow is not None
+        assert trow["last_turn"] == 3
+        assert trow["last_status"] == "done"
+        assert trow["last_user_activity_at"] == "2026-12-21T10:00:00+00:00"
+
+        # Conflict keeps original terminal_turn and terminal_status.
+        dec = repo.upsert_decision(
+            dedupe_key="d-pin",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Need answer",
+            terminal_turn=3,
+            terminal_status="done",
+        )
+        assert dec.terminal_turn == 3
+        assert dec.terminal_status == "done"
+
+        dec_again = repo.upsert_decision(
+            dedupe_key="d-pin",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Need answer updated",
+            terminal_turn=99,
+            terminal_status="working",
+        )
+        assert dec_again.terminal_turn == 3
+        assert dec_again.terminal_status == "done"
+
+        # Advance terminal state, resolve, then reopen: reopen pins to current turn/status.
+        repo.upsert_terminal("c:t1", last_turn=5, last_status="idle")
+        repo.update_decision_status(dec.id, "resolve", note="auto-resolved")
+        reopened = repo.update_decision_status(dec.id, "reopen", note="reopened")
+        assert reopened.status == "open"
+        assert reopened.terminal_turn == 5
+        assert reopened.terminal_status == "idle"

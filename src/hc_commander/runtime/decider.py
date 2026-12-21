@@ -38,6 +38,7 @@ __all__ = [
     "build_decide_prompt",
     "parse_decide_response",
     "archive_stale_decisions",
+    "reconcile_terminal_activity",
     "run_decide_cycle",
 ]
 
@@ -231,6 +232,147 @@ def _in_cooldown(
     return (now - dt).total_seconds() < cooldown_seconds
 
 
+def reconcile_terminal_activity(
+    client: HcClient,
+    repo: StateRepo,
+    *,
+    targets: Sequence[Target] | None = None,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Resolve superseded open decisions and clear escalation pauses on direct replies."""
+    live_targets = list(targets) if targets is not None else client.list_terminals(all=False)
+    existing_terms = {row["terminal_key"]: row for row in repo.list_terminals()}
+    open_by_term: dict[str, list[Any]] = {}
+    for dec in repo.list_decisions(status="open"):
+        if dec.terminal_key:
+            open_by_term.setdefault(dec.terminal_key, []).append(dec)
+
+    now_iso = (now or datetime.now(UTC)).isoformat(timespec="seconds")
+    outcomes: list[dict[str, Any]] = []
+
+    for target in live_targets:
+        if target.state != "live":
+            continue
+        tkey = target.terminal_key
+        db_row = existing_terms.get(tkey)
+        prev_turn = db_row.get("last_turn") if db_row is not None else None
+        prev_status = str(db_row.get("last_status") or "") if db_row is not None else ""
+        cur_turn = target.turn
+        cur_status = target.effective_status
+
+        turn_advanced_from_state = prev_turn is not None and cur_turn > prev_turn
+        entered_working = cur_status == "working" and prev_status != "working" and prev_status != ""
+
+        resolved_decs: list[Any] = []
+        term_outcome_indices: list[int] = []
+        for dec in open_by_term.get(tkey, ()):
+            if dec.category == "circuit_breaker" or dec.dedupe_key.startswith("breaker:"):
+                continue
+            reason = ""
+            if dec.terminal_turn is not None and cur_turn > dec.terminal_turn:
+                reason = "turn_advanced"
+            elif dec.terminal_turn is None and prev_turn is not None and cur_turn > prev_turn:
+                reason = "turn_advanced"
+            elif cur_status == "working" and dec.terminal_status != "working":
+                reason = "terminal_working"
+            if not reason:
+                continue
+
+            repo.update_decision_status(
+                dec.id,
+                "resolve",
+                note="auto-resolved: answered directly in terminal",
+            )
+            repo.append_audit(
+                actor="hcc-daemon",
+                action="decision_auto_resolve",
+                outcome="ok",
+                terminal_key=tkey,
+                group_key=target.group,
+                detail={
+                    "decision_id": dec.id,
+                    "reason": reason,
+                    "turn": cur_turn,
+                    "status": cur_status,
+                },
+            )
+            resolved_decs.append(dec)
+            term_outcome_indices.append(len(outcomes))
+            outcomes.append(
+                {
+                    "terminal_key": tkey,
+                    "decision_id": dec.id,
+                    "reason": reason,
+                    "unpaused": False,
+                }
+            )
+
+        unpaused = False
+        if (
+            db_row is not None
+            and bool(db_row.get("paused", 0))
+            and not bool(db_row.get("breaker_tripped", 0))
+        ):
+            pause_reason = str(db_row.get("pause_reason") or "")
+            is_escalation_pause = pause_reason in ("escalate", "empty_auto_reply") or any(
+                d.dedupe_key == f"auto-guard:{pause_reason}:{tkey}" for d in resolved_decs
+            )
+            if is_escalation_pause and (
+                bool(resolved_decs) or turn_advanced_from_state or entered_working
+            ):
+                unpaused = True
+                if term_outcome_indices:
+                    for idx in term_outcome_indices:
+                        outcomes[idx]["unpaused"] = True
+                else:
+                    outcomes.append(
+                        {
+                            "terminal_key": tkey,
+                            "decision_id": None,
+                            "reason": "terminal_activity",
+                            "unpaused": True,
+                        }
+                    )
+                repo.append_audit(
+                    actor="hcc-daemon",
+                    action="auto_unpause",
+                    outcome="ok",
+                    terminal_key=tkey,
+                    group_key=target.group,
+                    detail={
+                        "prev_pause_reason": pause_reason,
+                        "turn": cur_turn,
+                        "status": cur_status,
+                    },
+                )
+
+        user_activity = turn_advanced_from_state or entered_working or bool(resolved_decs)
+        next_turn = max(prev_turn, cur_turn) if prev_turn is not None else cur_turn
+        needs_write = (
+            (db_row is None)
+            or (prev_turn != next_turn)
+            or (prev_status != cur_status)
+            or unpaused
+            or user_activity
+        )
+        if needs_write:
+            upsert_kwargs: dict[str, Any] = {
+                "group_key": target.group,
+                "role": target.role,
+                "last_turn": next_turn,
+                "last_status": cur_status,
+            }
+            if unpaused:
+                upsert_kwargs["paused"] = False
+                upsert_kwargs["pause_reason"] = ""
+                upsert_kwargs["consecutive_auto"] = 0
+            if user_activity:
+                upsert_kwargs["last_user_activity_at"] = now_iso
+            repo.upsert_terminal(tkey, **upsert_kwargs)
+
+    return outcomes
+
+
 def run_decide_cycle(
     client: HcClient,
     repo: StateRepo,
@@ -262,6 +404,7 @@ def run_decide_cycle(
             tkey = existing["terminal_key"]
             if tkey not in live_keys and not existing.get("finished_at"):
                 repo.upsert_terminal(tkey, finished_at=now_iso)
+        reconcile_terminal_activity(client, repo, targets=live_targets, now=current_now)
         for target in live_targets:
             sig_entry = signals_map.get(target.terminal_key)
             repo.upsert_terminal(
@@ -415,6 +558,8 @@ def run_decide_cycle(
                     summary=item["summary"],
                     recommendation=item.get("recommendation", ""),
                     detail={"reason": "decider chose send without reply_prompt"},
+                    terminal_turn=target.turn,
+                    terminal_status=target.effective_status,
                 )
                 outcomes.append(
                     {
@@ -449,6 +594,8 @@ def run_decide_cycle(
                     summary=f"{item['summary']} (blocked: {guard.reason})",
                     recommendation=item.get("recommendation", ""),
                     detail={"rule_id": guard.rule_id, "verdict": guard.verdict},
+                    terminal_turn=target.turn,
+                    terminal_status=target.effective_status,
                 )
                 warnings.extend(
                     _emit_notifications(
@@ -499,7 +646,7 @@ def run_decide_cycle(
             final_text = guard.rewritten_text if guard.verdict == "rewrite" else reply_text
             assert final_text is not None
             try:
-                client.send_terminal(
+                send_res = client.send_terminal(
                     live.address,
                     final_text,
                     if_status=resolve_send_if_status(live, "idle" if live.reported else None),
@@ -523,6 +670,16 @@ def run_decide_cycle(
                 )
                 continue
 
+            sent_turn = send_res.get("turn") if isinstance(send_res, dict) else None
+            expected_turn = live.turn + 1
+            if isinstance(sent_turn, int) and sent_turn > expected_turn:
+                expected_turn = sent_turn
+            expected_status = (
+                "working"
+                if (isinstance(send_res, dict) and send_res.get("started"))
+                else live.effective_status
+            )
+
             breaker = record_auto_outcome(
                 int(db_row.get("consecutive_auto", 0)),
                 bool(db_row.get("breaker_tripped", 0)),
@@ -539,6 +696,8 @@ def run_decide_cycle(
                 triage=item,
                 consecutive_auto=breaker.consecutive,
                 breaker_tripped=breaker.tripped,
+                last_turn=expected_turn,
+                last_status=expected_status,
             )
             repo.append_audit(
                 actor="hcc-daemon",
@@ -557,6 +716,8 @@ def run_decide_cycle(
                     category="circuit_breaker",
                     summary=f"Circuit breaker tripped after {breaker.consecutive} auto sends",
                     detail={"consecutive": breaker.consecutive},
+                    terminal_turn=expected_turn,
+                    terminal_status=expected_status,
                 )
                 warnings.extend(
                     _emit_notifications(
@@ -598,6 +759,8 @@ def run_decide_cycle(
                 summary=item["summary"],
                 recommendation=item.get("recommendation", ""),
                 detail={"next_step": item.get("next_step", "")},
+                terminal_turn=target.turn,
+                terminal_status=target.effective_status,
             )
             warnings.extend(
                 _emit_notifications(
