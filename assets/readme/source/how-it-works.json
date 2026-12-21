@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "hc-commander Architecture",
+    "output": "how-it-works.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/vimkim/hc-commander.git",
+      "revision": "c22efaaafc229bde67cc8244d3fb46d737a54fcd"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "operator",
+      "type": "external",
+      "label": "Operator / Agent",
+      "sublabel": "CLI & Browser",
+      "pos": [40, 48],
+      "sources": [
+        { "path": "src/hc_commander/cli/main.py", "line": 65, "end_line": 147 }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "backend",
+      "label": "hcc-web",
+      "sublabel": "Read-only UI & OpenAPI",
+      "pos": [340, 48],
+      "sources": [
+        { "path": "src/hc_commander/web/server.py", "line": 70, "end_line": 557 },
+        { "path": "src/hc_commander/web/auth.py", "line": 62, "end_line": 134 }
+      ]
+    },
+    {
+      "id": "plugins",
+      "type": "backend",
+      "label": "Plugin Host v1",
+      "sublabel": "8 typed hooks",
+      "pos": [740, 48],
+      "sources": [
+        { "path": "src/hc_commander/plugins/api.py", "line": 39, "end_line": 185 },
+        { "path": "src/hc_commander/plugins/loader.py", "line": 139, "end_line": 217 }
+      ]
+    },
+    {
+      "id": "llm",
+      "type": "external",
+      "label": "Script LLM CLI",
+      "sublabel": "claude / codex / agy",
+      "pos": [1100, 48],
+      "sources": [
+        { "path": "src/hc_commander/plugins/builtins.py", "line": 174, "end_line": 275 }
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "backend",
+      "label": "hcc CLI",
+      "sublabel": "ops · check · decision",
+      "pos": [40, 196],
+      "sources": [
+        { "path": "src/hc_commander/cli/main.py", "line": 65, "end_line": 147 },
+        { "path": "src/hc_commander/runtime/ops.py", "line": 211, "end_line": 624 }
+      ]
+    },
+    {
+      "id": "state_db",
+      "type": "database",
+      "label": "SQLite state.db",
+      "sublabel": "WAL · Cursors · Queue · Decisions",
+      "pos": [340, 196],
+      "sources": [
+        { "path": "src/hc_commander/store/db.py", "line": 12, "end_line": 124 },
+        { "path": "src/hc_commander/store/repo.py", "line": 27, "end_line": 495 }
+      ]
+    },
+    {
+      "id": "daemon",
+      "type": "backend",
+      "label": "hcc daemon",
+      "sublabel": "Events · Queue · Watchers",
+      "pos": [740, 196],
+      "sources": [
+        { "path": "src/hc_commander/runtime/daemon.py", "line": 163, "end_line": 766 }
+      ]
+    },
+    {
+      "id": "decider",
+      "type": "backend",
+      "label": "Triage & Auto-Decider",
+      "sublabel": "0-token filter + 1-shot LLM",
+      "pos": [1100, 196],
+      "sources": [
+        { "path": "src/hc_commander/runtime/check.py", "line": 68, "end_line": 291 },
+        { "path": "src/hc_commander/runtime/decider.py", "line": 234, "end_line": 669 }
+      ]
+    },
+    {
+      "id": "hc",
+      "type": "external",
+      "label": "herdr-core (hc)",
+      "sublabel": "JSON-RPC 2.0 Unix socket",
+      "pos": [740, 356],
+      "sources": [
+        { "path": "src/hc_commander/transport/hc_client.py", "line": 173, "end_line": 523 }
+      ]
+    },
+    {
+      "id": "guards",
+      "type": "security",
+      "label": "PolicyGuard & CloseGate",
+      "sublabel": "Fail-closed rules",
+      "pos": [1100, 356],
+      "sources": [
+        { "path": "src/hc_commander/domain/policy.py", "line": 30, "end_line": 135 },
+        { "path": "src/hc_commander/runtime/ops.py", "line": 388, "end_line": 624 }
+      ]
+    }
+  ],
+  "connections": [
+    { "id": "op-cli", "from": "operator", "to": "cli", "label": "hcc commands", "variant": "emphasis" },
+    { "id": "op-web", "from": "operator", "to": "web", "label": "HTTP + token" },
+    { "id": "cli-db", "from": "cli", "to": "state_db", "label": "cursors & audit" },
+    { "id": "web-db", "from": "web", "to": "state_db", "label": "read + queue cmd" },
+    { "id": "daemon-db", "from": "daemon", "to": "state_db", "label": "drain queue & decisions", "variant": "emphasis" },
+    { "id": "plugins-daemon", "from": "plugins", "to": "daemon", "label": "watchers & signals", "variant": "dashed" },
+    { "id": "daemon-decider", "from": "daemon", "to": "decider", "label": "scheduled cycle" },
+    { "id": "decider-llm", "from": "decider", "to": "llm", "label": "1-shot JSON" },
+    { "id": "decider-guards", "from": "decider", "to": "guards", "label": "auto_send check", "variant": "security" },
+    { "id": "cli-guards", "from": "cli", "to": "guards", "label": "send / close check", "variant": "security", "fromSide": "bottom", "toSide": "bottom" },
+    { "id": "guards-hc", "from": "guards", "to": "hc", "label": "guarded RPC", "variant": "emphasis" },
+    { "id": "daemon-hc", "from": "daemon", "to": "hc", "label": "events.subscribe", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Control & Web Boundary",
+      "items": [
+        "CLI runs direct guarded ops, delta checks, and decision actions",
+        "hcc-web reads state.db (mode=ro) and only queues operator_commands"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Zero-Token & Auto-Decider",
+      "items": [
+        "digest and check skip LLM calls when cursor and handled_key match",
+        "Daemon drains queued commands, runs Watchers, and enforces circuit breakers"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Fail-Closed Safety",
+      "items": [
+        "PolicyGuard and CloseGate block unsafe sends or premature terminal closes",
+        "Escalations pause the terminal and create a sticky decision"
+      ]
+    }
+  ]
+}

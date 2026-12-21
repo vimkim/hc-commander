@@ -1,5 +1,6 @@
 host := env_var_or_default("HOST", "0.0.0.0")
 port := env_var_or_default("PORT", "8776")
+archify := env_var_or_default("ARCHIFY", env_var("HOME") + "/.agents/skills/archify")
 
 [private]
 default:
@@ -68,6 +69,10 @@ logs:
 # Build wheel and source distribution
 build:
     uv build
+
+# Regenerate light and dark README architecture SVGs from Archify source
+readme-diagrams:
+    ARCHIFY={{archify}} bash scripts/render-readme-diagrams.sh
 
 # Sync dependencies, reinstall CLI and skills, and restart running services
 sync:
