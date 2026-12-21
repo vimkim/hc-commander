@@ -13,7 +13,7 @@ The background daemon runs `events.subscribe`, drains `operator_commands`, ticks
 hcc auto status --json
 hcc auto on --json               # full auto mode (watchers + 1-shot LLM decider)
 hcc auto on --watch-only --json  # watchers and command queue only, no LLM calls
-hcc auto off --json              # disable auto-decider and watchers
+hcc auto off --json              # disable periodic LLM decider (daemon keeps running commands and watchers)
 hcc auto decide --dry-run --json # preview 0-token filters and prompt
 hcc auto doctor --json           # check hc socket, state.db, plugins, LLM launcher
 hcc decision list --status open --json
