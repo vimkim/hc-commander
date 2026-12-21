@@ -4,6 +4,8 @@
 
 `hc-commander` supports four complementary ways of working with `herdr-core` (`hc`): direct CLI orchestration, zero-token delta checks, background daemon supervision with auto-decisions, and sticky human decision queues.
 
+> Moving from `herdr-commander` (`hcmd`)? See [Migrating from herdr-commander (hcmd)](./migration-from-hcmd.md) for architecture differences, how to dispatch additional work without `/hcmd-init`, and a 1:1 command mapping.
+
 ## Core concepts
 
 ### Terminal identity, labels, and deduplication

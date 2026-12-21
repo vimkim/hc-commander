@@ -96,3 +96,4 @@ just install-skills
 - 그룹 관리, 주의 우선순위, 델타 점검, 자동 결정기 흐름은 [워크플로우 가이드](./workflows.ko.md)를 확인하세요.
 - 정책 파일, 런처, 알림 설정은 [설정 레퍼런스](./configuration.ko.md)를 확인하세요.
 - 상시 데몬과 웹 대시보드 운영은 [웹 UI와 데몬 운영](./web-and-daemon.ko.md)을 확인하세요.
+- 기존 `herdr-commander`(`hcmd`) 사용자라면 [herdr-commander(hcmd)에서 마이그레이션](./migration-from-hcmd.ko.md)을 참고하세요.

@@ -96,3 +96,4 @@ This copies `hcc-commander`, `hcc-check`, and `hcc-auto` into `~/.agents/skills/
 - Learn grouping, attention sorting, delta checks, and auto-decisions in [Workflows](./workflows.md).
 - Customize policies, launchers, and notifiers in [Configuration](./configuration.md).
 - Set up the persistent daemon and browser dashboard in [Web UI and daemon](./web-and-daemon.md).
+- Moving from `herdr-commander` (`hcmd`)? Read [Migrating from herdr-commander (hcmd)](./migration-from-hcmd.md).

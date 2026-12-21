@@ -4,6 +4,8 @@
 
 `hc-commander`는 `herdr-core`(`hc`) 터미널을 다루는 네 가지 작업 방식을 지원합니다. 직접 CLI 지휘, 0-토큰 델타 점검, 백그라운드 데몬과 자동 결정기, 그리고 사람 판단용 Sticky Decision 큐입니다.
 
+> 기존 `herdr-commander`(`hcmd`)에서 넘어오셨다면 [herdr-commander(hcmd)에서 마이그레이션](./migration-from-hcmd.ko.md)에서 구조 차이, `/hcmd-init` 없이 추가 작업을 맡기는 방법, 1:1 명령 매핑을 먼저 확인하세요.
+
 ## 핵심 개념
 
 ### 터미널 식별자, 라벨, 중복 방지

@@ -139,6 +139,7 @@ hcc plugin signals
 | [설정 레퍼런스](./docs/configuration.ko.md) | `config.toml` 전체 항목, 정책 파일, 런처, 알림, 환경 변수 |
 | [웹 UI와 데몬 운영](./docs/web-and-daemon.ko.md) | `systemd --user` 구성, `operator_commands` 큐, 토큰 인증, REST API 라우트 |
 | [플러그인 API v1](./docs/plugins.ko.md) | 8종 플러그인 프로토콜, 등록 방법, fail-closed/fail-open 규칙, 실행 가능한 예제 |
+| [hcmd에서 마이그레이션](./docs/migration-from-hcmd.ko.md) | `herdr-commander`와의 차이점, 일상 운영, 작업 추가 방법, 1:1 명령 매핑 |
 
 ## 개발 및 검증
 

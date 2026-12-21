@@ -139,6 +139,7 @@ Pass `--json` to any command for `{ "ok": true, "schema_version": 1, "data": ...
 | [Configuration](./docs/configuration.md) | Full `config.toml` reference, policy files, launchers, notifiers, and environment variables |
 | [Web UI and daemon](./docs/web-and-daemon.md) | `systemd --user` setup, `operator_commands` queue, token auth, and REST API routes |
 | [Plugin API v1](./docs/plugins.md) | All 8 plugin protocols, entry points, fail-closed vs fail-open rules, and a working example |
+| [Migrating from hcmd](./docs/migration-from-hcmd.md) | Differences from `herdr-commander`, daily usage, work dispatch, and 1:1 command mapping |
 
 ## Development
 
