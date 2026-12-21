@@ -4136,14 +4136,15 @@
               const item = unregistered[idx];
               const sel = container.querySelector('[data-unreg-state="' + idx + '"]');
               if (!item || !sel) return;
-              executePluginAction(initAction.plugin_id, initAction.action_id, {
+              const initPayload = Object.assign({}, item.init_payload || {}, {
                 ticket: item.ticket,
                 state: sel.value,
                 worktree: item.cwd || "",
                 group: item.group || "",
                 terminal_key: item.terminal_key || "",
                 space_id: (item.space_hint && item.space_hint.space_id) || ""
-              }, btn);
+              });
+              executePluginAction(initAction.plugin_id, initAction.action_id, initPayload, btn);
             });
           });
         }
