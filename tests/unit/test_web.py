@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from hc_commander.config import CommanderConfig
-from hc_commander.domain.models import AgentStatus, SignalBatch, Target
+from hc_commander.domain.models import AgentStatus, SignalBatch, SignalEntry, Target, WebEnrichment
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
 from hc_commander.web import server as web_server
@@ -71,8 +71,13 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
         'id="toggle-token-btn"',
         'id="auth-feedback"',
         'id="auth-pill"',
+        'id="screen-panel"',
+        'id="screen-wide-btn"',
+        'id="terminal-search"',
     ):
         assert marker in index
+    assert "—" not in index
+    assert index.index('id="decisions-section"') < index.index('id="terminals-section"')
 
 
 def test_format_display_token_path_and_command(monkeypatch, tmp_path: Path) -> None:
@@ -500,3 +505,104 @@ def test_web_auth_status_and_cookie_login(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_web_snapshot_deduplicates_badges_links_and_banners(tmp_path: Path, monkeypatch) -> None:
+    target = Target(
+        core_id="core1",
+        address="t1",
+        name="t1",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "lead"},
+        status=AgentStatus(state="blocked"),
+        reported=True,
+    )
+    row = {
+        "terminal_key": target.terminal_key,
+        "address": target.address,
+        "name": target.name,
+        "group": target.group,
+        "role": target.role,
+        "owner": target.owner,
+        "launcher": target.launcher,
+        "managed": target.is_managed,
+        "state": target.state,
+        "effective_status": target.effective_status,
+        "attention_rank": target.attention_rank,
+        "reported": target.reported,
+        "turn": target.turn,
+        "cwd": target.cwd,
+        "where": target.where,
+    }
+    monkeypatch.setattr(
+        web_snapshot,
+        "_fetch_live_terminals",
+        lambda _session, _sock: ([row], [target], ""),
+    )
+    web_snapshot._SIGNAL_CACHE.clear()
+
+    class _DupSignals:
+        plugin_id = "sig_dup"
+
+        def collect(self, targets) -> SignalBatch:
+            tkey = targets[0].terminal_key
+            return SignalBatch(
+                plugin_id=self.plugin_id,
+                entries={
+                    tkey: SignalEntry(
+                        target_key=tkey,
+                        badges=({"label": "CBRD-28918"}, {"label": "PR #9290"}, {"label": ""}),
+                        links=(
+                            {"label": "JIRA", "url": "https://jira.cubrid.org/browse/CBRD-28918"},
+                            {"label": "PR", "url": "https://github.com/CUBRID/cubrid/pull/9290"},
+                        ),
+                    )
+                },
+                banners=({"label": "Degraded unit"},),
+            )
+
+    class _DupContributor:
+        plugin_id = "web_dup"
+
+        def enrich(self, snapshot) -> WebEnrichment:
+            tkey = snapshot["terminals"][0]["terminal_key"]
+            return WebEnrichment(
+                badges_by_terminal={
+                    tkey: (
+                        {"label": "cbrd-28918"},
+                        {"label": "PR #9290"},
+                        {"label": "impl"},
+                    )
+                },
+                links_by_terminal={
+                    tkey: (
+                        {"label": "JIRA", "url": "https://jira.cubrid.org/browse/CBRD-28918"},
+                        {"label": "Docs", "url": ""},
+                    )
+                },
+                banners=({"label": "Degraded unit"}, {"label": "Notice"}),
+            )
+
+    reg = PluginRegistry()
+    reg.register_signal_provider(_DupSignals())
+    reg.register_web_contributor(_DupContributor())
+    cfg = CommanderConfig()
+    state_dir = tmp_path / "state"
+
+    status = web_snapshot.load_web_status(cfg, reg, state_dir=state_dir)
+    assert status["banners"] == [{"label": "Degraded unit"}, {"label": "Notice"}]
+
+    terms = web_snapshot.load_web_terminals(cfg, reg, state_dir=state_dir)
+    assert terms["banners"] == [{"label": "Degraded unit"}, {"label": "Notice"}]
+    term = terms["terminals"][0]
+    assert term["badges"] == [
+        {"label": "CBRD-28918"},
+        {"label": "PR #9290"},
+        {"label": "impl"},
+    ]
+    assert term["links"] == [
+        {"label": "JIRA", "url": "https://jira.cubrid.org/browse/CBRD-28918"},
+        {"label": "PR", "url": "https://github.com/CUBRID/cubrid/pull/9290"},
+        {"label": "Docs", "url": ""},
+    ]

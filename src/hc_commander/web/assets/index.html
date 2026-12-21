@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>hc-commander</title>
+  <link rel="icon" href="data:,">
   <script>
     (function () {
       try {
@@ -15,38 +16,57 @@
   </script>
   <style>
     :root {
-      --bg: #f8f9fa;
+      --bg: #f7f8fa;
       --surface: #ffffff;
-      --hover: #f1f3f5;
+      --recessed: #f1f3f5;
+      --hover: #eef2f6;
       --line: #dee2e6;
-      --line-strong: #ced4da;
+      --line-strong: #c8cfd6;
       --ink: #212529;
+      --ink-strong: #111418;
       --muted: #5c6670;
       --accent: #1c7ed6;
+      --accent-soft: rgba(28, 126, 214, 0.08);
+      --accent-border: rgba(28, 126, 214, 0.35);
       --ok: #2b8a3e;
-      --warn: #b07219;
+      --ok-soft: rgba(43, 138, 62, 0.1);
+      --warn: #a66912;
+      --warn-soft: rgba(176, 114, 25, 0.12);
       --danger: #c92a2a;
-      --done: #7048e8;
-      --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --danger-soft: rgba(201, 42, 42, 0.1);
+      --done: #6741d9;
+      --done-soft: rgba(103, 65, 217, 0.1);
+      --shadow-drawer: -8px 0 28px rgba(17, 20, 24, 0.12);
+      --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Pretendard", "Noto Sans KR", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
     :root[data-theme="dark"] {
       --bg: #282c34;
       --surface: #21252b;
+      --recessed: #1c2026;
       --hover: #2c313a;
       --line: #3e4451;
       --line-strong: #4b5263;
       --ink: #abb2bf;
+      --ink-strong: #d7dae0;
       --muted: #8e95a3;
       --accent: #61afef;
+      --accent-soft: rgba(97, 175, 239, 0.12);
+      --accent-border: rgba(97, 175, 239, 0.4);
       --ok: #98c379;
+      --ok-soft: rgba(152, 195, 121, 0.14);
       --warn: #e5c07b;
+      --warn-soft: rgba(229, 192, 123, 0.14);
       --danger: #e06c75;
+      --danger-soft: rgba(224, 108, 117, 0.14);
       --done: #c678dd;
+      --done-soft: rgba(198, 120, 221, 0.14);
+      --shadow-drawer: -10px 0 32px rgba(0, 0, 0, 0.42);
     }
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
+      padding: 0;
       background: var(--bg);
       color: var(--ink);
       font-family: var(--font-sans);
@@ -54,9 +74,9 @@
       line-height: 1.5;
     }
     .wrap {
-      max-width: 1120px;
+      max-width: 1240px;
       margin: 0 auto;
-      padding: 20px 16px 40px;
+      padding: 18px 18px 44px;
     }
     header {
       display: flex;
@@ -64,21 +84,25 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding-bottom: 14px;
+      padding-bottom: 12px;
       border-bottom: 1px solid var(--line-strong);
-      margin-bottom: 18px;
+      margin-bottom: 14px;
+    }
+    .brand {
+      min-width: 0;
     }
     h1 {
       font-size: 18px;
       margin: 0;
       font-weight: 600;
+      color: var(--ink-strong);
       letter-spacing: -0.01em;
     }
-    h2 {
-      font-size: 14px;
-      margin: 24px 0 8px;
-      font-weight: 600;
-      color: var(--ink);
+    .subhead {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+      word-break: break-word;
     }
     .controls {
       display: flex;
@@ -86,7 +110,7 @@
       gap: 8px;
       flex-wrap: wrap;
     }
-    button, input[type="password"], input[type="text"], select {
+    button, input[type="password"], input[type="text"], input[type="search"], textarea, select {
       font-family: var(--font-sans);
       font-size: 13px;
       background: var(--surface);
@@ -95,157 +119,117 @@
       padding: 5px 10px;
       border-radius: 3px;
     }
-    button { cursor: pointer; }
+    button {
+      cursor: pointer;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
     button:hover { background: var(--hover); }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
     button.primary {
       border-color: var(--accent);
       color: var(--accent);
+      font-weight: 500;
     }
-    .summary-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-      padding: 10px 12px;
-      background: var(--surface);
-      border: 1px solid var(--line);
-      font-size: 13px;
-      margin-bottom: 12px;
+    button.primary:hover {
+      background: var(--accent-soft);
     }
-    .summary-row span strong { font-weight: 600; }
-    .banner {
-      padding: 8px 12px;
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-left: 3px solid var(--warn);
-      font-size: 13px;
-      margin-bottom: 8px;
+    button.sm {
+      padding: 3px 8px;
+      font-size: 12px;
     }
-    .table-wrap {
-      overflow-x: auto;
-      border: 1px solid var(--line);
-      background: var(--surface);
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    th, td {
-      text-align: left;
-      padding: 8px 10px;
-      border-bottom: 1px solid var(--line);
-      vertical-align: top;
-    }
-    th {
+    button.active-view {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
       font-weight: 600;
-      color: var(--muted);
-      font-size: 12px;
-      background: var(--bg);
-      white-space: nowrap;
     }
-    tr:last-child td { border-bottom: none; }
-    tbody tr:hover { background: var(--hover); }
-    tbody tr.selected { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
-    .screen-panel {
-      margin-top: 12px;
-      border: 1px solid var(--line-strong);
-      background: var(--surface);
-    }
-    .screen-header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 12px;
-      background: var(--bg);
-      border-bottom: 1px solid var(--line);
-      font-size: 13px;
-    }
-    .screen-meta {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-    .screen-pre {
-      margin: 0;
-      padding: 12px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      line-height: 1.4;
-      background: var(--bg);
-      color: var(--ink);
-      max-height: 480px;
-      overflow: auto;
-      white-space: pre-wrap;
-      word-break: break-word;
-      border-bottom: 1px solid var(--line);
-    }
-    .screen-controls {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding: 10px 12px;
-    }
-    .screen-keys {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
-    .screen-send-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-    .screen-send-row input[type="text"] {
-      flex: 1 1 260px;
-      min-width: 180px;
-    }
-    button:disabled, input:disabled {
-      opacity: 0.55;
+    button:disabled, input:disabled, textarea:disabled {
+      opacity: 0.52;
       cursor: not-allowed;
     }
-    .screen-feedback {
-      font-size: 12px;
-      color: var(--muted);
+    button.link-btn {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: var(--accent);
+      font-size: inherit;
+      text-decoration: underline;
     }
+    button.link-btn:hover { background: transparent; }
+
     .mono { font-family: var(--font-mono); font-size: 12px; }
     .muted { color: var(--muted); }
     .state-ok { color: var(--ok); }
     .state-warn { color: var(--warn); }
     .state-danger { color: var(--danger); }
     .state-done { color: var(--done); }
-    .badge {
+
+    .status-pill {
       display: inline-block;
-      border: 1px solid var(--line-strong);
-      padding: 1px 6px;
+      padding: 2px 7px;
       border-radius: 3px;
       font-size: 11px;
-      margin-right: 4px;
-      margin-bottom: 2px;
+      font-weight: 600;
+      border: 1px solid var(--line);
+      background: var(--recessed);
+      white-space: nowrap;
     }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .empty {
-      padding: 14px 12px;
-      color: var(--muted);
-      font-size: 13px;
+    .status-pill.state-ok {
+      color: var(--ok);
+      border-color: var(--ok);
+      background: var(--ok-soft);
     }
-    footer {
-      margin-top: 28px;
-      padding-top: 12px;
-      border-top: 1px solid var(--line);
-      font-size: 12px;
-      color: var(--muted);
+    .status-pill.state-warn {
+      color: var(--warn);
+      border-color: var(--warn);
+      background: var(--warn-soft);
+    }
+    .status-pill.state-danger {
+      color: var(--danger);
+      border-color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .status-pill.state-done {
+      color: var(--done);
+      border-color: var(--done);
+      background: var(--done-soft);
+    }
+
+    .summary-row {
       display: flex;
-      justify-content: space-between;
       flex-wrap: wrap;
-      gap: 8px;
+      align-items: center;
+      gap: 8px 18px;
+      padding: 9px 12px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 12px;
     }
+    .summary-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .summary-item strong {
+      font-weight: 600;
+      color: var(--ink-strong);
+    }
+
+    .banner {
+      padding: 7px 12px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--warn);
+      font-size: 12.5px;
+      margin-bottom: 8px;
+    }
+
     .auth-bar {
       display: flex;
       align-items: center;
@@ -261,15 +245,14 @@
       border: 1px solid var(--line-strong);
       background: var(--surface);
     }
-    .auth-pill.auth-readonly {
-      color: var(--muted);
-    }
+    .auth-pill.auth-readonly { color: var(--muted); }
     .auth-pill.auth-ok {
       color: var(--ok);
       border-color: var(--ok);
+      background: var(--ok-soft);
     }
     .auth-panel {
-      margin-bottom: 14px;
+      margin-bottom: 16px;
       padding: 12px 14px;
       background: var(--surface);
       border: 1px solid var(--line-strong);
@@ -285,10 +268,11 @@
     .auth-panel-head h2 {
       margin: 0 0 2px;
       font-size: 14px;
+      color: var(--ink-strong);
     }
     .auth-panel-head p {
       margin: 0;
-      font-size: 12px;
+      font-size: 12.5px;
       color: var(--muted);
     }
     .auth-steps {
@@ -296,20 +280,17 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
     }
-    @media (max-width: 720px) {
-      .auth-steps {
-        grid-template-columns: 1fr;
-      }
-    }
     .auth-step {
       padding: 10px;
       background: var(--bg);
       border: 1px solid var(--line);
+      min-width: 0;
     }
     .auth-step-title {
       font-size: 12px;
       font-weight: 600;
       margin-bottom: 6px;
+      color: var(--ink-strong);
     }
     .cmd-box {
       display: flex;
@@ -345,25 +326,527 @@
       font-size: 12px;
       color: var(--muted);
     }
-    button.link-btn {
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 20px 0 8px;
+    }
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-title h2 {
+      font-size: 14.5px;
+      margin: 0;
+      font-weight: 600;
+      color: var(--ink-strong);
+    }
+    .count-pill {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 3px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .count-pill.has-open {
+      color: var(--warn);
+      border-color: var(--warn);
+      background: var(--warn-soft);
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .chip-group {
+      display: inline-flex;
+      border: 1px solid var(--line-strong);
+      border-radius: 3px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .chip-btn {
+      border: none;
+      border-right: 1px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      padding: 4px 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .chip-btn:last-child { border-right: none; }
+    .chip-btn:hover { background: var(--hover); color: var(--ink); }
+    .chip-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .search-input {
+      width: 220px;
+      max-width: 100%;
+    }
+
+    .panel-box {
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    /* Decisions list */
+    .decisions-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .decision-item {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      transition: background 0.1s ease;
+    }
+    .decision-item:last-child { border-bottom: none; }
+    .decision-item.open-item {
+      border-left: 3px solid var(--warn);
+      padding-left: 11px;
+    }
+    .decision-item.selected-term {
+      background: var(--hover);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .decision-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .decision-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      min-width: 0;
+    }
+    .decision-id {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .term-ref {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-strong);
+    }
+    .term-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .cat-tag {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--muted);
+    }
+    .decision-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .decision-summary {
+      margin-top: 7px;
+      max-width: 82ch;
+      color: var(--ink);
+      line-height: 1.55;
+      word-break: break-word;
+    }
+    .decision-rec {
+      margin-top: 6px;
+      max-width: 82ch;
+      padding: 6px 10px;
+      background: var(--bg);
+      border-left: 2px solid var(--line-strong);
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .decision-rec strong {
+      color: var(--ink-strong);
+      font-weight: 600;
+    }
+    .reply-composer {
+      margin-top: 9px;
+      padding: 9px 10px;
+      background: var(--bg);
+      border: 1px solid var(--line-strong);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-width: 82ch;
+    }
+    .reply-composer textarea {
+      width: 100%;
+      min-height: 64px;
+      resize: vertical;
+      line-height: 1.45;
+    }
+    .reply-composer-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    th {
+      font-weight: 600;
+      color: var(--muted);
+      font-size: 12px;
+      background: var(--bg);
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--hover); }
+    tbody tr.selected {
+      background: var(--accent-soft);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    .term-cell { min-width: 128px; }
+    .term-addr-btn {
       background: transparent;
       border: none;
       padding: 0;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-strong);
+      text-align: left;
+    }
+    .term-addr-btn:hover {
+      background: transparent;
       color: var(--accent);
-      font-size: inherit;
       text-decoration: underline;
     }
-    button.link-btn:hover {
+    .term-where {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      word-break: break-word;
+    }
+    .group-cell { min-width: 245px; }
+    .group-title {
+      font-weight: 500;
+      color: var(--ink-strong);
+      word-break: break-word;
+    }
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      margin-top: 4px;
+    }
+    .badge {
+      display: inline-block;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--muted);
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .badge.open-dec-badge {
+      color: var(--warn);
+      border-color: var(--warn);
+      background: var(--warn-soft);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ext-link {
+      display: inline-block;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 500;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .ext-link:hover {
+      text-decoration: underline;
+    }
+    .status-cell {
+      white-space: nowrap;
+      min-width: 94px;
+    }
+    .status-sub {
+      margin-top: 4px;
+      font-size: 11.5px;
+    }
+    .summary-cell {
+      min-width: 240px;
+      max-width: 440px;
+    }
+    .summary-clamp {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--ink);
+      word-break: break-word;
+    }
+    .actions-cell {
+      white-space: nowrap;
+    }
+    .actions-stack {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Activity tabs */
+    .tab-bar {
+      display: inline-flex;
+      border: 1px solid var(--line-strong);
+      border-radius: 3px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .tab-btn {
+      border: none;
+      border-right: 1px solid var(--line);
+      border-radius: 0;
       background: transparent;
+      padding: 5px 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .tab-btn:last-child { border-right: none; }
+    .tab-btn:hover { background: var(--hover); color: var(--ink); }
+    .tab-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .empty {
+      padding: 12px 14px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Slide-over Inspector Drawer */
+    .screen-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 20, 24, 0.42);
+      z-index: 39;
+    }
+    .screen-panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(680px, 94vw);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--line-strong);
+      background: var(--surface);
+      box-shadow: var(--shadow-drawer);
+    }
+    .screen-panel.wide {
+      width: min(1040px, 96vw);
+    }
+    .screen-header {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 14px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+    .screen-header-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .screen-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .screen-submeta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      min-width: 0;
+    }
+    .screen-cwd {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+    .screen-context {
+      padding: 8px 14px;
+      background: var(--recessed);
+      border-bottom: 1px solid var(--line);
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--ink);
+      flex-shrink: 0;
+      max-height: 92px;
+      overflow-y: auto;
+    }
+    .screen-pre {
+      margin: 0;
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.45;
+      background: var(--recessed);
+      color: var(--ink);
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      border-bottom: 1px solid var(--line);
+    }
+    .screen-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .screen-keys {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .screen-send-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .screen-send-row input[type="text"] {
+      flex: 1 1 240px;
+      min-width: 160px;
+    }
+    .screen-feedback {
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 16px;
+    }
+
+    /* Non-blocking Toast */
+    .toast {
+      position: fixed;
+      left: 18px;
+      bottom: 18px;
+      z-index: 60;
+      max-width: min(460px, calc(100vw - 36px));
+      padding: 9px 12px;
+      background: var(--surface);
+      color: var(--ink-strong);
+      border: 1px solid var(--line-strong);
+      border-left: 3px solid var(--accent);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .toast.toast-danger { border-left-color: var(--danger); }
+    .toast.toast-ok { border-left-color: var(--ok); }
+
+    footer {
+      margin-top: 28px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 900px) {
+      .screen-backdrop.active { display: block; }
+      .screen-panel, .screen-panel.wide {
+        width: 100vw;
+        border-left: none;
+      }
+      #screen-wide-btn { display: none; }
+    }
+    @media (max-width: 720px) {
+      .wrap { padding: 14px 12px 36px; }
+      .auth-steps { grid-template-columns: 1fr; }
+      .search-input { width: 100%; }
+      .summary-cell { min-width: 180px; }
     }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <div>
+      <div class="brand">
         <h1>hc-commander</h1>
-        <div class="muted" id="subhead">Loading status</div>
+        <div class="subhead" id="subhead">Loading status...</div>
       </div>
       <div class="controls">
         <div class="auth-bar" id="auth-bar">
@@ -371,22 +854,23 @@
           <button type="button" id="open-login-btn" class="primary">Sign in</button>
           <button type="button" id="logout-btn" style="display:none">Sign out</button>
         </div>
-        <button id="refresh-btn">Refresh</button>
+        <button id="refresh-btn" type="button">Refresh</button>
         <button id="theme-btn" type="button">Dark mode</button>
       </div>
     </header>
 
     <div class="summary-row" id="summary-row">
-      <span>Mode: <strong id="st-mode">-</strong></span>
-      <span>Daemon: <strong id="st-daemon">-</strong></span>
-      <span>herdr-core: <strong id="st-hc">-</strong></span>
-      <span>Live: <strong id="st-live">0</strong></span>
-      <span>Attention: <strong id="st-attn">0</strong></span>
-      <span>Open decisions: <strong id="st-dec">0</strong></span>
-      <span>Pending commands: <strong id="st-cmd">0</strong></span>
+      <span class="summary-item">Mode: <strong id="st-mode">-</strong></span>
+      <span class="summary-item">Daemon: <strong id="st-daemon">-</strong></span>
+      <span class="summary-item">herdr-core: <strong id="st-hc">-</strong></span>
+      <span class="summary-item">Open decisions: <strong id="st-dec">0</strong></span>
+      <span class="summary-item">Attention: <strong id="st-attn">0</strong></span>
+      <span class="summary-item">Live: <strong id="st-live">0</strong></span>
+      <span class="summary-item">Paused: <strong id="st-paused">0</strong></span>
+      <span class="summary-item">Pending commands: <strong id="st-cmd">0</strong></span>
     </div>
 
-    <section id="auth-panel" class="auth-panel" aria-label="Sign in">
+    <section id="auth-panel" class="auth-panel" style="display:none" aria-label="Sign in">
       <div class="auth-panel-head">
         <div>
           <h2>Sign in to enable write actions</h2>
@@ -396,7 +880,7 @@
       </div>
       <div class="auth-steps">
         <div class="auth-step">
-          <div class="auth-step-title">Step 1 — Get the token on the <span class="mono">hcc-web</span> host</div>
+          <div class="auth-step-title">Step 1. Get the token on the <span class="mono">hcc-web</span> host</div>
           <div class="cmd-box">
             <code id="auth-token-cmd" class="mono">cat ~/.config/hc-commander/web-token</code>
             <button type="button" id="copy-token-cmd-btn">Copy</button>
@@ -406,7 +890,7 @@
           </div>
         </div>
         <div class="auth-step">
-          <div class="auth-step-title">Step 2 — Paste token and sign in</div>
+          <div class="auth-step-title">Step 2. Paste token and sign in</div>
           <form id="login-form" class="auth-form">
             <input type="password" id="token-input" autocomplete="off" spellcheck="false" placeholder="Paste write token" aria-label="Write token">
             <button type="button" id="toggle-token-btn" aria-pressed="false">Show</button>
@@ -422,32 +906,122 @@
 
     <div id="banners"></div>
 
-    <h2>Terminals</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Address</th>
-            <th>Group</th>
-            <th>Name</th>
-            <th>Status</th>
-            <th>Notes</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody id="terminals-body"></tbody>
-      </table>
-      <div class="empty" id="terminals-empty" style="display:none">No live terminals.</div>
-    </div>
+    <section id="decisions-section" aria-label="Decisions">
+      <div class="section-head" style="margin-top:14px;">
+        <div class="section-title">
+          <h2>Decisions</h2>
+          <span class="count-pill" id="decisions-count-pill">0</span>
+        </div>
+        <div class="filter-bar">
+          <select id="decision-filter" aria-label="Decision filter">
+            <option value="open">Open</option>
+            <option value="all">All</option>
+          </select>
+        </div>
+      </div>
+      <div class="panel-box">
+        <div class="decisions-list" id="decisions-body"></div>
+        <div class="empty" id="decisions-empty" style="display:none">No open decisions.</div>
+      </div>
+    </section>
 
-    <section class="screen-panel" id="screen-panel" style="display:none" aria-label="Terminal screen viewer">
-      <div class="screen-header">
+    <section id="terminals-section" aria-label="Terminals">
+      <div class="section-head">
+        <div class="section-title">
+          <h2>Terminals</h2>
+          <span class="count-pill" id="terminals-count-pill">0</span>
+        </div>
+        <div class="filter-bar">
+          <div class="chip-group" role="group" aria-label="Filter terminals by status">
+            <button type="button" class="chip-btn active" data-term-filter="all">All</button>
+            <button type="button" class="chip-btn" data-term-filter="attention">Attention</button>
+            <button type="button" class="chip-btn" data-term-filter="working">Working</button>
+            <button type="button" class="chip-btn" data-term-filter="done">Done</button>
+          </div>
+          <input type="search" id="terminal-search" class="search-input" placeholder="Filter terminals..." aria-label="Filter terminals">
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Terminal</th>
+              <th>Group &amp; Links</th>
+              <th>Status</th>
+              <th>Summary</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="terminals-body"></tbody>
+        </table>
+        <div class="empty" id="terminals-empty" style="display:none">No live terminals.</div>
+      </div>
+    </section>
+
+    <section id="activity-section" aria-label="Activity">
+      <div class="section-head">
+        <div class="section-title">
+          <h2>Activity</h2>
+          <div class="tab-bar" role="tablist" aria-label="Activity view">
+            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="tab-commands" data-activity-tab="commands">Operator commands (0)</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-audit" data-activity-tab="audit">Audit log (0)</button>
+          </div>
+        </div>
+        <div class="filter-bar">
+          <button type="button" class="sm" id="activity-expand-btn" style="display:none">Show all</button>
+        </div>
+      </div>
+
+      <div class="table-wrap" id="commands-panel">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Time</th>
+              <th>Actor</th>
+              <th>Action</th>
+              <th>Terminal</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="commands-body"></tbody>
+        </table>
+        <div class="empty" id="commands-empty" style="display:none">No queued commands.</div>
+      </div>
+
+      <div class="table-wrap" id="audit-panel" style="display:none">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Actor</th>
+              <th>Action</th>
+              <th>Outcome</th>
+              <th>Target</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body"></tbody>
+        </table>
+        <div class="empty" id="audit-empty" style="display:none">No audit entries.</div>
+      </div>
+    </section>
+
+    <footer>
+      <span>Read-only SQLite snapshot; writes queue into operator_commands.</span>
+      <a href="/api-docs">API Docs</a>
+    </footer>
+  </div>
+
+  <div class="screen-backdrop" id="screen-backdrop"></div>
+  <aside class="screen-panel" id="screen-panel" style="display:none" aria-label="Terminal screen viewer">
+    <div class="screen-header">
+      <div class="screen-header-top">
         <div class="screen-meta">
           <strong class="mono" id="screen-addr">-</strong>
           <span id="screen-group" class="muted">-</span>
-          <span id="screen-status">-</span>
-          <span id="screen-cwd" class="mono muted"></span>
-          <span id="screen-read-meta" class="muted"></span>
+          <span id="screen-status" class="status-pill">-</span>
+          <span id="screen-read-meta" class="muted" style="font-size:12px;"></span>
         </div>
         <div class="controls">
           <select id="screen-lines" aria-label="History lines">
@@ -458,104 +1032,67 @@
           <label class="muted" style="font-size:12px;display:flex;align-items:center;gap:4px;">
             <input type="checkbox" id="screen-auto" checked> Auto (3s)
           </label>
-          <button id="screen-refresh-btn" type="button">Refresh</button>
-          <button id="screen-close-btn" type="button">Close</button>
+          <button id="screen-refresh-btn" type="button" class="sm">Refresh</button>
+          <button id="screen-wide-btn" type="button" class="sm">Wide</button>
+          <button id="screen-close-btn" type="button" class="sm">Close</button>
         </div>
       </div>
-      <pre id="screen-pre" class="screen-pre"></pre>
-      <div class="screen-controls">
-        <div class="screen-keys">
-          <button type="button" data-send-key="enter">Enter</button>
-          <button type="button" data-send-key="up">Up</button>
-          <button type="button" data-send-key="down">Down</button>
-          <button type="button" data-send-key="esc">Esc</button>
-          <button type="button" data-send-key="tab">Tab</button>
-          <button type="button" data-send-key="ctrl+c">Ctrl+C</button>
-          <span id="screen-auth-note" class="muted" style="font-size:12px;margin-left:4px;"></span>
-        </div>
-        <div class="screen-send-row">
-          <input type="text" id="screen-send-input" placeholder="Send text to terminal...">
-          <button type="button" id="screen-send-btn" class="primary">Send</button>
-        </div>
-        <div id="screen-feedback" class="screen-feedback"></div>
+      <div class="screen-submeta">
+        <span id="screen-cwd" class="mono muted screen-cwd"></span>
+        <div class="controls" id="screen-term-actions"></div>
       </div>
-    </section>
-
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:24px;margin-bottom:8px;">
-      <h2 style="margin:0;">Decisions</h2>
-      <select id="decision-filter" aria-label="Decision filter">
-        <option value="open">Open</option>
-        <option value="all">All</option>
-      </select>
     </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Terminal</th>
-            <th>Summary</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody id="decisions-body"></tbody>
-      </table>
-      <div class="empty" id="decisions-empty" style="display:none">No decisions.</div>
+    <div class="screen-context" id="screen-context" style="display:none"></div>
+    <pre id="screen-pre" class="screen-pre"></pre>
+    <div class="screen-controls">
+      <div class="screen-keys">
+        <button type="button" class="sm" data-send-key="enter">Enter</button>
+        <button type="button" class="sm" data-send-key="up">Up</button>
+        <button type="button" class="sm" data-send-key="down">Down</button>
+        <button type="button" class="sm" data-send-key="esc">Esc</button>
+        <button type="button" class="sm" data-send-key="tab">Tab</button>
+        <button type="button" class="sm" data-send-key="ctrl+c">Ctrl+C</button>
+        <span id="screen-auth-note" class="muted" style="font-size:12px;margin-left:4px;"></span>
+      </div>
+      <div class="screen-send-row">
+        <input type="text" id="screen-send-input" placeholder="Send text to terminal...">
+        <button type="button" id="screen-send-btn" class="primary">Send</button>
+      </div>
+      <div id="screen-feedback" class="screen-feedback"></div>
     </div>
+  </aside>
 
-    <h2>Operator commands</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Actor</th>
-            <th>Action</th>
-            <th>Terminal</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody id="commands-body"></tbody>
-      </table>
-      <div class="empty" id="commands-empty" style="display:none">No queued commands.</div>
-    </div>
-
-    <h2>Audit log</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Actor</th>
-            <th>Action</th>
-            <th>Outcome</th>
-            <th>Target</th>
-          </tr>
-        </thead>
-        <tbody id="audit-body"></tbody>
-      </table>
-      <div class="empty" id="audit-empty" style="display:none">No audit entries.</div>
-    </div>
-
-    <footer>
-      <span>Read-only SQLite snapshot; writes queue into operator_commands.</span>
-      <a href="/api-docs">API Docs</a>
-    </footer>
+  <div class="toast" id="toast" style="display:none" role="status" aria-live="polite">
+    <span id="toast-msg"></span>
+    <button type="button" class="sm" id="toast-close-btn">Dismiss</button>
   </div>
 
   <script>
     (function () {
       let authenticated = false;
-      let authPanelHidden = false;
+      let authPanelOpen = false;
       let copyResetTimer = null;
+      let toastTimer = null;
+
       let selectedTerminalKey = null;
       let selectedTerminalGroup = null;
       let screenTimer = null;
       let screenInFlight = false;
       let screenFollowBottom = true;
       let followUpTimer = null;
+
+      let terminalFilter = "all";
+      let terminalQuery = "";
+      let activeActivityTab = "commands";
+      let activityShowAll = false;
+      let activeReplyDecisionId = null;
+      const replyDrafts = {};
+
+      let latestTerminals = [];
+      let latestTerminalByKey = {};
+      let latestDecisions = [];
+      let latestCommands = [];
+      let latestAudit = [];
 
       function esc(str) {
         return String(str == null ? "" : str)
@@ -566,11 +1103,89 @@
       }
 
       function stateClass(status) {
-        if (status === "blocked" || status === "error" || status === "first_message_unsent" || status === "failed") return "state-danger";
+        if (
+          status === "blocked" ||
+          status === "error" ||
+          status === "first_message_unsent" ||
+          status === "failed"
+        ) {
+          return "state-danger";
+        }
         if (status === "done" || status === "resolved") return "state-done";
         if (status === "working" || status === "idle" || status === "ok") return "state-ok";
+        if (status === "open" || status === "pending") return "state-warn";
         return "muted";
       }
+
+      function stripCorePrefix(key) {
+        if (!key) return "-";
+        const idx = String(key).indexOf(":");
+        if (idx > 0) return String(key).slice(idx + 1);
+        return String(key);
+      }
+
+      function basename(path) {
+        if (!path) return "";
+        const parts = String(path).replace(/\/+$/, "").split("/");
+        return parts[parts.length - 1] || path;
+      }
+
+      function formatRelTime(isoStr) {
+        if (!isoStr) return "-";
+        const ms = Date.parse(isoStr);
+        if (Number.isNaN(ms)) return String(isoStr);
+        const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+        if (diffSec < 60) return diffSec + "s ago";
+        const diffMin = Math.floor(diffSec / 60);
+        if (diffMin < 60) return diffMin + "m ago";
+        const diffHr = Math.floor(diffMin / 60);
+        if (diffHr < 24) return diffHr + "h ago";
+        const diffDay = Math.floor(diffHr / 24);
+        return diffDay + "d ago";
+      }
+
+      function terminalDisplayMeta(tkey) {
+        if (!tkey) return { short: "-", sub: "", live: false, terminal: null };
+        const live = latestTerminalByKey[tkey] || null;
+        if (live) {
+          const sub = live.group || live.where || basename(live.cwd);
+          return {
+            short: live.address || stripCorePrefix(tkey),
+            sub: sub || "",
+            live: true,
+            terminal: live
+          };
+        }
+        const short = stripCorePrefix(tkey);
+        const isInternal = tkey.indexOf(":") === -1;
+        return {
+          short: short,
+          sub: isInternal ? "" : "offline",
+          live: false,
+          terminal: null
+        };
+      }
+
+      function showToast(msg, tone) {
+        const toast = document.getElementById("toast");
+        const msgEl = document.getElementById("toast-msg");
+        msgEl.textContent = msg;
+        toast.className = "toast" + (tone ? " toast-" + tone : "");
+        toast.style.display = "flex";
+        if (toastTimer !== null) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toastTimer = null;
+          toast.style.display = "none";
+        }, 4200);
+      }
+
+      document.getElementById("toast-close-btn").addEventListener("click", function () {
+        if (toastTimer !== null) {
+          clearTimeout(toastTimer);
+          toastTimer = null;
+        }
+        document.getElementById("toast").style.display = "none";
+      });
 
       function updateThemeLabel() {
         const isDark = document.documentElement.getAttribute("data-theme") === "dark";
@@ -599,7 +1214,7 @@
         });
         const data = await res.json().catch(function () { return {}; });
         if (!res.ok) {
-          alert((data.error && data.error.message) || ("Request failed: " + res.status));
+          showToast((data.error && data.error.message) || ("Request failed: " + res.status), "danger");
           return null;
         }
         return data;
@@ -618,12 +1233,12 @@
         document.getElementById("open-login-btn").style.display = authenticated ? "none" : "";
         document.getElementById("logout-btn").style.display = authenticated ? "" : "none";
         document.getElementById("auth-panel").style.display =
-          (authenticated || authPanelHidden) ? "none" : "block";
+          (!authenticated && authPanelOpen) ? "block" : "none";
         updateScreenAuthControls();
       }
 
       function openAuthPanel() {
-        authPanelHidden = false;
+        authPanelOpen = true;
         renderAuth();
         const panel = document.getElementById("auth-panel");
         if (panel && typeof panel.scrollIntoView === "function") {
@@ -695,6 +1310,72 @@
         } else {
           note.innerHTML = '<button type="button" class="link-btn" data-open-signin="1">Sign in to send input</button>';
         }
+        renderScreenTerminalActions();
+      }
+
+      function renderScreenTerminalActions() {
+        const box = document.getElementById("screen-term-actions");
+        if (!selectedTerminalKey) {
+          box.innerHTML = "";
+          return;
+        }
+        const t = latestTerminalByKey[selectedTerminalKey];
+        if (!authenticated || !t) {
+          box.innerHTML = "";
+          return;
+        }
+        if (t.paused) {
+          box.innerHTML = '<button type="button" class="sm" id="screen-resume-btn">Resume</button>';
+          document.getElementById("screen-resume-btn").addEventListener("click", async function () {
+            const res = await postJson(
+              "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/resume",
+              {}
+            );
+            if (res && res.ok) {
+              setScreenFeedback("Queued resume command #" + res.command_id, "state-ok");
+              scheduleFollowUpRefresh();
+            }
+          });
+        } else {
+          box.innerHTML = '<button type="button" class="sm" id="screen-pause-btn">Pause</button>';
+          document.getElementById("screen-pause-btn").addEventListener("click", async function () {
+            const res = await postJson(
+              "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/pause",
+              {}
+            );
+            if (res && res.ok) {
+              setScreenFeedback("Queued pause command #" + res.command_id, "state-ok");
+              scheduleFollowUpRefresh();
+            }
+          });
+        }
+      }
+
+      function renderScreenContext() {
+        const ctxEl = document.getElementById("screen-context");
+        if (!selectedTerminalKey) {
+          ctxEl.style.display = "none";
+          ctxEl.innerHTML = "";
+          return;
+        }
+        const t = latestTerminalByKey[selectedTerminalKey];
+        const parts = [];
+        if (t && t.paused) {
+          parts.push('<span class="state-warn">[paused: ' + esc(t.pause_reason || "manual") + ']</span>');
+        }
+        if (t && t.open_decisions > 0) {
+          parts.push('<span class="state-warn">Open decisions: ' + esc(t.open_decisions) + '</span>');
+        }
+        if (t && t.triage && t.triage.summary) {
+          parts.push(esc(t.triage.summary));
+        }
+        if (!parts.length) {
+          ctxEl.style.display = "none";
+          ctxEl.innerHTML = "";
+          return;
+        }
+        ctxEl.style.display = "block";
+        ctxEl.innerHTML = parts.join(" &middot; ");
       }
 
       function setScreenFeedback(msg, cls) {
@@ -740,12 +1421,14 @@
             return;
           }
           selectedTerminalGroup = data.group || null;
-          document.getElementById("screen-addr").textContent = data.address || targetKey;
+          document.getElementById("screen-addr").textContent = data.address || stripCorePrefix(targetKey);
           document.getElementById("screen-group").textContent = data.group || "-";
+          const stText = data.effective_status || data.state || "-";
           const stEl = document.getElementById("screen-status");
-          stEl.textContent = data.effective_status || data.state || "-";
-          stEl.className = stateClass(data.effective_status || data.state);
+          stEl.textContent = stText;
+          stEl.className = "status-pill " + stateClass(stText);
           document.getElementById("screen-cwd").textContent = data.cwd || "";
+          document.getElementById("screen-cwd").title = data.cwd || "";
           const metaParts = [data.how || "screen"];
           if (data.complete === false) {
             metaParts.push("incomplete" + (data.why ? ": " + data.why : ""));
@@ -766,16 +1449,25 @@
       }
 
       function openScreen(terminalKey, group) {
+        const live = latestTerminalByKey[terminalKey];
+        const resolvedGroup = group || (live && live.group) || "";
         selectedTerminalKey = terminalKey;
-        selectedTerminalGroup = group || null;
+        selectedTerminalGroup = resolvedGroup || null;
         screenFollowBottom = true;
-        document.getElementById("screen-panel").style.display = "block";
-        document.getElementById("screen-addr").textContent = terminalKey;
-        document.getElementById("screen-group").textContent = group || "-";
+        document.getElementById("screen-panel").style.display = "flex";
+        document.getElementById("screen-backdrop").classList.add("active");
+        document.getElementById("screen-addr").textContent = (live && live.address) || stripCorePrefix(terminalKey);
+        document.getElementById("screen-group").textContent = resolvedGroup || "-";
+        const stText = (live && (live.effective_status || live.state)) || "-";
+        const stEl = document.getElementById("screen-status");
+        stEl.textContent = stText;
+        stEl.className = "status-pill " + stateClass(stText);
+        document.getElementById("screen-cwd").textContent = (live && live.cwd) || "";
         document.getElementById("screen-pre").textContent = "Loading screen...";
         setScreenFeedback("");
+        renderScreenContext();
         updateScreenAuthControls();
-        highlightSelectedRow();
+        highlightSelectedRows();
         loadScreen(true);
         startScreenTimerIfNeeded();
       }
@@ -789,18 +1481,23 @@
           followUpTimer = null;
         }
         document.getElementById("screen-panel").style.display = "none";
+        document.getElementById("screen-backdrop").classList.remove("active");
         setScreenFeedback("");
+        renderScreenContext();
         updateScreenAuthControls();
-        highlightSelectedRow();
+        highlightSelectedRows();
       }
 
-      function highlightSelectedRow() {
+      function highlightSelectedRows() {
         document.querySelectorAll("#terminals-body tr[data-term-key]").forEach(function (tr) {
-          if (selectedTerminalKey && tr.getAttribute("data-term-key") === selectedTerminalKey) {
-            tr.classList.add("selected");
-          } else {
-            tr.classList.remove("selected");
-          }
+          const isMatch = Boolean(selectedTerminalKey && tr.getAttribute("data-term-key") === selectedTerminalKey);
+          tr.classList.toggle("selected", isMatch);
+          const btn = tr.querySelector("[data-view]");
+          if (btn) btn.classList.toggle("active-view", isMatch);
+        });
+        document.querySelectorAll("#decisions-body .decision-item[data-term-key]").forEach(function (item) {
+          const isMatch = Boolean(selectedTerminalKey && item.getAttribute("data-term-key") === selectedTerminalKey);
+          item.classList.toggle("selected-term", isMatch);
         });
       }
 
@@ -845,6 +1542,355 @@
         }
       }
 
+      function renderDecisions() {
+        const bodyEl = document.getElementById("decisions-body");
+        const emptyEl = document.getElementById("decisions-empty");
+        const countPill = document.getElementById("decisions-count-pill");
+        const filterVal = document.getElementById("decision-filter").value;
+
+        const openCount = latestDecisions.filter(function (d) { return d.status === "open"; }).length;
+        countPill.textContent = String(latestDecisions.length);
+        countPill.className = "count-pill" + (openCount > 0 ? " has-open" : "");
+
+        emptyEl.textContent = filterVal === "open" ? "No open decisions." : "No decisions.";
+        emptyEl.style.display = latestDecisions.length ? "none" : "block";
+
+        bodyEl.innerHTML = latestDecisions.map(function (d) {
+          const meta = terminalDisplayMeta(d.terminal_key);
+          const groupHint = meta.sub || (d.group_key ? d.group_key : "");
+          const isOpen = d.status === "open";
+          const isSelected = selectedTerminalKey && d.terminal_key === selectedTerminalKey;
+          const itemClasses = [
+            "decision-item",
+            isOpen ? "open-item" : "",
+            isSelected ? "selected-term" : ""
+          ].filter(Boolean).join(" ");
+
+          const viewBtn = meta.live
+            ? '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '">View</button>'
+            : "";
+
+          let actHtml = "";
+          if (isOpen) {
+            if (authenticated) {
+              actHtml =
+                (d.recommendation ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '">Accept</button>' : "") +
+                '<button type="button" class="sm" data-dec-reply="' + d.id + '">Reply</button>' +
+                '<button type="button" class="sm" data-dec-resolve="' + d.id + '">Resolve</button>';
+            } else {
+              actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
+            }
+          }
+
+          const showReply = authenticated && isOpen && activeReplyDecisionId === d.id;
+          const draftVal = replyDrafts[d.id] || "";
+          const replyBox = showReply
+            ? '<div class="reply-composer" data-reply-box="' + d.id + '">' +
+                '<textarea data-reply-input="' + d.id + '" placeholder="Type reply message to send to terminal...">' + esc(draftVal) + '</textarea>' +
+                '<div class="reply-composer-actions">' +
+                  '<button type="button" class="sm primary" data-reply-submit="' + d.id + '">Send reply</button>' +
+                  '<button type="button" class="sm" data-reply-cancel="' + d.id + '">Cancel</button>' +
+                '</div>' +
+              '</div>'
+            : "";
+
+          return '<div class="' + itemClasses + '" data-term-key="' + esc(d.terminal_key) + '" data-dec-id="' + d.id + '">' +
+            '<div class="decision-top">' +
+              '<div class="decision-meta">' +
+                '<span class="decision-id">#' + d.id + '</span>' +
+                '<span class="term-ref" title="' + esc(d.terminal_key) + '">' + esc(meta.short) + '</span>' +
+                (groupHint ? '<span class="term-sub">' + esc(groupHint) + '</span>' : "") +
+                (d.category ? '<span class="cat-tag">' + esc(d.category) + '</span>' : "") +
+                '<span class="status-pill ' + stateClass(d.status) + '">' + esc(d.status) + '</span>' +
+                '<span class="muted" style="font-size:11.5px;" title="' + esc(d.created_at || "") + '">' + esc(formatRelTime(d.created_at)) + '</span>' +
+              '</div>' +
+              '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
+            '</div>' +
+            '<div class="decision-summary">' + esc(d.summary) + '</div>' +
+            (d.recommendation
+              ? '<div class="decision-rec"><strong>Recommendation:</strong> ' + esc(d.recommendation) + '</div>'
+              : "") +
+            replyBox +
+          '</div>';
+        }).join("");
+
+        bodyEl.querySelectorAll("[data-view]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            openScreen(el.getAttribute("data-view"), el.getAttribute("data-group") || "");
+          });
+        });
+        bodyEl.querySelectorAll("[data-dec-accept]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const decId = el.getAttribute("data-dec-accept");
+            const res = await postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
+            if (res && res.ok) {
+              showToast("Queued accept for decision #" + decId, "ok");
+              await refresh();
+            }
+          });
+        });
+        bodyEl.querySelectorAll("[data-dec-reply]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            const decId = Number(el.getAttribute("data-dec-reply"));
+            activeReplyDecisionId = activeReplyDecisionId === decId ? null : decId;
+            renderDecisions();
+            if (activeReplyDecisionId === decId) {
+              const ta = bodyEl.querySelector('[data-reply-input="' + decId + '"]');
+              if (ta) ta.focus();
+            }
+          });
+        });
+        bodyEl.querySelectorAll("[data-reply-input]").forEach(function (ta) {
+          ta.addEventListener("input", function () {
+            replyDrafts[ta.getAttribute("data-reply-input")] = ta.value;
+          });
+        });
+        bodyEl.querySelectorAll("[data-reply-cancel]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const decId = Number(btn.getAttribute("data-reply-cancel"));
+            delete replyDrafts[decId];
+            if (activeReplyDecisionId === decId) activeReplyDecisionId = null;
+            renderDecisions();
+          });
+        });
+        bodyEl.querySelectorAll("[data-reply-submit]").forEach(function (btn) {
+          btn.addEventListener("click", async function () {
+            const decId = Number(btn.getAttribute("data-reply-submit"));
+            const msg = String(replyDrafts[decId] || "").trim();
+            if (!msg) {
+              showToast("Reply message is required.", "danger");
+              return;
+            }
+            const res = await postJson("/api/decisions/" + decId + "/act", {
+              action: "custom_reply",
+              message: msg
+            });
+            if (res && res.ok) {
+              delete replyDrafts[decId];
+              activeReplyDecisionId = null;
+              showToast("Queued reply for decision #" + decId, "ok");
+              await refresh();
+            }
+          });
+        });
+        bodyEl.querySelectorAll("[data-dec-resolve]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const decId = el.getAttribute("data-dec-resolve");
+            const res = await postJson("/api/decisions/" + decId + "/act", { action: "resolve_only" });
+            if (res && res.ok) {
+              showToast("Queued resolve for decision #" + decId, "ok");
+              await refresh();
+            }
+          });
+        });
+      }
+
+      function matchesTerminalFilter(t) {
+        if (terminalFilter === "attention") {
+          if (!(t.attention_rank === 0 || t.paused || t.breaker_tripped || t.open_decisions > 0)) return false;
+        } else if (terminalFilter === "working") {
+          if (t.effective_status !== "working" && t.effective_status !== "idle") return false;
+        } else if (terminalFilter === "done") {
+          if (t.effective_status !== "done") return false;
+        }
+        if (!terminalQuery) return true;
+        const q = terminalQuery.toLowerCase();
+        const haystack = [
+          t.address,
+          t.group,
+          t.name,
+          t.where,
+          t.cwd,
+          t.effective_status,
+          t.triage && t.triage.summary,
+          (t.badges || []).map(function (b) { return b.label || b.text || ""; }).join(" ")
+        ].filter(Boolean).join(" ").toLowerCase();
+        return haystack.indexOf(q) !== -1;
+      }
+
+      function renderTerminals() {
+        const bodyEl = document.getElementById("terminals-body");
+        const emptyEl = document.getElementById("terminals-empty");
+        const countPill = document.getElementById("terminals-count-pill");
+        const filtered = latestTerminals.filter(matchesTerminalFilter);
+
+        countPill.textContent = filtered.length === latestTerminals.length
+          ? String(latestTerminals.length)
+          : (filtered.length + " / " + latestTerminals.length);
+
+        emptyEl.textContent = latestTerminals.length
+          ? "No terminals match the current filter."
+          : "No live terminals.";
+        emptyEl.style.display = filtered.length ? "none" : "block";
+
+        bodyEl.innerHTML = filtered.map(function (t) {
+          const whereLabel = [t.where, t.name && t.name !== t.group ? t.name : ""].filter(Boolean).join(" · ");
+          const groupLabel = t.group || (t.cwd ? basename(t.cwd) : "unmanaged");
+          const groupMuted = !t.group;
+
+          const openDecBadge = t.open_decisions > 0
+            ? '<button type="button" class="badge open-dec-badge" data-scroll-decisions="1">' + t.open_decisions + ' open</button>'
+            : "";
+
+          const badges = (t.badges || []).map(function (b) {
+            return '<span class="badge">' + esc(b.label || b.text || "") + '</span>';
+          }).join("");
+
+          const links = (t.links || []).map(function (l) {
+            return '<a class="ext-link" href="' + esc(l.url || "#") + '" target="_blank" rel="noreferrer">' + esc(l.label || "link") + '</a>';
+          }).join("");
+
+          const pauseSub = t.paused
+            ? '<div class="status-sub state-warn">paused: ' + esc(t.pause_reason || "manual") + '</div>'
+            : (t.breaker_tripped ? '<div class="status-sub state-danger">breaker tripped</div>' : "");
+
+          const summaryText = (t.triage && t.triage.summary) ? t.triage.summary : "";
+          const isSelected = Boolean(selectedTerminalKey && t.terminal_key === selectedTerminalKey);
+
+          const viewBtn = '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '">View</button>';
+          const pauseBtn = authenticated
+            ? (t.paused
+                ? '<button type="button" class="sm" data-resume="' + esc(t.terminal_key) + '">Resume</button>'
+                : '<button type="button" class="sm" data-pause="' + esc(t.terminal_key) + '">Pause</button>')
+            : "";
+
+          return '<tr data-term-key="' + esc(t.terminal_key) + '"' + (isSelected ? ' class="selected"' : "") + '>' +
+            '<td class="term-cell">' +
+              '<button type="button" class="term-addr-btn" data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '" title="' + esc(t.terminal_key) + '">' + esc(t.address) + '</button>' +
+              (whereLabel ? '<div class="term-where">' + esc(whereLabel) + '</div>' : "") +
+            '</td>' +
+            '<td class="group-cell">' +
+              '<div class="group-title' + (groupMuted ? " muted" : "") + '">' + esc(groupLabel) + '</div>' +
+              ((openDecBadge || badges || links) ? '<div class="chip-row">' + openDecBadge + badges + links + '</div>' : "") +
+            '</td>' +
+            '<td class="status-cell">' +
+              '<span class="status-pill ' + stateClass(t.effective_status) + '">' + esc(t.effective_status) + '</span>' +
+              pauseSub +
+            '</td>' +
+            '<td class="summary-cell">' +
+              (summaryText
+                ? '<div class="summary-clamp" title="' + esc(summaryText) + '">' + esc(summaryText) + '</div>'
+                : '<span class="muted">-</span>') +
+            '</td>' +
+            '<td class="actions-cell"><div class="actions-stack">' + viewBtn + pauseBtn + '</div></td>' +
+          '</tr>';
+        }).join("");
+
+        bodyEl.querySelectorAll("[data-view]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            openScreen(el.getAttribute("data-view"), el.getAttribute("data-group") || "");
+          });
+        });
+        bodyEl.querySelectorAll("[data-scroll-decisions]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            const sec = document.getElementById("decisions-section");
+            if (sec && typeof sec.scrollIntoView === "function") {
+              sec.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          });
+        });
+        bodyEl.querySelectorAll("[data-pause]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const tkey = el.getAttribute("data-pause");
+            const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/pause", {});
+            if (res && res.ok) {
+              showToast("Queued pause for " + stripCorePrefix(tkey), "ok");
+              await refresh();
+            }
+          });
+        });
+        bodyEl.querySelectorAll("[data-resume]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const tkey = el.getAttribute("data-resume");
+            const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
+            if (res && res.ok) {
+              showToast("Queued resume for " + stripCorePrefix(tkey), "ok");
+              await refresh();
+            }
+          });
+        });
+      }
+
+      function summarizeCommandAction(c) {
+        let extra = "";
+        if (c.payload_json) {
+          try {
+            const p = JSON.parse(c.payload_json);
+            if (p.decision_id) extra = "decision #" + p.decision_id;
+            else if (Array.isArray(p.keys)) extra = p.keys.join(", ");
+            else if (p.text) extra = String(p.text).slice(0, 48);
+          } catch (e) {}
+        }
+        return extra;
+      }
+
+      function renderActivity() {
+        const cmdTab = document.getElementById("tab-commands");
+        const auditTab = document.getElementById("tab-audit");
+        cmdTab.textContent = "Operator commands (" + latestCommands.length + ")";
+        auditTab.textContent = "Audit log (" + latestAudit.length + ")";
+        cmdTab.classList.toggle("active", activeActivityTab === "commands");
+        auditTab.classList.toggle("active", activeActivityTab === "audit");
+        cmdTab.setAttribute("aria-selected", activeActivityTab === "commands" ? "true" : "false");
+        auditTab.setAttribute("aria-selected", activeActivityTab === "audit" ? "true" : "false");
+
+        document.getElementById("commands-panel").style.display = activeActivityTab === "commands" ? "block" : "none";
+        document.getElementById("audit-panel").style.display = activeActivityTab === "audit" ? "block" : "none";
+
+        const activeList = activeActivityTab === "commands" ? latestCommands : latestAudit;
+        const expandBtn = document.getElementById("activity-expand-btn");
+        if (activeList.length > 15) {
+          expandBtn.style.display = "";
+          expandBtn.textContent = activityShowAll ? "Show fewer" : ("Show all (" + activeList.length + ")");
+        } else {
+          expandBtn.style.display = "none";
+        }
+
+        const cmdSlice = activityShowAll ? latestCommands : latestCommands.slice(0, 15);
+        document.getElementById("commands-empty").style.display = cmdSlice.length ? "none" : "block";
+        document.getElementById("commands-body").innerHTML = cmdSlice.map(function (c) {
+          const meta = terminalDisplayMeta(c.terminal_key);
+          const extra = summarizeCommandAction(c);
+          const cancelBtn = (authenticated && c.status === "pending")
+            ? '<button type="button" class="sm" data-cmd-cancel="' + c.id + '">Cancel</button>'
+            : '<span class="muted">-</span>';
+          return '<tr>' +
+            '<td class="mono">' + c.id + '</td>' +
+            '<td class="muted" title="' + esc(c.created_at || "") + '">' + esc(formatRelTime(c.created_at)) + '</td>' +
+            '<td>' + esc(c.actor) + '</td>' +
+            '<td><span>' + esc(c.action) + '</span>' + (extra ? '<div class="muted" style="font-size:11.5px;">' + esc(extra) + '</div>' : "") + '</td>' +
+            '<td><span class="mono" title="' + esc(c.terminal_key) + '">' + esc(meta.short) + '</span>' + (meta.sub ? '<div class="muted" style="font-size:11.5px;">' + esc(meta.sub) + '</div>' : "") + '</td>' +
+            '<td><span class="status-pill ' + stateClass(c.status) + '">' + esc(c.status) + '</span>' + (c.error ? '<div class="state-danger" style="font-size:11.5px;margin-top:2px;">' + esc(c.error) + '</div>' : "") + '</td>' +
+            '<td>' + cancelBtn + '</td>' +
+          '</tr>';
+        }).join("");
+
+        const auditSlice = activityShowAll ? latestAudit : latestAudit.slice(0, 15);
+        document.getElementById("audit-empty").style.display = auditSlice.length ? "none" : "block";
+        document.getElementById("audit-body").innerHTML = auditSlice.map(function (a) {
+          const targetKey = a.terminal_key || a.group_key || "-";
+          const meta = a.terminal_key ? terminalDisplayMeta(a.terminal_key) : null;
+          return '<tr>' +
+            '<td class="muted" title="' + esc(a.ts || "") + '">' + esc(formatRelTime(a.ts)) + '</td>' +
+            '<td>' + esc(a.actor) + '</td>' +
+            '<td>' + esc(a.action) + '</td>' +
+            '<td><span class="status-pill ' + stateClass(a.outcome) + '">' + esc(a.outcome) + '</span></td>' +
+            '<td><span class="mono" title="' + esc(targetKey) + '">' + esc(meta ? meta.short : targetKey) + '</span>' + (meta && meta.sub ? '<div class="muted" style="font-size:11.5px;">' + esc(meta.sub) + '</div>' : "") + '</td>' +
+          '</tr>';
+        }).join("");
+
+        document.querySelectorAll("[data-cmd-cancel]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const cmdId = el.getAttribute("data-cmd-cancel");
+            const res = await postJson("/api/commands/" + cmdId + "/cancel", {});
+            if (res && res.ok) {
+              showToast("Cancelled command #" + cmdId, "ok");
+              await refresh();
+            }
+          });
+        });
+      }
+
       document.getElementById("screen-pre").addEventListener("scroll", function (ev) {
         const el = ev.target;
         screenFollowBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 48;
@@ -856,7 +1902,13 @@
       document.getElementById("screen-refresh-btn").addEventListener("click", function () {
         loadScreen(false);
       });
+      document.getElementById("screen-wide-btn").addEventListener("click", function () {
+        const panel = document.getElementById("screen-panel");
+        const isWide = panel.classList.toggle("wide");
+        document.getElementById("screen-wide-btn").textContent = isWide ? "Normal" : "Wide";
+      });
       document.getElementById("screen-close-btn").addEventListener("click", closeScreen);
+      document.getElementById("screen-backdrop").addEventListener("click", closeScreen);
       document.getElementById("screen-send-btn").addEventListener("click", queueTerminalSend);
       document.getElementById("screen-send-input").addEventListener("keydown", function (ev) {
         if (ev.key === "Enter") {
@@ -870,9 +1922,45 @@
         });
       });
 
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape" && selectedTerminalKey) {
+          const active = document.activeElement;
+          const isEditingReply = active && active.hasAttribute && active.hasAttribute("data-reply-input");
+          if (!isEditingReply) {
+            closeScreen();
+          }
+        }
+      });
+
+      document.querySelectorAll("[data-term-filter]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          terminalFilter = btn.getAttribute("data-term-filter") || "all";
+          document.querySelectorAll("[data-term-filter]").forEach(function (b) {
+            b.classList.toggle("active", b === btn);
+          });
+          renderTerminals();
+        });
+      });
+      document.getElementById("terminal-search").addEventListener("input", function (ev) {
+        terminalQuery = ev.target.value.trim();
+        renderTerminals();
+      });
+
+      document.querySelectorAll("[data-activity-tab]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeActivityTab = btn.getAttribute("data-activity-tab") || "commands";
+          activityShowAll = false;
+          renderActivity();
+        });
+      });
+      document.getElementById("activity-expand-btn").addEventListener("click", function () {
+        activityShowAll = !activityShowAll;
+        renderActivity();
+      });
+
       document.getElementById("open-login-btn").addEventListener("click", openAuthPanel);
       document.getElementById("auth-hide-btn").addEventListener("click", function () {
-        authPanelHidden = true;
+        authPanelOpen = false;
         renderAuth();
       });
       document.getElementById("copy-token-cmd-btn").addEventListener("click", copyTokenCommand);
@@ -919,7 +2007,7 @@
             return;
           }
           authenticated = true;
-          authPanelHidden = false;
+          authPanelOpen = false;
           input.value = "";
           input.type = "password";
           const toggleBtn = document.getElementById("toggle-token-btn");
@@ -927,6 +2015,7 @@
           toggleBtn.setAttribute("aria-pressed", "false");
           setAuthFeedback("");
           renderAuth();
+          showToast("Signed in for write actions.", "ok");
           await refresh();
         } catch (err) {
           setAuthFeedback("Sign in error: " + err, "state-danger");
@@ -938,7 +2027,7 @@
       document.getElementById("logout-btn").addEventListener("click", async function () {
         await postJson("/api/auth/logout", {});
         authenticated = false;
-        authPanelHidden = false;
+        authPanelOpen = false;
         setAuthFeedback("Signed out. Switched back to read-only mode.", "muted");
         renderAuth();
         await refresh();
@@ -971,17 +2060,35 @@
         renderAuth();
 
         const auto = statusRes.auto || {};
-        document.getElementById("subhead").textContent =
-          "State dir: " + (auto.state_dir || "-") +
-          (auto.last_decide_at ? " | Last decide: " + auto.last_decide_at : "");
+        const subheadParts = ["State dir: " + (auto.state_dir || "-")];
+        if (auto.last_decide_at) {
+          subheadParts.push("Last decide: " + formatRelTime(auto.last_decide_at));
+        }
+        if (auto.last_error) {
+          subheadParts.push("Last error: " + auto.last_error);
+        }
+        const subheadEl = document.getElementById("subhead");
+        subheadEl.textContent = subheadParts.join(" | ");
+        subheadEl.title = auto.last_decide_at ? ("Last decide at " + auto.last_decide_at) : "";
+
         document.getElementById("st-mode").textContent = auto.effective_mode || "off";
         document.getElementById("st-daemon").textContent = auto.daemon_running ? ("running (" + auto.daemon_pid + ")") : "stopped";
         document.getElementById("st-daemon").className = auto.daemon_running ? "state-ok" : "muted";
         document.getElementById("st-hc").textContent = statusRes.hc_reachable ? "connected" : "unreachable";
         document.getElementById("st-hc").className = statusRes.hc_reachable ? "state-ok" : "state-danger";
+
+        const openDecCount = Number(auto.open_decisions || 0);
+        const decEl = document.getElementById("st-dec");
+        decEl.textContent = String(openDecCount);
+        decEl.className = openDecCount > 0 ? "state-warn" : "";
+
+        const attnCount = Number(statusRes.attention_terminals || 0);
+        const attnEl = document.getElementById("st-attn");
+        attnEl.textContent = String(attnCount);
+        attnEl.className = attnCount > 0 ? "state-danger" : "";
+
         document.getElementById("st-live").textContent = String(statusRes.live_terminals || 0);
-        document.getElementById("st-attn").textContent = String(statusRes.attention_terminals || 0);
-        document.getElementById("st-dec").textContent = String(auto.open_decisions || 0);
+        document.getElementById("st-paused").textContent = String(auto.paused_terminals || 0);
         document.getElementById("st-cmd").textContent = String(auto.pending_commands || 0);
 
         const bannerEl = document.getElementById("banners");
@@ -992,125 +2099,28 @@
           return '<div class="banner">' + esc(msg) + '</div>';
         }).join("");
 
-        const terms = termRes.terminals || [];
-        document.getElementById("terminals-empty").style.display = terms.length ? "none" : "block";
-        document.getElementById("terminals-body").innerHTML = terms.map(function (t) {
-          const badges = (t.badges || []).map(function (b) {
-            return '<span class="badge">' + esc(b.label || b.text || "") + '</span>';
-          }).join("");
-          const links = (t.links || []).map(function (l) {
-            return ' <a href="' + esc(l.url || "#") + '" target="_blank" rel="noreferrer">' + esc(l.label || "link") + '</a>';
-          }).join("");
-          const pauseNote = t.paused ? '<span class="state-warn">[paused: ' + esc(t.pause_reason || "manual") + ']</span> ' : "";
-          const viewBtn = '<button data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '">View</button> ';
-          const actionBtn = viewBtn + (authenticated
-            ? (t.paused
-                ? '<button data-resume="' + esc(t.terminal_key) + '">Resume</button>'
-                : '<button data-pause="' + esc(t.terminal_key) + '">Pause</button>')
-            : '<button type="button" class="link-btn" data-open-signin="1">Sign in</button>');
-          const rowCls = (selectedTerminalKey && t.terminal_key === selectedTerminalKey) ? ' class="selected"' : "";
-          return '<tr data-term-key="' + esc(t.terminal_key) + '"' + rowCls + '>' +
-            '<td class="mono">' + esc(t.address) + '</td>' +
-            '<td>' + esc(t.group || "-") + '</td>' +
-            '<td>' + esc(t.name || "-") + '</td>' +
-            '<td class="' + stateClass(t.effective_status) + '">' + esc(t.effective_status) + '</td>' +
-            '<td>' + pauseNote + badges + links + '</td>' +
-            '<td>' + actionBtn + '</td>' +
-            '</tr>';
-        }).join("");
+        latestTerminals = termRes.terminals || [];
+        latestTerminalByKey = {};
+        latestTerminals.forEach(function (t) {
+          latestTerminalByKey[t.terminal_key] = t;
+        });
+        latestDecisions = decRes.decisions || [];
+        latestCommands = cmdRes.commands || [];
+        latestAudit = auditRes.audit || [];
 
-        const decs = decRes.decisions || [];
-        document.getElementById("decisions-empty").style.display = decs.length ? "none" : "block";
-        document.getElementById("decisions-body").innerHTML = decs.map(function (d) {
-          let actHtml = d.status === "open"
-            ? '<button type="button" class="link-btn" data-open-signin="1">Sign in</button>'
-            : '<span class="muted">-</span>';
-          if (authenticated && d.status === "open") {
-            actHtml =
-              (d.recommendation ? '<button class="primary" data-dec-accept="' + d.id + '">Accept</button> ' : "") +
-              '<button data-dec-reply="' + d.id + '">Reply</button> ' +
-              '<button data-dec-resolve="' + d.id + '">Resolve</button>';
-          }
-          return '<tr>' +
-            '<td class="mono">' + d.id + '</td>' +
-            '<td class="mono">' + esc(d.terminal_key) + '</td>' +
-            '<td>' + esc(d.summary) + (d.recommendation ? '<div class="muted">Rec: ' + esc(d.recommendation) + '</div>' : '') + '</td>' +
-            '<td class="' + stateClass(d.status) + '">' + esc(d.status) + '</td>' +
-            '<td>' + actHtml + '</td>' +
-            '</tr>';
-        }).join("");
-
-        const cmds = cmdRes.commands || [];
-        document.getElementById("commands-empty").style.display = cmds.length ? "none" : "block";
-        document.getElementById("commands-body").innerHTML = cmds.map(function (c) {
-          const cancelBtn = (authenticated && c.status === "pending")
-            ? '<button data-cmd-cancel="' + c.id + '">Cancel</button>'
-            : '<span class="muted">-</span>';
-          return '<tr>' +
-            '<td class="mono">' + c.id + '</td>' +
-            '<td>' + esc(c.actor) + '</td>' +
-            '<td>' + esc(c.action) + '</td>' +
-            '<td class="mono">' + esc(c.terminal_key) + '</td>' +
-            '<td class="' + stateClass(c.status) + '">' + esc(c.status) + (c.error ? '<div class="state-danger">' + esc(c.error) + '</div>' : '') + '</td>' +
-            '<td>' + cancelBtn + '</td>' +
-            '</tr>';
-        }).join("");
-
-        const audit = auditRes.audit || [];
-        document.getElementById("audit-empty").style.display = audit.length ? "none" : "block";
-        document.getElementById("audit-body").innerHTML = audit.map(function (a) {
-          return '<tr>' +
-            '<td class="mono">' + esc(a.ts) + '</td>' +
-            '<td>' + esc(a.actor) + '</td>' +
-            '<td>' + esc(a.action) + '</td>' +
-            '<td class="' + stateClass(a.outcome) + '">' + esc(a.outcome) + '</td>' +
-            '<td class="mono">' + esc(a.terminal_key || a.group_key || "-") + '</td>' +
-            '</tr>';
-        }).join("");
-
-        document.querySelectorAll("[data-view]").forEach(function (el) {
-          el.addEventListener("click", function () {
-            openScreen(el.getAttribute("data-view"), el.getAttribute("data-group") || "");
-          });
-        });
-        document.querySelectorAll("[data-pause]").forEach(function (el) {
-          el.addEventListener("click", async function () {
-            await postJson("/api/terminals/" + encodeURIComponent(el.getAttribute("data-pause")) + "/pause", {});
-            await refresh();
-          });
-        });
-        document.querySelectorAll("[data-resume]").forEach(function (el) {
-          el.addEventListener("click", async function () {
-            await postJson("/api/terminals/" + encodeURIComponent(el.getAttribute("data-resume")) + "/resume", {});
-            await refresh();
-          });
-        });
-        document.querySelectorAll("[data-dec-accept]").forEach(function (el) {
-          el.addEventListener("click", async function () {
-            await postJson("/api/decisions/" + el.getAttribute("data-dec-accept") + "/act", { action: "accept_recommended" });
-            await refresh();
-          });
-        });
-        document.querySelectorAll("[data-dec-reply]").forEach(function (el) {
-          el.addEventListener("click", async function () {
-            const msg = prompt("Reply message to send to terminal:");
-            if (!msg) return;
-            await postJson("/api/decisions/" + el.getAttribute("data-dec-reply") + "/act", { action: "custom_reply", message: msg });
-            await refresh();
-          });
-        });
-        document.querySelectorAll("[data-dec-resolve]").forEach(function (el) {
-          el.addEventListener("click", async function () {
-            await postJson("/api/decisions/" + el.getAttribute("data-dec-resolve") + "/act", { action: "resolve_only" });
-            await refresh();
-          });
-        });
-        document.querySelectorAll("[data-cmd-cancel]").forEach(function (el) {
-          el.addEventListener("click", async function () {
-            await postJson("/api/commands/" + el.getAttribute("data-cmd-cancel") + "/cancel", {});
-            await refresh();
-          });
-        });
+        const activeEl = document.activeElement;
+        const editingDecision = Boolean(
+          activeEl &&
+          document.getElementById("decisions-body").contains(activeEl) &&
+          (activeEl.tagName === "TEXTAREA" || activeEl.tagName === "INPUT")
+        );
+        if (!editingDecision) {
+          renderDecisions();
+        }
+        renderTerminals();
+        renderActivity();
+        renderScreenContext();
+        renderScreenTerminalActions();
       }
 
       refresh();

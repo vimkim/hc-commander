@@ -94,6 +94,53 @@ def _fetch_live_terminals(
         return [], [], f"{type(exc).__name__}: {exc}"
 
 
+def _dedupe_badges(items: Sequence[dict[str, str]]) -> list[dict[str, str]]:
+    """Return badges with empty labels dropped and duplicate labels removed, preserving order."""
+    seen: set[str] = set()
+    result: list[dict[str, str]] = []
+    for item in items:
+        label = str(item.get("label") or item.get("text") or "").strip()
+        if not label:
+            continue
+        key = label.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(dict(item))
+    return result
+
+
+def _dedupe_links(items: Sequence[dict[str, str]]) -> list[dict[str, str]]:
+    """Return links deduplicated by URL (or label when URL is empty), preserving order."""
+    seen: set[tuple[str, str]] = set()
+    result: list[dict[str, str]] = []
+    for item in items:
+        url = str(item.get("url") or "").strip()
+        label = str(item.get("label") or "").strip()
+        if not url and not label:
+            continue
+        key = ("url", url) if url else ("label", label.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(dict(item))
+    return result
+
+
+def _dedupe_banners(items: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return banners deduplicated by normalized label/text or serialized payload."""
+    seen: set[str] = set()
+    result: list[dict[str, Any]] = []
+    for item in items:
+        label = str(item.get("label") or item.get("text") or "").strip()
+        key = label.casefold() if label else json.dumps(item, sort_keys=True)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(dict(item))
+    return result
+
+
 def _apply_web_contributors(
     registry: PluginRegistry,
     snapshot: dict[str, Any],
@@ -176,7 +223,7 @@ def load_web_status(
         "hc_reachable": not bool(hc_err),
         "live_terminals": len(rows),
         "attention_terminals": sum(1 for r in rows if r["attention_rank"] == 0),
-        "banners": banners,
+        "banners": _dedupe_banners(banners),
         "warnings": warnings,
     }
 
@@ -248,14 +295,14 @@ def load_web_terminals(
                 "consecutive_auto": int(db_row.get("consecutive_auto", 0)),
                 "open_decisions": open_by_term.get(tkey, 0),
                 "triage": triage_data,
-                "badges": badges,
-                "links": links,
+                "badges": _dedupe_badges(badges),
+                "links": _dedupe_links(links),
             }
         )
 
     return {
         "terminals": enriched,
-        "banners": banners,
+        "banners": _dedupe_banners(banners),
         "warnings": warnings,
     }
 
