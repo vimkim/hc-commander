@@ -2,14 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" id="meta-theme-color" content="#f7f8fa">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="hc-commander">
   <title>hc-commander</title>
-  <link rel="icon" href="data:,">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script>
     (function () {
       try {
         if (localStorage.getItem("hcc-theme") === "dark") {
           document.documentElement.setAttribute("data-theme", "dark");
+          var meta = document.getElementById("meta-theme-color");
+          if (meta) meta.setAttribute("content", "#282c34");
         }
       } catch (e) {}
     })();
@@ -771,24 +779,134 @@
     }
     .screen-keys {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
       align-items: center;
       gap: 6px;
+      padding-bottom: 2px;
+    }
+    .screen-keys button {
+      flex: 0 0 auto;
     }
     .screen-send-row {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
+      align-items: flex-end;
       gap: 8px;
     }
-    .screen-send-row input[type="text"] {
+    .screen-send-row textarea {
       flex: 1 1 240px;
       min-width: 160px;
+      min-height: 40px;
+      max-height: 140px;
+      resize: vertical;
+      line-height: 1.4;
+      font-family: var(--font-sans);
     }
     .screen-feedback {
       font-size: 12px;
       color: var(--muted);
       min-height: 16px;
+    }
+    .mode-select {
+      padding: 2px 6px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .live-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .live-dot.is-live {
+      color: var(--ok);
+      border-color: var(--ok);
+      background: var(--ok-soft);
+    }
+    button.danger-btn {
+      border-color: var(--danger);
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+    button.danger-btn:hover {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    /* Spawn Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 20, 24, 0.45);
+      z-index: 49;
+    }
+    .modal-backdrop.active { display: block; }
+    .modal-panel {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: min(520px, calc(100vw - 24px));
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      box-shadow: var(--shadow-drawer);
+      z-index: 50;
+      padding: 16px;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .modal-head h2 {
+      margin: 0;
+      font-size: 16px;
+      color: var(--ink-strong);
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .form-field.full {
+      grid-column: 1 / -1;
+    }
+    .form-field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .form-field input, .form-field select, .form-field textarea {
+      width: 100%;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    /* Sticky mobile bottom navigation */
+    .mobile-nav {
+      display: none;
     }
 
     /* Non-blocking Toast */
@@ -829,15 +947,111 @@
       .screen-backdrop.active { display: block; }
       .screen-panel, .screen-panel.wide {
         width: 100vw;
+        height: 100dvh;
         border-left: none;
+      }
+      .screen-controls {
+        padding-bottom: calc(10px + env(safe-area-inset-bottom));
       }
       #screen-wide-btn { display: none; }
     }
     @media (max-width: 720px) {
-      .wrap { padding: 14px 12px 36px; }
+      .wrap { padding: 12px 10px calc(76px + env(safe-area-inset-bottom)); }
       .auth-steps { grid-template-columns: 1fr; }
+      .form-grid { grid-template-columns: 1fr; }
       .search-input { width: 100%; }
-      .summary-cell { min-width: 180px; }
+      .summary-cell { min-width: 0; max-width: none; }
+      button, select { min-height: 36px; }
+      #terminals-section .table-wrap { border: none; background: transparent; overflow: visible; }
+      #terminals-section thead { display: none; }
+      #terminals-section tbody { display: flex; flex-direction: column; gap: 8px; }
+      #terminals-section tr {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 10px 12px;
+      }
+      #terminals-section tr.selected {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+      }
+      #terminals-section td {
+        display: block;
+        border: none;
+        padding: 0;
+        width: 100%;
+      }
+      #terminals-section td.term-cell {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      #terminals-section td.actions-cell {
+        padding-top: 4px;
+        border-top: 1px solid var(--line);
+      }
+      #terminals-section .actions-stack {
+        flex-wrap: wrap;
+      }
+      #terminals-section .actions-stack button {
+        flex: 1 1 auto;
+        min-height: 40px;
+      }
+      .mobile-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 35;
+        display: flex;
+        align-items: stretch;
+        background: var(--surface);
+        border-top: 1px solid var(--line-strong);
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      .mobile-nav button {
+        flex: 1 1 0;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        padding: 8px 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink);
+        min-height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+      }
+      .mobile-nav button + button {
+        border-left: 1px solid var(--line);
+      }
+      .mobile-nav .mnav-badge {
+        display: inline-block;
+        padding: 0 5px;
+        border-radius: 999px;
+        font-size: 11px;
+        background: var(--recessed);
+        color: var(--ink-strong);
+        border: 1px solid var(--line-strong);
+      }
+      .mobile-nav .mnav-badge.has-open {
+        background: var(--warn-soft);
+        border-color: var(--warn);
+        color: var(--warn);
+      }
+      .toast {
+        bottom: calc(62px + env(safe-area-inset-bottom));
+        left: 10px;
+        right: 10px;
+        max-width: none;
+      }
     }
   </style>
 </head>
@@ -845,7 +1059,7 @@
   <div class="wrap">
     <header>
       <div class="brand">
-        <h1>hc-commander</h1>
+        <h1>hc-commander <span class="live-dot" id="live-dot">Polling</span></h1>
         <div class="subhead" id="subhead">Loading status...</div>
       </div>
       <div class="controls">
@@ -854,13 +1068,15 @@
           <button type="button" id="open-login-btn" class="primary">Sign in</button>
           <button type="button" id="logout-btn" style="display:none">Sign out</button>
         </div>
+        <button id="open-spawn-btn" type="button" class="primary" style="display:none">+ Spawn</button>
+        <button id="alerts-btn" type="button" aria-pressed="false">Alerts: off</button>
         <button id="refresh-btn" type="button">Refresh</button>
         <button id="theme-btn" type="button">Dark mode</button>
       </div>
     </header>
 
     <div class="summary-row" id="summary-row">
-      <span class="summary-item">Mode: <strong id="st-mode">-</strong></span>
+      <span class="summary-item">Mode: <strong id="st-mode">-</strong> <select id="auto-mode-select" class="mode-select" aria-label="Auto mode" disabled><option value="off">off</option><option value="watch_only">watch_only</option><option value="auto">auto</option></select></span>
       <span class="summary-item">Daemon: <strong id="st-daemon">-</strong></span>
       <span class="summary-item">herdr-core: <strong id="st-hc">-</strong></span>
       <span class="summary-item">Open decisions: <strong id="st-dec">0</strong></span>
@@ -1049,18 +1265,79 @@
         <button type="button" class="sm" data-send-key="enter">Enter</button>
         <button type="button" class="sm" data-send-key="up">Up</button>
         <button type="button" class="sm" data-send-key="down">Down</button>
+        <button type="button" class="sm" data-send-key="left">Left</button>
+        <button type="button" class="sm" data-send-key="right">Right</button>
         <button type="button" class="sm" data-send-key="esc">Esc</button>
         <button type="button" class="sm" data-send-key="tab">Tab</button>
         <button type="button" class="sm" data-send-key="ctrl+c">Ctrl+C</button>
+        <button type="button" class="sm" data-send-text="y">y</button>
+        <button type="button" class="sm" data-send-text="n">n</button>
         <span id="screen-auth-note" class="muted" style="font-size:12px;margin-left:4px;"></span>
       </div>
       <div class="screen-send-row">
-        <input type="text" id="screen-send-input" placeholder="Send text to terminal...">
+        <textarea id="screen-send-input" rows="2" placeholder="Send text to terminal..."></textarea>
         <button type="button" id="screen-send-btn" class="primary">Send</button>
       </div>
       <div id="screen-feedback" class="screen-feedback"></div>
     </div>
   </aside>
+
+  <div class="modal-backdrop" id="spawn-backdrop"></div>
+  <div class="modal-panel" id="spawn-modal" style="display:none" role="dialog" aria-modal="true" aria-label="Spawn terminal">
+    <div class="modal-head">
+      <h2>Spawn managed terminal</h2>
+      <button type="button" class="sm" id="spawn-close-btn">Close</button>
+    </div>
+    <form id="spawn-form">
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="spawn-group">Group *</label>
+          <input type="text" id="spawn-group" required placeholder="e.g. task-123">
+        </div>
+        <div class="form-field">
+          <label for="spawn-launcher">Launcher</label>
+          <select id="spawn-launcher">
+            <option value="">default</option>
+          </select>
+        </div>
+        <div class="form-field full">
+          <label for="spawn-cwd">Working directory (optional)</label>
+          <input type="text" id="spawn-cwd" placeholder="/path/to/repo">
+        </div>
+        <div class="form-field">
+          <label for="spawn-role">Role</label>
+          <input type="text" id="spawn-role" value="lead" placeholder="lead">
+        </div>
+        <div class="form-field">
+          <label for="spawn-existing">On existing</label>
+          <select id="spawn-existing">
+            <option value="fail" selected>fail</option>
+            <option value="reuse">reuse</option>
+            <option value="new">new</option>
+          </select>
+        </div>
+        <div class="form-field full">
+          <label for="spawn-name">Name (optional)</label>
+          <input type="text" id="spawn-name" placeholder="agent-name">
+        </div>
+        <div class="form-field full">
+          <label for="spawn-prompt">Initial prompt (optional)</label>
+          <textarea id="spawn-prompt" rows="3" placeholder="Optional initial task prompt..."></textarea>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="spawn-cancel-btn">Cancel</button>
+        <button type="submit" id="spawn-submit-btn" class="primary">Queue spawn</button>
+      </div>
+    </form>
+  </div>
+
+  <nav class="mobile-nav" id="mobile-nav" aria-label="Quick navigation">
+    <button type="button" data-scroll-section="decisions-section">Decisions <span class="mnav-badge" id="mnav-dec">0</span></button>
+    <button type="button" data-scroll-section="terminals-section">Terminals <span class="mnav-badge" id="mnav-attn">0</span></button>
+    <button type="button" data-scroll-section="activity-section">Activity</button>
+    <button type="button" id="mnav-spawn-btn" style="display:none">+ Spawn</button>
+  </nav>
 
   <div class="toast" id="toast" style="display:none" role="status" aria-live="polite">
     <span id="toast-msg"></span>
@@ -1070,16 +1347,32 @@
   <script>
     (function () {
       let authenticated = false;
+      let authMethod = null;
+      let authUserLogin = "";
       let authPanelOpen = false;
       let copyResetTimer = null;
       let toastTimer = null;
 
       let selectedTerminalKey = null;
       let selectedTerminalGroup = null;
+      let closeArmedKey = null;
       let screenTimer = null;
       let screenInFlight = false;
       let screenFollowBottom = true;
       let followUpTimer = null;
+
+      let sseSource = null;
+      let sseLive = false;
+      let sseDebounceTimer = null;
+      let launchersLoaded = false;
+
+      let alertsEnabled = false;
+      try {
+        alertsEnabled = localStorage.getItem("hcc-alerts") === "1";
+      } catch (e) {}
+      let prevOpenDecIds = null;
+      let prevBlockedKeys = null;
+      let deepLinkHandled = false;
 
       let terminalFilter = "all";
       let terminalQuery = "";
@@ -1190,6 +1483,10 @@
       function updateThemeLabel() {
         const isDark = document.documentElement.getAttribute("data-theme") === "dark";
         document.getElementById("theme-btn").textContent = isDark ? "Light mode" : "Dark mode";
+        const meta = document.getElementById("meta-theme-color");
+        if (meta) {
+          meta.setAttribute("content", isDark ? "#282c34" : "#f7f8fa");
+        }
       }
 
       document.getElementById("theme-btn").addEventListener("click", function () {
@@ -1228,12 +1525,20 @@
 
       function renderAuth() {
         const pill = document.getElementById("auth-pill");
-        pill.textContent = authenticated ? "Signed in" : "Read-only";
+        if (authenticated && authMethod === "tailscale" && authUserLogin) {
+          pill.textContent = "Tailscale: " + authUserLogin;
+        } else {
+          pill.textContent = authenticated ? "Signed in" : "Read-only";
+        }
         pill.className = "auth-pill " + (authenticated ? "auth-ok" : "auth-readonly");
         document.getElementById("open-login-btn").style.display = authenticated ? "none" : "";
-        document.getElementById("logout-btn").style.display = authenticated ? "" : "none";
+        document.getElementById("logout-btn").style.display =
+          (authenticated && authMethod !== "tailscale") ? "" : "none";
         document.getElementById("auth-panel").style.display =
           (!authenticated && authPanelOpen) ? "block" : "none";
+        document.getElementById("open-spawn-btn").style.display = authenticated ? "" : "none";
+        document.getElementById("mnav-spawn-btn").style.display = authenticated ? "" : "none";
+        document.getElementById("auto-mode-select").disabled = !authenticated;
         updateScreenAuthControls();
       }
 
@@ -1301,7 +1606,7 @@
         const disabled = !authenticated || !selectedTerminalKey;
         document.getElementById("screen-send-input").disabled = disabled;
         document.getElementById("screen-send-btn").disabled = disabled;
-        document.querySelectorAll("[data-send-key]").forEach(function (btn) {
+        document.querySelectorAll("[data-send-key], [data-send-text]").forEach(function (btn) {
           btn.disabled = disabled;
         });
         const note = document.getElementById("screen-auth-note");
@@ -1324,8 +1629,18 @@
           box.innerHTML = "";
           return;
         }
+        const pauseBtnHtml = t.paused
+          ? '<button type="button" class="sm" id="screen-resume-btn">Resume</button>'
+          : '<button type="button" class="sm" id="screen-pause-btn">Pause</button>';
+        const interruptBtnHtml = '<button type="button" class="sm" id="screen-interrupt-btn">Stop</button>';
+        const isArmed = closeArmedKey === selectedTerminalKey;
+        const closeBtnHtml = isArmed
+          ? '<button type="button" class="sm danger-btn" id="screen-close-confirm-btn">Confirm close</button>'
+          : '<button type="button" class="sm" id="screen-close-term-btn">Close term</button>';
+
+        box.innerHTML = pauseBtnHtml + interruptBtnHtml + closeBtnHtml;
+
         if (t.paused) {
-          box.innerHTML = '<button type="button" class="sm" id="screen-resume-btn">Resume</button>';
           document.getElementById("screen-resume-btn").addEventListener("click", async function () {
             const res = await postJson(
               "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/resume",
@@ -1337,7 +1652,6 @@
             }
           });
         } else {
-          box.innerHTML = '<button type="button" class="sm" id="screen-pause-btn">Pause</button>';
           document.getElementById("screen-pause-btn").addEventListener("click", async function () {
             const res = await postJson(
               "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/pause",
@@ -1345,6 +1659,44 @@
             );
             if (res && res.ok) {
               setScreenFeedback("Queued pause command #" + res.command_id, "state-ok");
+              scheduleFollowUpRefresh();
+            }
+          });
+        }
+
+        document.getElementById("screen-interrupt-btn").addEventListener("click", async function () {
+          const payload = {};
+          if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
+          const res = await postJson(
+            "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/interrupt",
+            payload
+          );
+          if (res && res.ok) {
+            setScreenFeedback("Queued interrupt #" + res.command_id, "state-ok");
+            scheduleFollowUpRefresh();
+          }
+        });
+
+        const armBtn = document.getElementById("screen-close-term-btn");
+        if (armBtn) {
+          armBtn.addEventListener("click", function () {
+            closeArmedKey = selectedTerminalKey;
+            renderScreenTerminalActions();
+          });
+        }
+        const confirmBtn = document.getElementById("screen-close-confirm-btn");
+        if (confirmBtn) {
+          confirmBtn.addEventListener("click", async function () {
+            closeArmedKey = null;
+            const payload = {};
+            if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
+            const res = await postJson(
+              "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/close",
+              payload
+            );
+            if (res && res.ok) {
+              setScreenFeedback("Queued CloseGate close #" + res.command_id, "state-ok");
+              renderScreenTerminalActions();
               scheduleFollowUpRefresh();
             }
           });
@@ -1453,6 +1805,7 @@
         const resolvedGroup = group || (live && live.group) || "";
         selectedTerminalKey = terminalKey;
         selectedTerminalGroup = resolvedGroup || null;
+        closeArmedKey = null;
         screenFollowBottom = true;
         document.getElementById("screen-panel").style.display = "flex";
         document.getElementById("screen-backdrop").classList.add("active");
@@ -1475,6 +1828,7 @@
       function closeScreen() {
         selectedTerminalKey = null;
         selectedTerminalGroup = null;
+        closeArmedKey = null;
         stopScreenTimer();
         if (followUpTimer !== null) {
           clearTimeout(followUpTimer);
@@ -1510,10 +1864,9 @@
         }, 2000);
       }
 
-      async function queueTerminalSend() {
+      async function queueTerminalText(rawText) {
         if (!authenticated || !selectedTerminalKey) return;
-        const input = document.getElementById("screen-send-input");
-        const text = input.value.trim();
+        const text = String(rawText || "").trim();
         if (!text) return;
         const payload = { text: text };
         if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
@@ -1522,10 +1875,18 @@
           payload
         );
         if (res && res.ok) {
-          input.value = "";
           setScreenFeedback("Queued command #" + res.command_id, "state-ok");
           scheduleFollowUpRefresh();
         }
+      }
+
+      async function queueTerminalSend() {
+        if (!authenticated || !selectedTerminalKey) return;
+        const input = document.getElementById("screen-send-input");
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = "";
+        await queueTerminalText(text);
       }
 
       async function queueTerminalKey(keyName) {
@@ -1911,7 +2272,7 @@
       document.getElementById("screen-backdrop").addEventListener("click", closeScreen);
       document.getElementById("screen-send-btn").addEventListener("click", queueTerminalSend);
       document.getElementById("screen-send-input").addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter") {
+        if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
           ev.preventDefault();
           queueTerminalSend();
         }
@@ -1919,6 +2280,190 @@
       document.querySelectorAll("[data-send-key]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           queueTerminalKey(btn.getAttribute("data-send-key"));
+        });
+      });
+      document.querySelectorAll("[data-send-text]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          queueTerminalText(btn.getAttribute("data-send-text"));
+        });
+      });
+
+      function updateAlertsButton() {
+        const btn = document.getElementById("alerts-btn");
+        const supported = ("Notification" in window);
+        if (!supported) {
+          btn.style.display = "none";
+          return;
+        }
+        const active = alertsEnabled && Notification.permission === "granted";
+        btn.textContent = active ? "Alerts: on" : "Alerts: off";
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+
+      async function toggleAlerts() {
+        if (!("Notification" in window)) return;
+        if (alertsEnabled && Notification.permission === "granted") {
+          alertsEnabled = false;
+          try { localStorage.setItem("hcc-alerts", "0"); } catch (e) {}
+          updateAlertsButton();
+          showToast("Alerts disabled.", "ok");
+          return;
+        }
+        let perm = Notification.permission;
+        if (perm !== "granted") {
+          perm = await Notification.requestPermission();
+        }
+        if (perm === "granted") {
+          alertsEnabled = true;
+          try { localStorage.setItem("hcc-alerts", "1"); } catch (e) {}
+          showToast("Alerts enabled for blocked terminals and open decisions.", "ok");
+        } else {
+          alertsEnabled = false;
+          showToast("Notification permission was not granted.", "danger");
+        }
+        updateAlertsButton();
+      }
+
+      function sendDesktopAlert(title, body, data) {
+        if (!alertsEnabled || !("Notification" in window) || Notification.permission !== "granted") {
+          return;
+        }
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+          navigator.serviceWorker.ready.then(function (reg) {
+            if (reg && typeof reg.showNotification === "function") {
+              reg.showNotification(title, {
+                body: body,
+                icon: "/icon-192.png",
+                tag: (data && data.tag) || "hcc-alert",
+                data: data || {}
+              });
+              return;
+            }
+            new Notification(title, { body: body });
+          }).catch(function () {});
+        } else {
+          try { new Notification(title, { body: body }); } catch (e) {}
+        }
+      }
+
+      function checkAttentionAlerts() {
+        const curDecIds = new Set(
+          latestDecisions.filter(function (d) { return d.status === "open"; }).map(function (d) { return d.id; })
+        );
+        const curBlocked = new Set(
+          latestTerminals
+            .filter(function (t) { return t.effective_status === "blocked"; })
+            .map(function (t) { return t.terminal_key; })
+        );
+        if (prevOpenDecIds !== null) {
+          latestDecisions.forEach(function (d) {
+            if (d.status === "open" && !prevOpenDecIds.has(d.id)) {
+              sendDesktopAlert(
+                "Decision #" + d.id + " (" + stripCorePrefix(d.terminal_key) + ")",
+                d.summary || "Needs attention",
+                { tag: "dec-" + d.id, decisionId: d.id, terminalKey: d.terminal_key, url: "/?terminal=" + encodeURIComponent(d.terminal_key) }
+              );
+            }
+          });
+        }
+        if (prevBlockedKeys !== null) {
+          latestTerminals.forEach(function (t) {
+            if (t.effective_status === "blocked" && !prevBlockedKeys.has(t.terminal_key)) {
+              sendDesktopAlert(
+                "Blocked: " + (t.group || t.address),
+                (t.triage && t.triage.summary) || "Agent is waiting for input",
+                { tag: "term-" + t.terminal_key, terminalKey: t.terminal_key, url: "/?terminal=" + encodeURIComponent(t.terminal_key) }
+              );
+            }
+          });
+        }
+        prevOpenDecIds = curDecIds;
+        prevBlockedKeys = curBlocked;
+      }
+
+      document.getElementById("alerts-btn").addEventListener("click", toggleAlerts);
+      updateAlertsButton();
+
+      async function loadLaunchersOnce() {
+        if (launchersLoaded) return;
+        try {
+          const res = await fetch("/api/launchers");
+          const data = await res.json();
+          const sel = document.getElementById("spawn-launcher");
+          const def = data.default || "";
+          const list = Array.isArray(data.launchers) ? data.launchers : [];
+          sel.innerHTML = '<option value="">default' + (def ? " (" + esc(def) + ")" : "") + "</option>" +
+            list.map(function (name) {
+              return '<option value="' + esc(name) + '">' + esc(name) + "</option>";
+            }).join("");
+          launchersLoaded = true;
+        } catch (e) {}
+      }
+
+      function openSpawnModal() {
+        loadLaunchersOnce();
+        document.getElementById("spawn-backdrop").classList.add("active");
+        document.getElementById("spawn-modal").style.display = "block";
+        document.getElementById("spawn-group").focus();
+      }
+
+      function closeSpawnModal() {
+        document.getElementById("spawn-backdrop").classList.remove("active");
+        document.getElementById("spawn-modal").style.display = "none";
+      }
+
+      document.getElementById("open-spawn-btn").addEventListener("click", openSpawnModal);
+      document.getElementById("mnav-spawn-btn").addEventListener("click", openSpawnModal);
+      document.getElementById("spawn-close-btn").addEventListener("click", closeSpawnModal);
+      document.getElementById("spawn-cancel-btn").addEventListener("click", closeSpawnModal);
+      document.getElementById("spawn-backdrop").addEventListener("click", closeSpawnModal);
+
+      document.getElementById("spawn-form").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const group = document.getElementById("spawn-group").value.trim();
+        if (!group) {
+          showToast("Group is required.", "danger");
+          return;
+        }
+        const payload = {
+          group: group,
+          role: document.getElementById("spawn-role").value.trim() || "lead",
+          on_existing: document.getElementById("spawn-existing").value || "fail"
+        };
+        const launcher = document.getElementById("spawn-launcher").value;
+        const cwd = document.getElementById("spawn-cwd").value.trim();
+        const name = document.getElementById("spawn-name").value.trim();
+        const prompt = document.getElementById("spawn-prompt").value;
+        if (launcher) payload.launcher = launcher;
+        if (cwd) payload.cwd = cwd;
+        if (name) payload.name = name;
+        if (prompt && prompt.trim()) payload.prompt = prompt;
+
+        const res = await postJson("/api/terminals/spawn", payload);
+        if (res && res.ok) {
+          closeSpawnModal();
+          document.getElementById("spawn-prompt").value = "";
+          showToast("Queued spawn for " + group + " (#" + res.command_id + ")", "ok");
+          await refresh();
+        }
+      });
+
+      document.getElementById("auto-mode-select").addEventListener("change", async function (ev) {
+        const mode = ev.target.value;
+        const res = await postJson("/api/auto/mode", { mode: mode });
+        if (res && res.ok) {
+          showToast("Queued auto mode: " + mode, "ok");
+          setTimeout(refresh, 800);
+        }
+      });
+
+      document.querySelectorAll("[data-scroll-section]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const targetId = btn.getAttribute("data-scroll-section");
+          const sec = document.getElementById(targetId);
+          if (sec && typeof sec.scrollIntoView === "function") {
+            sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
         });
       });
 
@@ -2048,6 +2593,8 @@
         ]);
 
         authenticated = Boolean(authRes.authenticated);
+        authMethod = authRes.auth_method || null;
+        authUserLogin = (authRes.user && authRes.user.login) || "";
         if (authRes.token_path) {
           document.getElementById("auth-token-path").textContent = authRes.token_path;
         }
@@ -2071,7 +2618,12 @@
         subheadEl.textContent = subheadParts.join(" | ");
         subheadEl.title = auto.last_decide_at ? ("Last decide at " + auto.last_decide_at) : "";
 
-        document.getElementById("st-mode").textContent = auto.effective_mode || "off";
+        const modeStr = auto.effective_mode || "off";
+        document.getElementById("st-mode").textContent = modeStr;
+        const modeSel = document.getElementById("auto-mode-select");
+        if (document.activeElement !== modeSel) {
+          modeSel.value = modeStr;
+        }
         document.getElementById("st-daemon").textContent = auto.daemon_running ? ("running (" + auto.daemon_pid + ")") : "stopped";
         document.getElementById("st-daemon").className = auto.daemon_running ? "state-ok" : "muted";
         document.getElementById("st-hc").textContent = statusRes.hc_reachable ? "connected" : "unreachable";
@@ -2081,11 +2633,17 @@
         const decEl = document.getElementById("st-dec");
         decEl.textContent = String(openDecCount);
         decEl.className = openDecCount > 0 ? "state-warn" : "";
+        const mDec = document.getElementById("mnav-dec");
+        mDec.textContent = String(openDecCount);
+        mDec.className = "mnav-badge" + (openDecCount > 0 ? " has-open" : "");
 
         const attnCount = Number(statusRes.attention_terminals || 0);
         const attnEl = document.getElementById("st-attn");
         attnEl.textContent = String(attnCount);
         attnEl.className = attnCount > 0 ? "state-danger" : "";
+        const mAttn = document.getElementById("mnav-attn");
+        mAttn.textContent = String(attnCount);
+        mAttn.className = "mnav-badge" + (attnCount > 0 ? " has-open" : "");
 
         document.getElementById("st-live").textContent = String(statusRes.live_terminals || 0);
         document.getElementById("st-paused").textContent = String(auto.paused_terminals || 0);
@@ -2121,10 +2679,77 @@
         renderActivity();
         renderScreenContext();
         renderScreenTerminalActions();
+        checkAttentionAlerts();
+
+        if (!deepLinkHandled) {
+          deepLinkHandled = true;
+          try {
+            const params = new URLSearchParams(window.location.search);
+            const termParam = params.get("terminal");
+            if (termParam && latestTerminalByKey[termParam]) {
+              openScreen(termParam, latestTerminalByKey[termParam].group || "");
+            }
+          } catch (e) {}
+        }
       }
 
+      function updateLiveBadge(live) {
+        sseLive = live;
+        const dot = document.getElementById("live-dot");
+        if (!dot) return;
+        dot.textContent = live ? "Live" : "Polling";
+        dot.classList.toggle("is-live", live);
+      }
+
+      function connectSse() {
+        if (typeof EventSource === "undefined") return;
+        if (sseSource) {
+          try { sseSource.close(); } catch (e) {}
+        }
+        try {
+          sseSource = new EventSource("/api/events");
+          sseSource.addEventListener("connected", function () {
+            updateLiveBadge(true);
+          });
+          sseSource.addEventListener("change", function () {
+            updateLiveBadge(true);
+            if (sseDebounceTimer !== null) clearTimeout(sseDebounceTimer);
+            sseDebounceTimer = setTimeout(function () {
+              sseDebounceTimer = null;
+              refresh();
+              if (selectedTerminalKey) loadScreen(false);
+            }, 250);
+          });
+          sseSource.onerror = function () {
+            updateLiveBadge(false);
+          };
+        } catch (e) {
+          updateLiveBadge(false);
+        }
+      }
+
+      if ("serviceWorker" in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register("/sw.js").catch(function () {});
+        navigator.serviceWorker.addEventListener("message", function (ev) {
+          const data = ev.data || {};
+          if (data.type === "focus_target" && data.terminalKey) {
+            openScreen(data.terminalKey, "");
+          }
+        });
+      }
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") {
+          refresh();
+          if (selectedTerminalKey) loadScreen(false);
+        }
+      });
+
       refresh();
-      setInterval(refresh, 10000);
+      connectSse();
+      setInterval(function () {
+        if (!sseLive) refresh();
+      }, 15000);
     })();
   </script>
 </body>

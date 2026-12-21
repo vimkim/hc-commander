@@ -58,16 +58,19 @@ hcc web --host 0.0.0.0 --port 8779
 Key design choices:
 
 - **Theme**: opens in a light theme by default regardless of OS `prefers-color-scheme`, with an opt-in Atom One Dark (`#282c34`, `data-theme="dark"`) toggle.
+- **Mobile-first PWA & alerts**: installable via `/manifest.webmanifest` and `/sw.js` (Add to Home Screen on iOS/Android), with a touch-friendly terminal card layout, sticky bottom navigation bar, and optional browser notifications for new decisions and `blocked` terminals.
+- **Realtime SSE updates**: subscribes to `/api/events` (`text/event-stream`) backed by `state.db` WAL and `herdr-core` event notifications, falling back to polling when disconnected.
 - **Read-only snapshots**: status, terminals, decisions, commands, audit logs, and plugins are queried from `state.db` with `mode=ro`.
-- **Interactive controls**: inspect live terminal screen and scrollback (`/api/terminals/{key}/screen`), queue prompts or named key presses, pause/resume terminals, cancel pending commands, and accept/reply/resolve sticky decisions.
+- **Interactive controls**: inspect live terminal screen and scrollback (`/api/terminals/{key}/screen`), queue prompts, named key presses, interrupts, or `CloseGate`-checked closes, spawn new terminals, switch auto-decider mode, pause/resume terminals, cancel pending commands, and accept/reply/resolve sticky decisions.
 - **OpenAPI and Scalar UI**: browse interactive API docs at `/api-docs` or download the OpenAPI 3.1.0 schema at `/openapi.json`.
 
-## Write-token authentication
+## Authentication (write token and optional Tailscale Serve)
 
-Read routes are open without authentication so dashboards and health probes work immediately. All mutating `POST` routes (except `/api/auth/login` and `/api/auth/logout`) require either:
+Read routes are open without authentication so dashboards and health probes work immediately. All mutating `POST` routes (except `/api/auth/login` and `/api/auth/logout`) require one of:
 
-- `Authorization: Bearer <token>`, or
-- An `HttpOnly; SameSite=Lax` HMAC-SHA256 `hcc_session` cookie issued by `POST /api/auth/login`.
+- `Authorization: Bearer <token>`,
+- An `HttpOnly; SameSite=Lax` HMAC-SHA256 `hcc_session` cookie issued by `POST /api/auth/login`, or
+- **Optional Tailscale identity authentication** (`[web].tailscale_auth = true` or `--tailscale-auth`): trusts `Tailscale-User-Login` only when the peer IP is in `[web].trusted_proxy_ips` (default `127.0.0.1`, `::1`) and the login matches `[web].tailscale_allowed_users` (defaults to the local `tailscale status --self` owner when omitted, failing closed if unknown). When binding `hcc-web` to `0.0.0.0`, point `tailscale serve` at loopback (`http://127.0.0.1:<port>`) so LAN clients cannot spoof `Tailscale-User-Login`.
 
 On startup, `hcc-web` reads or generates a `0600` token at `~/.config/hc-commander/web-token` (override with `HCC_WEB_TOKEN_PATH` or `--token-path`). Retrieve it on the host running `hcc-web`:
 
@@ -79,23 +82,31 @@ cat ~/.config/hc-commander/web-token
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/` | Open | Web status UI |
+| `GET` | `/` | Open | Web status UI (PWA) |
+| `GET` | `/manifest.webmanifest` | Open | PWA web app manifest |
+| `GET` | `/sw.js` | Open | PWA service worker |
 | `GET` | `/api-docs` | Open | Scalar OpenAPI documentation UI |
 | `GET` | `/openapi.json` | Open | OpenAPI 3.1.0 JSON specification |
 | `GET` | `/healthz` | Open | Server health check (`{ "ok": true, "version": ... }`) |
+| `GET` | `/api/events` | Open | Server-Sent Events stream (`connected`, `change`) |
 | `GET` | `/api/status` | Open | Daemon, core, and summary counts |
+| `GET` | `/api/launchers` | Open | Available interactive launchers for spawn |
 | `GET` | `/api/terminals` | Open | Live terminals with state overlays and plugin badges |
 | `GET` | `/api/terminals/{key}/screen` | Open | Current screen and scrollback (`?lines=120`) |
 | `GET` | `/api/decisions` | Open | Sticky decisions (`?status=open\|resolved\|dismissed\|all`) |
 | `GET` | `/api/commands` | Open | Operator command queue (`?status=...`) |
 | `GET` | `/api/audit` | Open | Recent audit log entries |
 | `GET` | `/api/plugins` | Open | Loaded plugins and load diagnostics |
-| `GET` | `/api/auth/status` | Open | Authentication status and token lookup hint |
+| `GET` | `/api/auth/status` | Open | Authentication status, auth method, and token lookup hint |
 | `POST` | `/api/auth/login` | Open | Verify `{ "token": "..." }` and set `hcc_session` cookie |
 | `POST` | `/api/auth/logout` | Open | Clear `hcc_session` cookie |
-| `POST` | `/api/decisions/{id}/act` | Token | Queue `accept_recommended`, `custom_reply`, or `resolve_only` |
-| `POST` | `/api/terminals/{key}/send` | Token | Queue text send (`{ "text": "...", "expected_group": ..., "force": false }`) |
-| `POST` | `/api/terminals/{key}/keys` | Token | Queue 1 to 20 key names (`{ "keys": ["Enter"] }`) |
-| `POST` | `/api/terminals/{key}/pause` | Token | Queue terminal pause (`{ "reason": "..." }`) |
-| `POST` | `/api/terminals/{key}/resume` | Token | Queue terminal resume and reset circuit breaker |
-| `POST` | `/api/commands/{id}/cancel` | Token | Cancel a `pending` command in `operator_commands` |
+| `POST` | `/api/auto/mode` | Auth | Queue daemon auto-decider mode change (`auto\|watch_only\|off`) |
+| `POST` | `/api/terminals/spawn` | Auth | Queue spawning a new managed terminal |
+| `POST` | `/api/decisions/{id}/act` | Auth | Queue `accept_recommended`, `custom_reply`, or `resolve_only` |
+| `POST` | `/api/terminals/{key}/send` | Auth | Queue text send (`{ "text": "...", "expected_group": ..., "force": false }`) |
+| `POST` | `/api/terminals/{key}/keys` | Auth | Queue 1 to 20 key names (`{ "keys": ["Enter"] }`) |
+| `POST` | `/api/terminals/{key}/pause` | Auth | Queue terminal pause (`{ "reason": "..." }`) |
+| `POST` | `/api/terminals/{key}/resume` | Auth | Queue terminal resume and reset circuit breaker |
+| `POST` | `/api/terminals/{key}/interrupt` | Auth | Queue `PolicyGuard`-checked terminal interrupt |
+| `POST` | `/api/terminals/{key}/close` | Auth | Queue `CloseGate`-checked terminal close |
+| `POST` | `/api/commands/{id}/cancel` | Auth | Cancel a `pending` command in `operator_commands` |

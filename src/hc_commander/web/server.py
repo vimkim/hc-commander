@@ -9,6 +9,7 @@ import re
 import signal
 import sys
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,21 +18,29 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from hc_commander import __version__
-from hc_commander.config import CommanderConfig, default_state_dir, load_config
+from hc_commander.config import (
+    BUILTIN_INTERACTIVE_LAUNCHERS,
+    CommanderConfig,
+    default_state_dir,
+    load_config,
+)
 from hc_commander.domain.models import EXIT_OK, EXIT_SIGINT, CommanderError
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.loader import load_plugins
 from hc_commander.store.repo import StateRepo
 from hc_commander.web.auth import (
     SESSION_COOKIE_NAME,
+    AuthResult,
+    authenticate_request,
     default_token_path,
     ensure_web_token,
     format_display_token_path,
     format_token_read_command,
-    is_authorized,
+    resolve_tailscale_owner_login,
     sign_session_cookie,
     verify_token,
 )
+from hc_commander.web.events import WebEventHub
 from hc_commander.web.openapi import build_openapi_spec
 from hc_commander.web.snapshot import (
     load_web_audit,
@@ -52,8 +61,29 @@ _TERMINAL_SEND_RE = re.compile(r"^/api/terminals/([^/]+)/send$")
 _TERMINAL_KEYS_RE = re.compile(r"^/api/terminals/([^/]+)/keys$")
 _TERMINAL_PAUSE_RE = re.compile(r"^/api/terminals/([^/]+)/pause$")
 _TERMINAL_RESUME_RE = re.compile(r"^/api/terminals/([^/]+)/resume$")
+_TERMINAL_CLOSE_RE = re.compile(r"^/api/terminals/([^/]+)/close$")
+_TERMINAL_INTERRUPT_RE = re.compile(r"^/api/terminals/([^/]+)/interrupt$")
 _COMMAND_CANCEL_RE = re.compile(r"^/api/commands/(\d+)/cancel$")
 _MAX_BODY_BYTES = 64 * 1024
+
+_STATIC_FILES: dict[str, tuple[str, str, str, dict[str, str]]] = {
+    "/manifest.webmanifest": (
+        "manifest.webmanifest",
+        "application/manifest+json; charset=utf-8",
+        "no-cache",
+        {},
+    ),
+    "/sw.js": (
+        "sw.js",
+        "application/javascript; charset=utf-8",
+        "no-cache",
+        {"Service-Worker-Allowed": "/"},
+    ),
+    "/icon.svg": ("icon.svg", "image/svg+xml; charset=utf-8", "public, max-age=86400", {}),
+    "/icon-192.png": ("icon-192.png", "image/png", "public, max-age=86400", {}),
+    "/icon-512.png": ("icon-512.png", "image/png", "public, max-age=86400", {}),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png", "public, max-age=86400", {}),
+}
 
 
 @dataclass(frozen=True)
@@ -67,6 +97,30 @@ class WebServerContext:
     socket_path: str | None
     token: str
     token_path: Path = field(default_factory=default_token_path)
+    tailscale_auth: bool = False
+    tailscale_allowed_users: tuple[str, ...] = ()
+    trusted_proxy_ips: tuple[str, ...] = ("127.0.0.1", "::1")
+    shutdown_event: threading.Event = field(default_factory=threading.Event)
+    event_hub: WebEventHub | None = None
+
+
+class _HccHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that notifies active SSE streams on shutdown."""
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_cls: type[BaseHTTPRequestHandler],
+        ctx: WebServerContext,
+    ) -> None:
+        self.ctx = ctx
+        super().__init__(server_address, handler_cls)
+
+    def shutdown(self) -> None:
+        self.ctx.shutdown_event.set()
+        if self.ctx.event_hub is not None:
+            self.ctx.event_hub.stop()
+        super().shutdown()
 
 
 def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
@@ -94,6 +148,24 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_asset(
+            self,
+            filename: str,
+            content_type: str,
+            cache_control: str,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
+            body = (_ASSETS_DIR / filename).read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache_control)
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
         def _send_html(self, path: Path) -> None:
             body = path.read_bytes()
             self.send_response(HTTPStatus.OK)
@@ -102,6 +174,21 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+
+        def _notify_change(self, reason: str = "command") -> None:
+            if ctx.event_hub is not None:
+                ctx.event_hub.notify(reason)
+
+        def _current_auth(self) -> AuthResult:
+            client_ip = str(self.client_address[0]) if self.client_address else ""
+            return authenticate_request(
+                self.headers,
+                ctx.token,
+                client_ip=client_ip,
+                tailscale_auth=ctx.tailscale_auth,
+                tailscale_allowed_users=ctx.tailscale_allowed_users,
+                trusted_proxy_ips=ctx.trusted_proxy_ips,
+            )
 
         def _read_json_body(self) -> dict[str, Any]:
             raw_len = self.headers.get("Content-Length", "0")
@@ -119,14 +206,51 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 raise ValueError("request body must be a JSON object")
             return parsed
 
-        def _require_auth(self) -> bool:
-            if is_authorized(self.headers, ctx.token):
-                return True
+        def _require_auth(self) -> AuthResult | None:
+            auth = self._current_auth()
+            if auth.authenticated:
+                return auth
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
                 {"ok": False, "error": {"code": "UNAUTHORIZED", "message": "valid token required"}},
             )
-            return False
+            return None
+
+        def _handle_sse(self) -> None:
+            hub = ctx.event_hub
+            if hub is None:
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {"ok": False, "error": {"code": "SSE_UNAVAILABLE", "message": "event hub off"}},
+                )
+                return
+            hub.ensure_started()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.close_connection = True
+
+            seq = hub.current_seq
+            try:
+                first_payload = json.dumps({"seq": seq})
+                self.wfile.write(f"event: connected\ndata: {first_payload}\n\n".encode())
+                self.wfile.flush()
+                while not ctx.shutdown_event.is_set():
+                    next_seq, reason, changed = hub.wait_for_change(seq, timeout=15.0)
+                    if ctx.shutdown_event.is_set():
+                        break
+                    if changed:
+                        seq = next_seq
+                        ev_payload = json.dumps({"seq": seq, "reason": reason})
+                        self.wfile.write(f"event: change\ndata: {ev_payload}\n\n".encode())
+                    else:
+                        self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
 
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
@@ -139,21 +263,53 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             if path == "/api-docs":
                 self._send_html(_ASSETS_DIR / "api-docs.html")
                 return
+            static_spec = _STATIC_FILES.get(path)
+            if static_spec is not None:
+                filename, content_type, cache_control, extra_hdrs = static_spec
+                self._send_asset(filename, content_type, cache_control, extra_hdrs)
+                return
             if path == "/openapi.json":
                 self._send_json(HTTPStatus.OK, build_openapi_spec(__version__))
                 return
             if path == "/healthz":
                 self._send_json(HTTPStatus.OK, {"ok": True, "version": __version__})
                 return
-            if path == "/api/auth/status":
-                display_path = format_display_token_path(ctx.token_path)
+            if path == "/api/events":
+                self._handle_sse()
+                return
+            if path == "/api/launchers":
+                names = set(BUILTIN_INTERACTIVE_LAUNCHERS.keys())
+                names.update(ctx.registry.launchers.keys())
+                if ctx.config.core.default_launcher:
+                    names.add(ctx.config.core.default_launcher)
                 self._send_json(
                     HTTPStatus.OK,
                     {
-                        "authenticated": is_authorized(self.headers, ctx.token),
+                        "default": ctx.config.core.default_launcher,
+                        "launchers": sorted(names),
+                    },
+                )
+                return
+            if path == "/api/auth/status":
+                display_path = format_display_token_path(ctx.token_path)
+                auth = self._current_auth()
+                methods = ["cookie", "bearer"]
+                if ctx.tailscale_auth:
+                    methods.append("tailscale")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "authenticated": auth.authenticated,
+                        "auth_method": auth.method or None,
+                        "user": (
+                            {"login": auth.user_login, "name": auth.user_name}
+                            if auth.method == "tailscale"
+                            else None
+                        ),
+                        "tailscale_auth_enabled": ctx.tailscale_auth,
                         "token_path": display_path,
                         "token_command": format_token_read_command(display_path),
-                        "auth_methods": ["cookie", "bearer"],
+                        "auth_methods": methods,
                         "cookie_name": SESSION_COOKIE_NAME,
                     },
                 )
@@ -298,7 +454,8 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 )
                 return
 
-            if not self._require_auth():
+            auth = self._require_auth()
+            if auth is None:
                 return
 
             try:
@@ -311,6 +468,85 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             db_path = ctx.state_dir / "state.db"
+
+            if path == "/api/auto/mode":
+                mode = str(body.get("mode", "")).strip()
+                if mode not in ("auto", "watch_only", "off"):
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "INVALID_MODE",
+                                "message": "mode must be one of: auto, watch_only, off",
+                            },
+                        },
+                    )
+                    return
+                with StateRepo(db_path) as repo:
+                    cmd = repo.enqueue_command(
+                        actor=auth.actor,
+                        terminal_key="__daemon__",
+                        action="auto_mode",
+                        payload={"mode": mode},
+                    )
+                self._notify_change("command")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "command_id": cmd.id, "status": cmd.status, "mode": mode},
+                )
+                return
+
+            if path == "/api/terminals/spawn":
+                group = str(body.get("group", "")).strip()
+                if not group:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "EMPTY_GROUP",
+                                "message": "group is required",
+                            },
+                        },
+                    )
+                    return
+                on_existing = str(body.get("on_existing") or "fail").strip()
+                if on_existing not in ("fail", "reuse", "new"):
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "INVALID_ON_EXISTING",
+                                "message": "on_existing must be fail, reuse, or new",
+                            },
+                        },
+                    )
+                    return
+                spawn_payload: dict[str, Any] = {
+                    "group": group,
+                    "role": str(body.get("role") or "lead").strip() or "lead",
+                    "on_existing": on_existing,
+                }
+                for opt_key in ("cwd", "name", "launcher", "template", "prompt"):
+                    val = body.get(opt_key)
+                    if isinstance(val, str) and val.strip():
+                        spawn_payload[opt_key] = val.strip() if opt_key != "prompt" else val
+                with StateRepo(db_path) as repo:
+                    cmd = repo.enqueue_command(
+                        actor=auth.actor,
+                        terminal_key=f"group:{group}",
+                        expected_group=group,
+                        action="spawn",
+                        payload=spawn_payload,
+                    )
+                self._notify_change("command")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "command_id": cmd.id, "status": cmd.status},
+                )
+                return
 
             m_dec = _DECISION_ACT_RE.match(path)
             if m_dec:
@@ -343,7 +579,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         return
                     if raw_action == "resolve_only":
                         cmd = repo.enqueue_command(
-                            actor="web",
+                            actor=auth.actor,
                             terminal_key=target_dec.terminal_key,
                             expected_group=target_dec.group_key,
                             action="decision_resolve",
@@ -369,12 +605,13 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                             else "decision_reply"
                         )
                         cmd = repo.enqueue_command(
-                            actor="web",
+                            actor=auth.actor,
                             terminal_key=target_dec.terminal_key,
                             expected_group=target_dec.group_key,
                             action=queue_action,
                             payload={"decision_id": dec_id, "text": text},
                         )
+                self._notify_change("command")
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -402,12 +639,13 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 force = bool(body.get("force", False))
                 with StateRepo(db_path) as repo:
                     cmd = repo.enqueue_command(
-                        actor="web",
+                        actor=auth.actor,
                         terminal_key=tkey,
                         expected_group=expected_group,
                         action="send",
                         payload={"text": text, "force": force},
                     )
+                self._notify_change("command")
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -448,12 +686,13 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
                 with StateRepo(db_path) as repo:
                     cmd = repo.enqueue_command(
-                        actor="web",
+                        actor=auth.actor,
                         terminal_key=tkey,
                         expected_group=expected_group,
                         action="keys",
                         payload={"keys": cleaned_keys},
                     )
+                self._notify_change("command")
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -466,11 +705,12 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 reason = str(body.get("reason", "paused via web"))
                 with StateRepo(db_path) as repo:
                     cmd = repo.enqueue_command(
-                        actor="web",
+                        actor=auth.actor,
                         terminal_key=tkey,
                         action="pause",
                         payload={"reason": reason},
                     )
+                self._notify_change("command")
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -482,11 +722,53 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 tkey = unquote(m_resume.group(1))
                 with StateRepo(db_path) as repo:
                     cmd = repo.enqueue_command(
-                        actor="web",
+                        actor=auth.actor,
                         terminal_key=tkey,
                         action="resume",
                         payload={},
                     )
+                self._notify_change("command")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "command_id": cmd.id, "status": cmd.status},
+                )
+                return
+
+            m_close = _TERMINAL_CLOSE_RE.match(path)
+            if m_close:
+                tkey = unquote(m_close.group(1))
+                raw_group = body.get("expected_group")
+                expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
+                force = bool(body.get("force", False))
+                with StateRepo(db_path) as repo:
+                    cmd = repo.enqueue_command(
+                        actor=auth.actor,
+                        terminal_key=tkey,
+                        expected_group=expected_group,
+                        action="close",
+                        payload={"force": force},
+                    )
+                self._notify_change("command")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "command_id": cmd.id, "status": cmd.status},
+                )
+                return
+
+            m_interrupt = _TERMINAL_INTERRUPT_RE.match(path)
+            if m_interrupt:
+                tkey = unquote(m_interrupt.group(1))
+                raw_group = body.get("expected_group")
+                expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
+                with StateRepo(db_path) as repo:
+                    cmd = repo.enqueue_command(
+                        actor=auth.actor,
+                        terminal_key=tkey,
+                        expected_group=expected_group,
+                        action="interrupt",
+                        payload={},
+                    )
+                self._notify_change("command")
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -512,6 +794,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         )
                         return
                     updated = repo.mark_command(cmd_id, "cancelled", error="cancelled via web")
+                self._notify_change("command")
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": updated.id, "status": updated.status},
@@ -536,6 +819,9 @@ def create_server(
     socket_path: str | None = None,
     state_dir: Path | None = None,
     token_path: Path | None = None,
+    tailscale_auth: bool | None = None,
+    tailscale_allowed_users: Sequence[str] | None = None,
+    trusted_proxy_ips: Sequence[str] | None = None,
 ) -> ThreadingHTTPServer:
     """Create a configured ThreadingHTTPServer ready to serve forever."""
     bind_host = host if host is not None else config.web.host
@@ -543,6 +829,22 @@ def create_server(
     resolved_state = state_dir if state_dir is not None else default_state_dir()
     resolved_token_path = token_path if token_path is not None else default_token_path()
     token = ensure_web_token(resolved_token_path)
+
+    ts_auth = config.web.tailscale_auth if tailscale_auth is None else tailscale_auth
+    if tailscale_allowed_users is not None:
+        allowed = tuple(u.strip().lower() for u in tailscale_allowed_users if u.strip())
+    else:
+        allowed = tuple(u.strip().lower() for u in config.web.tailscale_allowed_users if u.strip())
+    if ts_auth and not allowed:
+        owner = resolve_tailscale_owner_login()
+        allowed = (owner,) if owner else ()
+
+    proxies = (
+        tuple(trusted_proxy_ips)
+        if trusted_proxy_ips is not None
+        else tuple(config.web.trusted_proxy_ips)
+    )
+    event_hub = WebEventHub(resolved_state, session=session, socket_path=socket_path)
     ctx = WebServerContext(
         config=config,
         registry=registry,
@@ -551,8 +853,12 @@ def create_server(
         socket_path=socket_path,
         token=token,
         token_path=resolved_token_path,
+        tailscale_auth=ts_auth,
+        tailscale_allowed_users=allowed,
+        trusted_proxy_ips=proxies,
+        event_hub=event_hub,
     )
-    server = ThreadingHTTPServer((bind_host, bind_port), _make_handler(ctx))
+    server = _HccHTTPServer((bind_host, bind_port), _make_handler(ctx), ctx)
     server.daemon_threads = True
     return server
 
@@ -565,6 +871,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--socket", dest="socket_path", default=None, help="hc socket path")
     parser.add_argument("--config", dest="config_path", default=None, help="config.toml path")
     parser.add_argument("--token-path", default=None, help="write-token file path")
+    parser.add_argument(
+        "--tailscale-auth",
+        action="store_true",
+        default=None,
+        help="Trust Tailscale-User-Login from configured trusted proxies",
+    )
     args = parser.parse_args(argv)
 
     cfg_path = Path(args.config_path).expanduser() if args.config_path else None
@@ -579,6 +891,7 @@ def main(argv: list[str] | None = None) -> None:
         session=args.session,
         socket_path=args.socket_path,
         token_path=tok_path,
+        tailscale_auth=args.tailscale_auth,
     )
 
     stopped = False

@@ -58,16 +58,19 @@ hcc web --host 0.0.0.0 --port 8779
 주요 동작 특징:
 
 - **테마**: OS의 `prefers-color-scheme` 설정과 무관하게 기본은 라이트 테마로 열리며, Atom One Dark(`#282c34`, `data-theme="dark"`) 다크 모드를 선택할 수 있습니다.
+- **모바일 퍼스트 PWA 및 알림**: `/manifest.webmanifest`와 `/sw.js`를 통해 iOS/Android 홈 화면에 설치할 수 있으며, 모바일 카드 레이아웃, 하단 고정 내비게이션 바, 새 Decision 및 `blocked` 터미널 발생 시 브라우저 알림을 제공합니다.
+- **실시간 SSE 갱신**: `/api/events`(`text/event-stream`)를 통해 `state.db` WAL 및 `herdr-core` 이벤트를 즉시 수신하며, 연결이 끊길 경우 폴백 폴링으로 전환합니다.
 - **읽기 전용 스냅샷**: 상태 요약, 터미널, Decision, 명령 큐, 감사 로그, 플러그인 정보는 모두 `state.db`를 `mode=ro`로 열어 조회합니다.
-- **터미널 제어**: 터미널 화면과 스크롤백(`/api/terminals/{key}/screen`)을 보고, 텍스트나 키 입력을 큐에 넣거나, 일시정지·재개·대기 중인 명령 취소·Sticky Decision 승인을 처리할 수 있습니다.
+- **터미널 제어**: 터미널 화면과 스크롤백(`/api/terminals/{key}/screen`)을 보고, 텍스트·키 입력, 인터럽트, `CloseGate` 기반 종료, 새 터미널 생성(`spawn`), 자동 결정 모드 전환, 일시정지·재개·대기 중인 명령 취소·Sticky Decision 승인을 처리할 수 있습니다.
 - **OpenAPI 및 Scalar UI**: `/api-docs`에서 대화형 API 문서를 보고, `/openapi.json`에서 OpenAPI 3.1.0 스펙을 받을 수 있습니다.
 
-## 쓰기 토큰 인증
+## 인증 (쓰기 토큰 및 선택적 Tailscale Serve 인증)
 
-대시보드 조회와 헬스 체크가 바로 동작하도록 읽기 라우트는 인증 없이 열려 있습니다. 반면 `/api/auth/login`, `/api/auth/logout`을 제외한 모든 `POST` 변경 라우트는 아래 두 가지 중 하나가 필요합니다.
+대시보드 조회와 헬스 체크가 바로 동작하도록 읽기 라우트는 인증 없이 열려 있습니다. 반면 `/api/auth/login`, `/api/auth/logout`을 제외한 모든 `POST` 변경 라우트는 아래 중 하나가 필요합니다.
 
 - `Authorization: Bearer <token>` 헤더
 - `POST /api/auth/login`이 발급하는 `HttpOnly; SameSite=Lax` HMAC-SHA256 쿠키(`hcc_session`)
+- **선택적 Tailscale 신원 인증** (`[web].tailscale_auth = true` 또는 `--tailscale-auth`): 연결 피어 IP가 `[web].trusted_proxy_ips`(기본값 `127.0.0.1`, `::1`)에 속하고 `Tailscale-User-Login` 헤더가 `[web].tailscale_allowed_users`(미지정 시 로컬 `tailscale status --self` 소유자 계정으로 제한, 확인 불가 시 fail-closed 거부)와 일치할 때 인증됩니다. `hcc-web`을 `0.0.0.0`에 바인드할 때는 LAN 클라이언트가 헤더를 위조하지 못하도록 `tailscale serve`가 루프백(`http://127.0.0.1:<port>`)으로 프록시하게 설정하세요.
 
 `hcc-web`은 시작 시 `~/.config/hc-commander/web-token`(`HCC_WEB_TOKEN_PATH` 또는 `--token-path`로 변경 가능)에 `0600` 권한의 토큰을 읽거나 새로 만듭니다. 서버 호스트에서 다음 명령으로 토큰을 확인하세요.
 
@@ -79,23 +82,31 @@ cat ~/.config/hc-commander/web-token
 
 | 메서드 | 경로 | 인증 | 설명 |
 | --- | --- | --- | --- |
-| `GET` | `/` | 공개 | 웹 상태 UI |
+| `GET` | `/` | 공개 | 웹 상태 UI (PWA) |
+| `GET` | `/manifest.webmanifest` | 공개 | PWA 웹 앱 매니페스트 |
+| `GET` | `/sw.js` | 공개 | PWA 서비스 워커 |
 | `GET` | `/api-docs` | 공개 | Scalar OpenAPI 문서 UI |
 | `GET` | `/openapi.json` | 공개 | OpenAPI 3.1.0 JSON 스펙 |
 | `GET` | `/healthz` | 공개 | 서버 헬스 체크 (`{ "ok": true, "version": ... }`) |
+| `GET` | `/api/events` | 공개 | 실시간 SSE 이벤트 스트림 (`connected`, `change`) |
 | `GET` | `/api/status` | 공개 | 데몬, `hc` 코어, 상태 요약 카운트 |
+| `GET` | `/api/launchers` | 공개 | `spawn` UI용 인터랙티브 런처 목록 |
 | `GET` | `/api/terminals` | 공개 | 상태 오버레이와 플러그인 배지가 포함된 살아있는 터미널 목록 |
 | `GET` | `/api/terminals/{key}/screen` | 공개 | 현재 터미널 화면과 스크롤백 (`?lines=120`) |
 | `GET` | `/api/decisions` | 공개 | Sticky Decision 목록 (`?status=open\|resolved\|dismissed\|all`) |
 | `GET` | `/api/commands` | 공개 | `operator_commands` 큐 목록 (`?status=...`) |
 | `GET` | `/api/audit` | 공개 | 최근 감사 로그 목록 |
 | `GET` | `/api/plugins` | 공개 | 로드된 플러그인과 진단 정보 |
-| `GET` | `/api/auth/status` | 공개 | 현재 인증 상태 및 토큰 확인 힌트 |
+| `GET` | `/api/auth/status` | 공개 | 현재 인증 상태, 인증 방식, 토큰 확인 힌트 |
 | `POST` | `/api/auth/login` | 공개 | `{ "token": "..." }` 검증 후 `hcc_session` 쿠키 발급 |
 | `POST` | `/api/auth/logout` | 공개 | `hcc_session` 쿠키 삭제 |
-| `POST` | `/api/decisions/{id}/act` | 토큰 | `accept_recommended`, `custom_reply`, `resolve_only` 명령 큐 적재 |
-| `POST` | `/api/terminals/{key}/send` | 토큰 | 텍스트 전송 큐 적재 (`{ "text": "...", "expected_group": ..., "force": false }`) |
-| `POST` | `/api/terminals/{key}/keys` | 토큰 | 1~20개 키 이름 입력 큐 적재 (`{ "keys": ["Enter"] }`) |
-| `POST` | `/api/terminals/{key}/pause` | 토큰 | 터미널 일시정지 큐 적재 (`{ "reason": "..." }`) |
-| `POST` | `/api/terminals/{key}/resume` | 토큰 | 터미널 재개 및 서킷 브레이커 초기화 큐 적재 |
-| `POST` | `/api/commands/{id}/cancel` | 토큰 | `pending` 상태 명령 취소 |
+| `POST` | `/api/auto/mode` | 인증 | 데몬 자동 결정 모드 변경 큐 적재 (`auto\|watch_only\|off`) |
+| `POST` | `/api/terminals/spawn` | 인증 | 새 관리 터미널 생성(`spawn`) 큐 적재 |
+| `POST` | `/api/decisions/{id}/act` | 인증 | `accept_recommended`, `custom_reply`, `resolve_only` 명령 큐 적재 |
+| `POST` | `/api/terminals/{key}/send` | 인증 | 텍스트 전송 큐 적재 (`{ "text": "...", "expected_group": ..., "force": false }`) |
+| `POST` | `/api/terminals/{key}/keys` | 인증 | 1~20개 키 이름 입력 큐 적재 (`{ "keys": ["Enter"] }`) |
+| `POST` | `/api/terminals/{key}/pause` | 인증 | 터미널 일시정지 큐 적재 (`{ "reason": "..." }`) |
+| `POST` | `/api/terminals/{key}/resume` | 인증 | 터미널 재개 및 서킷 브레이커 초기화 큐 적재 |
+| `POST` | `/api/terminals/{key}/interrupt` | 인증 | `PolicyGuard` 검증 후 터미널 인터럽트 큐 적재 |
+| `POST` | `/api/terminals/{key}/close` | 인증 | `CloseGate` 검증 후 터미널 종료 큐 적재 |
+| `POST` | `/api/commands/{id}/cancel` | 인증 | `pending` 상태 명령 취소 |

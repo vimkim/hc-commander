@@ -141,7 +141,18 @@ flag = true
 [web]
 host = "0.0.0.0"
 port = 8779
+tailscale_auth = false
+tailscale_allowed_users = []
+trusted_proxy_ips = ["127.0.0.1", "::1"]
 ```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `host` | `"0.0.0.0"` | Bind address (`--host` overrides) |
+| `port` | `8779` | Bind port (`--port` overrides) |
+| `tailscale_auth` | `false` | Trust `Tailscale-User-Login` headers from `trusted_proxy_ips` |
+| `tailscale_allowed_users` | `[]` | Allowed Tailscale login names (defaults to local `tailscale status --self` owner when empty; fails closed if unknown) |
+| `trusted_proxy_ips` | `["127.0.0.1", "::1"]` | Peer proxy IPs allowed to supply `Tailscale-User-Login` |
 
 Direct `hcc web` and `hcc-web` invocations bind `[web].host` and `[web].port` (default `0.0.0.0:8779`) unless `--host` or `--port` is passed. The repository `just serve` and `just setup` (`systemd --user`) scripts pass `--host ${HOST:-0.0.0.0} --port ${PORT:-8776}` explicitly.
 

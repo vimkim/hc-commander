@@ -8,11 +8,16 @@ __all__ = ["PUBLIC_API_ROUTES", "build_openapi_spec"]
 
 PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/healthz", "Health check"),
+    ("GET", "/api/events", "Server-Sent Events stream for state and terminal updates"),
     ("GET", "/api/status", "Daemon and core status summary"),
+    ("GET", "/api/launchers", "Available interactive launchers for spawn"),
     ("GET", "/api/terminals", "Live terminals with state overlays and plugin badges"),
+    ("POST", "/api/terminals/spawn", "Queue spawning a new managed terminal"),
     ("GET", "/api/terminals/{key}/screen", "Read current screen and scrollback for a terminal"),
     ("POST", "/api/terminals/{key}/send", "Queue text input for a terminal"),
     ("POST", "/api/terminals/{key}/keys", "Queue named key presses for a terminal"),
+    ("POST", "/api/terminals/{key}/interrupt", "Queue interrupt signal for a terminal"),
+    ("POST", "/api/terminals/{key}/close", "Queue CloseGate-checked close for a terminal"),
     ("GET", "/api/decisions", "Sticky decisions list"),
     ("GET", "/api/commands", "Brokered operator command queue"),
     ("GET", "/api/audit", "Recent audit log entries"),
@@ -20,6 +25,7 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/auth/status", "Current authentication state and write-token lookup hint"),
     ("POST", "/api/auth/login", "Authenticate with write token and set session cookie"),
     ("POST", "/api/auth/logout", "Clear session cookie"),
+    ("POST", "/api/auto/mode", "Queue daemon auto-decider mode change"),
     ("POST", "/api/decisions/{id}/act", "Queue an action for a sticky decision"),
     ("POST", "/api/terminals/{key}/pause", "Queue pause for a terminal"),
     ("POST", "/api/terminals/{key}/resume", "Queue resume for a terminal"),
@@ -31,11 +37,15 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
     """Return an OpenAPI 3.1.0 document covering every public API route."""
     paths: dict[str, dict[str, Any]] = {}
     auth_required_paths = {
+        "/api/auto/mode",
+        "/api/terminals/spawn",
         "/api/decisions/{id}/act",
         "/api/terminals/{key}/send",
         "/api/terminals/{key}/keys",
         "/api/terminals/{key}/pause",
         "/api/terminals/{key}/resume",
+        "/api/terminals/{key}/close",
+        "/api/terminals/{key}/interrupt",
         "/api/commands/{id}/cancel",
     }
 
@@ -71,7 +81,12 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                 }
             ]
 
-        if route == "/api/decisions":
+        if route == "/api/events":
+            op["responses"]["200"] = {
+                "description": "Server-Sent Events stream (`connected`, `change`)",
+                "content": {"text/event-stream": {"schema": {"type": "string"}}},
+            }
+        elif route == "/api/decisions":
             op["parameters"] = [
                 {
                     "name": "status",
@@ -173,6 +188,76 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                     }
                 },
             }
+        elif route == "/api/auto/mode":
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["mode"],
+                            "properties": {
+                                "mode": {
+                                    "type": "string",
+                                    "enum": ["auto", "watch_only", "off"],
+                                }
+                            },
+                        }
+                    }
+                },
+            }
+        elif route == "/api/terminals/spawn":
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["group"],
+                            "properties": {
+                                "group": {"type": "string"},
+                                "cwd": {"type": "string"},
+                                "name": {"type": "string"},
+                                "role": {"type": "string"},
+                                "launcher": {"type": "string"},
+                                "template": {"type": "string"},
+                                "prompt": {"type": "string"},
+                                "on_existing": {
+                                    "type": "string",
+                                    "enum": ["fail", "reuse", "new"],
+                                },
+                            },
+                        }
+                    }
+                },
+            }
+        elif route == "/api/terminals/{key}/close":
+            op["requestBody"] = {
+                "required": False,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "expected_group": {"type": "string"},
+                                "force": {"type": "boolean"},
+                            },
+                        }
+                    }
+                },
+            }
+        elif route == "/api/terminals/{key}/interrupt":
+            op["requestBody"] = {
+                "required": False,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"expected_group": {"type": "string"}},
+                        }
+                    }
+                },
+            }
         elif route == "/api/terminals/{key}/pause":
             op["requestBody"] = {
                 "required": False,
@@ -194,11 +279,13 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
             "title": "hc-commander API",
             "version": version,
             "description": (
-                "Read-only status API and token-authenticated operator command queue "
+                "Read-only status API and authenticated operator command queue "
                 "for hc-commander. Read the 0600 write token on the hcc-web host "
                 "(~/.config/hc-commander/web-token, or HCC_WEB_TOKEN_PATH / --token-path) "
                 "and authenticate via POST /api/auth/login (sets an HttpOnly hcc_session cookie) "
-                "or Authorization: Bearer <token>."
+                "or Authorization: Bearer <token>. When [web].tailscale_auth = true behind a "
+                "trusted local Tailscale Serve proxy, matching Tailscale-User-Login headers "
+                "also authenticate."
             ),
         },
         "paths": paths,

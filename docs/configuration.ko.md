@@ -141,7 +141,18 @@ flag = true
 [web]
 host = "0.0.0.0"
 port = 8779
+tailscale_auth = false
+tailscale_allowed_users = []
+trusted_proxy_ips = ["127.0.0.1", "::1"]
 ```
+
+| 키 | 기본값 | 설명 |
+| --- | --- | --- |
+| `host` | `"0.0.0.0"` | 바인드 주소 (`--host`로 재정의 가능) |
+| `port` | `8779` | 바인드 포트 (`--port`로 재정의 가능) |
+| `tailscale_auth` | `false` | `trusted_proxy_ips`에서 온 `Tailscale-User-Login` 헤더 신뢰 여부 |
+| `tailscale_allowed_users` | `[]` | 허용할 Tailscale 로그인 목록 (비어 있으면 로컬 `tailscale status --self` 소유자만 허용, 확인 불가 시 fail-closed) |
+| `trusted_proxy_ips` | `["127.0.0.1", "::1"]` | `Tailscale-User-Login` 헤더를 신뢰할 로컬 프록시 피어 IP 목록 |
 
 `hcc web`이나 `hcc-web`을 직접 실행할 때는 `--host`, `--port`를 주지 않으면 `[web].host`와 `[web].port`(기본 `0.0.0.0:8779`)를 씁니다. 반면 저장소의 `just serve`와 `just setup`(`systemd --user`)은 `--host ${HOST:-0.0.0.0} --port ${PORT:-8776}`을 명시적으로 넘깁니다.
 

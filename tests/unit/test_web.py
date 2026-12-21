@@ -11,17 +11,19 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
-from hc_commander.config import CommanderConfig
+from hc_commander.config import CommanderConfig, parse_config_text
 from hc_commander.domain.models import AgentStatus, SignalBatch, SignalEntry, Target, WebEnrichment
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
 from hc_commander.web import server as web_server
 from hc_commander.web import snapshot as web_snapshot
 from hc_commander.web.auth import (
+    authenticate_request,
     ensure_web_token,
     format_display_token_path,
     format_token_read_command,
     is_authorized,
+    normalize_client_ip,
     sign_session_cookie,
 )
 from hc_commander.web.openapi import PUBLIC_API_ROUTES, build_openapi_spec
@@ -74,6 +76,12 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
         'id="screen-panel"',
         'id="screen-wide-btn"',
         'id="terminal-search"',
+        'href="/manifest.webmanifest"',
+        'navigator.serviceWorker.register("/sw.js")',
+        'id="live-dot"',
+        'id="open-spawn-btn"',
+        'id="auto-mode-select"',
+        'id="mobile-nav"',
     ):
         assert marker in index
     assert "—" not in index
@@ -606,3 +614,185 @@ def test_web_snapshot_deduplicates_badges_links_and_banners(tmp_path: Path, monk
         {"label": "PR", "url": "https://github.com/CUBRID/cubrid/pull/9290"},
         {"label": "Docs", "url": ""},
     ]
+
+
+def test_tailscale_auth_unit_and_config_parsing() -> None:
+    cfg = parse_config_text(
+        """
+[web]
+host = "0.0.0.0"
+port = 8776
+tailscale_auth = true
+tailscale_allowed_users = ["Alice@example.com"]
+trusted_proxy_ips = ["127.0.0.1", "::1"]
+"""
+    )
+    assert cfg.web.tailscale_auth is True
+    assert cfg.web.tailscale_allowed_users == ("Alice@example.com",)
+    assert cfg.web.trusted_proxy_ips == ("127.0.0.1", "::1")
+
+    assert normalize_client_ip("::ffff:127.0.0.1") == "127.0.0.1"
+
+    # Trusted proxy + allowed user authenticates with tailscale:<login> actor.
+    ok = authenticate_request(
+        {"Tailscale-User-Login": "alice@example.com", "Tailscale-User-Name": "Alice"},
+        "tok",
+        client_ip="::ffff:127.0.0.1",
+        tailscale_auth=True,
+        tailscale_allowed_users=("alice@example.com",),
+    )
+    assert ok.authenticated is True
+    assert ok.method == "tailscale"
+    assert ok.actor == "tailscale:alice@example.com"
+    assert ok.user_login == "alice@example.com"
+    assert ok.user_name == "Alice"
+
+    # Untrusted peer IP is rejected (prevents LAN spoofing).
+    spoof = authenticate_request(
+        {"Tailscale-User-Login": "alice@example.com"},
+        "tok",
+        client_ip="192.168.4.99",
+        tailscale_auth=True,
+        tailscale_allowed_users=("alice@example.com",),
+    )
+    assert spoof.authenticated is False
+
+    # Disallowed user is rejected.
+    wrong_user = authenticate_request(
+        {"Tailscale-User-Login": "mallory@example.com"},
+        "tok",
+        client_ip="127.0.0.1",
+        tailscale_auth=True,
+        tailscale_allowed_users=("alice@example.com",),
+    )
+    assert wrong_user.authenticated is False
+
+    # Empty allowlist fails closed.
+    empty_allow = authenticate_request(
+        {"Tailscale-User-Login": "alice@example.com"},
+        "tok",
+        client_ip="127.0.0.1",
+        tailscale_auth=True,
+        tailscale_allowed_users=(),
+    )
+    assert empty_allow.authenticated is False
+
+
+def test_web_tailscale_server_pwa_sse_and_control_routes(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    encoded_key = quote("core1:t1", safe="")
+    cfg = CommanderConfig()
+    server = create_server(
+        cfg,
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+        tailscale_auth=True,
+        tailscale_allowed_users=("owner@example.com",),
+        trusted_proxy_ips=("127.0.0.1", "::1"),
+    )
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+
+        # PWA assets and launchers endpoint.
+        for path, expected_ct in (
+            ("/manifest.webmanifest", "application/manifest+json"),
+            ("/sw.js", "application/javascript"),
+            ("/icon.svg", "image/svg+xml"),
+            ("/icon-192.png", "image/png"),
+            ("/icon-512.png", "image/png"),
+            ("/apple-touch-icon.png", "image/png"),
+        ):
+            with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                assert resp.status == 200
+                assert expected_ct in resp.headers.get("Content-Type", "")
+                assert len(resp.read()) > 0
+
+        with urllib.request.urlopen(f"{base}/api/launchers", timeout=5) as resp:
+            launchers_data = json.loads(resp.read().decode())
+            assert launchers_data["default"] == "claude"
+            assert "claude" in launchers_data["launchers"]
+            assert "codex" in launchers_data["launchers"]
+
+        # Unauthenticated request (no Tailscale header) fails auth.
+        with urllib.request.urlopen(f"{base}/api/auth/status", timeout=5) as resp:
+            unauth = json.loads(resp.read().decode())
+            assert unauth["authenticated"] is False
+            assert unauth["tailscale_auth_enabled"] is True
+            assert "tailscale" in unauth["auth_methods"]
+
+        # Request with allowed Tailscale-User-Login from trusted loopback proxy authenticates.
+        ts_headers = {
+            "Content-Type": "application/json",
+            "Tailscale-User-Login": "owner@example.com",
+            "Tailscale-User-Name": "Owner",
+        }
+        req_status = urllib.request.Request(
+            f"{base}/api/auth/status",
+            headers={"Tailscale-User-Login": "owner@example.com", "Tailscale-User-Name": "Owner"},
+        )
+        with urllib.request.urlopen(req_status, timeout=5) as resp:
+            authed = json.loads(resp.read().decode())
+            assert authed["authenticated"] is True
+            assert authed["auth_method"] == "tailscale"
+            assert authed["user"] == {"login": "owner@example.com", "name": "Owner"}
+
+        # Connect SSE stream and verify connected + change events.
+        with urllib.request.urlopen(f"{base}/api/events", timeout=5) as sse_resp:
+            assert "text/event-stream" in sse_resp.headers.get("Content-Type", "")
+            connected_lines = []
+            while True:
+                line = sse_resp.readline().decode("utf-8")
+                if line == "\n" or not line:
+                    break
+                connected_lines.append(line.strip())
+            assert "event: connected" in connected_lines
+
+            # Queue auto_mode, spawn, interrupt, and close via Tailscale auth.
+            for route, payload in (
+                ("/api/auto/mode", {"mode": "watch_only"}),
+                ("/api/terminals/spawn", {"group": "mobile-grp", "launcher": "claude"}),
+                (f"/api/terminals/{encoded_key}/interrupt", {"expected_group": "grp"}),
+                (f"/api/terminals/{encoded_key}/close", {"expected_group": "grp"}),
+            ):
+                req = urllib.request.Request(
+                    f"{base}{route}",
+                    data=json.dumps(payload).encode(),
+                    headers=ts_headers,
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    body = json.loads(resp.read().decode())
+                    assert body["ok"] is True
+
+            # Wait for at least one SSE change frame emitted by those commands.
+            change_lines = []
+            while True:
+                line = sse_resp.readline().decode("utf-8")
+                if not line:
+                    break
+                if line == "\n":
+                    if "event: change" in change_lines:
+                        break
+                    change_lines = []
+                    continue
+                if not line.startswith(":"):
+                    change_lines.append(line.strip())
+            assert "event: change" in change_lines
+
+        with StateRepo(state_dir / "state.db", readonly=True) as ro:
+            cmds = ro.list_commands(status=None)
+            actions = {c.action for c in cmds}
+            assert {"auto_mode", "spawn", "interrupt", "close"}.issubset(actions)
+            assert all(c.actor == "tailscale:owner@example.com" for c in cmds)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

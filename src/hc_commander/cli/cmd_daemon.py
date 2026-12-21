@@ -63,6 +63,12 @@ def register_daemon_commands(
     p_web.add_argument("--host", default=None, help="Bind host (default from config)")
     p_web.add_argument("--port", type=int, default=None, help="Bind port (default from config)")
     p_web.add_argument("--token-path", default=None, help="Write-token file path")
+    p_web.add_argument(
+        "--tailscale-auth",
+        action="store_true",
+        default=None,
+        help="Trust Tailscale-User-Login from configured trusted proxies",
+    )
 
 
 def _resolve_terminal_key(
@@ -220,4 +226,6 @@ def dispatch_web(args: argparse.Namespace) -> None:
         argv.extend(["--config", str(Path(args.config_path))])
     if args.token_path:
         argv.extend(["--token-path", args.token_path])
+    if args.tailscale_auth:
+        argv.append("--tailscale-auth")
     web_main(argv)

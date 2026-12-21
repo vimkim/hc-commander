@@ -32,6 +32,10 @@ class _FakeClient:
         self._target = target
         self.sent: list[tuple[str, str]] = []
         self.keys_sent: list[tuple[str, list[str]]] = []
+        self.interrupted: list[str] = []
+        self.killed: list[str] = []
+        self.removed: list[str] = []
+        self.spawned: list[dict[str, Any]] = []
 
     def list_terminals(self, *, all: bool = False, labels=None) -> list[Target]:
         return [self._target]
@@ -55,6 +59,34 @@ class _FakeClient:
     def keys_terminal(self, terminal: str, keys) -> dict[str, Any]:
         self.keys_sent.append((terminal, list(keys)))
         return {"turn": 2}
+
+    def interrupt_terminal(self, terminal: str, *, timeout: int | None = None) -> dict[str, Any]:
+        self.interrupted.append(terminal)
+        return {"ok": True}
+
+    def kill_terminal(self, terminal: str) -> Target:
+        self.killed.append(terminal)
+        return self._target
+
+    def rm_terminal(self, terminal: str) -> dict[str, Any]:
+        self.removed.append(terminal)
+        return {"ok": True}
+
+    def run_terminal(self, **kwargs: Any) -> Target:
+        self.spawned.append(dict(kwargs))
+        return Target(
+            core_id="core1",
+            address="t2",
+            name=kwargs.get("name"),
+            state="live",
+            cwd=str(kwargs.get("cwd") or "/tmp"),
+            labels=dict(kwargs.get("labels") or {}),
+            status=AgentStatus(state="idle"),
+            reported=True,
+        )
+
+    def doc_cas_update(self, name: str, updater, *, on=None, max_retries: int = 5):
+        return updater({}), 1
 
 
 class _Guard:
@@ -338,3 +370,79 @@ def test_process_pending_commands_resolves_if_idle_for_done_target(tmp_path: Pat
         updated = repo.list_commands(status=None)[0]
         assert updated.id == cmd.id and updated.status == "done"
         assert client.sent_if == [None]
+
+
+def test_process_pending_commands_auto_mode_spawn_interrupt_and_close(tmp_path: Path) -> None:
+    from hc_commander.domain.models import CloseAudit, CloseCheckItem
+
+    class _HoldGate:
+        gate_id = "hold:gate"
+
+        def audit_close(self, target, signals) -> CloseAudit:
+            return CloseAudit(
+                verdict="HOLD",
+                items=(CloseCheckItem(name="dirty", verdict="HOLD", detail="uncommitted"),),
+            )
+
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    client = _FakeClient(_target())
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        c_mode = repo.enqueue_command(
+            actor="tailscale:u@example.com",
+            terminal_key="__daemon__",
+            action="auto_mode",
+            payload={"mode": "watch_only"},
+        )
+        c_spawn = repo.enqueue_command(
+            actor="tailscale:u@example.com",
+            terminal_key="group:new-grp",
+            expected_group="new-grp",
+            action="spawn",
+            payload={"group": "new-grp", "launcher": "shell", "on_existing": "new"},
+        )
+        c_int = repo.enqueue_command(
+            actor="tailscale:u@example.com",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="interrupt",
+            payload={},
+        )
+        process_pending_commands(client, repo, cfg, reg)
+        by_id = {c.id: c for c in repo.list_commands(status=None)}
+        assert by_id[c_mode.id].status == "done"
+        assert repo.get_meta("watch_only") == "1"
+        assert repo.get_meta("auto_decide_enabled") == "0"
+        assert by_id[c_spawn.id].status == "done"
+        assert len(client.spawned) == 1
+        assert by_id[c_int.id].status == "done"
+        assert client.interrupted == ["t1"]
+
+        # CloseGate HOLD fails the close command unless force=True.
+        reg.register_close_gate(_HoldGate())
+        c_hold = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="close",
+            payload={"force": False},
+        )
+        process_pending_commands(client, repo, cfg, reg)
+        by_id = {c.id: c for c in repo.list_commands(status=None)}
+        assert by_id[c_hold.id].status == "failed"
+        assert "CLOSE_GATE_HOLD" in by_id[c_hold.id].error
+        assert client.killed == []
+
+        c_force = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="close",
+            payload={"force": True},
+        )
+        process_pending_commands(client, repo, cfg, reg)
+        by_id = {c.id: c for c in repo.list_commands(status=None)}
+        assert by_id[c_force.id].status == "done"
+        assert client.killed == ["t1"]
+        assert client.removed == ["t1"]

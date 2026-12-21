@@ -104,10 +104,13 @@ class PolicyConfig:
 
 @dataclass(frozen=True)
 class WebConfig:
-    """Optional web server configuration (used in Phase 2)."""
+    """Web server and optional Tailscale identity authentication settings."""
 
     host: str = "0.0.0.0"
     port: int = 8779
+    tailscale_auth: bool = False
+    tailscale_allowed_users: tuple[str, ...] = ()
+    trusted_proxy_ips: tuple[str, ...] = ("127.0.0.1", "::1")
 
 
 @dataclass(frozen=True)
@@ -279,9 +282,20 @@ def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig
     )
 
     web_raw = raw.get("web", {}) or {}
+    raw_proxies = web_raw.get("trusted_proxy_ips")
+    trusted_proxies = (
+        ("127.0.0.1", "::1")
+        if raw_proxies is None
+        else _as_str_tuple(raw_proxies, "web.trusted_proxy_ips")
+    )
     web = WebConfig(
         host=str(web_raw.get("host", "0.0.0.0")),
         port=int(web_raw.get("port", 8779)),
+        tailscale_auth=bool(web_raw.get("tailscale_auth", False)),
+        tailscale_allowed_users=_as_str_tuple(
+            web_raw.get("tailscale_allowed_users"), "web.tailscale_allowed_users"
+        ),
+        trusted_proxy_ips=trusted_proxies,
     )
 
     return CommanderConfig(
@@ -383,4 +397,7 @@ disabled = []
 [web]
 host = "0.0.0.0"
 port = 8779
+# tailscale_auth = false
+# tailscale_allowed_users = []
+# trusted_proxy_ips = ["127.0.0.1", "::1"]
 """

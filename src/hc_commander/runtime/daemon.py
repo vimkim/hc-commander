@@ -28,6 +28,7 @@ from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import resolve_script_llm_spec
 from hc_commander.runtime.decider import run_decide_cycle
 from hc_commander.runtime.ops import (
+    close_target,
     collect_signals,
     resolve_send_if_status,
     send_target,
@@ -377,6 +378,184 @@ def process_pending_commands(
                     group_key=target.group,
                     rule_id=guard.rule_id,
                     detail={"keys": keys, "command_id": cmd.id},
+                )
+                repo.mark_command(cmd.id, "done")
+                results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
+                continue
+
+            if cmd.action == "auto_mode":
+                mode = str(payload.get("mode", "")).strip()
+                if mode not in ("auto", "watch_only", "off"):
+                    raise ValueError(f"unsupported auto_mode: {mode!r}")
+                if mode == "auto":
+                    repo.set_meta("auto_decide_enabled", "1")
+                    repo.set_meta("watch_only", "0")
+                elif mode == "watch_only":
+                    repo.set_meta("auto_decide_enabled", "0")
+                    repo.set_meta("watch_only", "1")
+                else:
+                    repo.set_meta("auto_decide_enabled", "0")
+                    repo.set_meta("watch_only", "0")
+                repo.mark_command(cmd.id, "done")
+                repo.append_audit(
+                    actor=cmd.actor,
+                    action="auto_mode",
+                    outcome="ok",
+                    terminal_key=cmd.terminal_key,
+                    detail={"mode": mode, "command_id": cmd.id},
+                )
+                results.append({"id": cmd.id, "action": cmd.action, "status": "done", "mode": mode})
+                continue
+
+            if cmd.action == "spawn":
+                group = str(payload.get("group", "")).strip()
+                if not group:
+                    raise ValueError("spawn requires non-empty group")
+                cwd_val = payload.get("cwd")
+                name_val = payload.get("name")
+                role_val = str(payload.get("role") or "lead").strip() or "lead"
+                launcher_val = payload.get("launcher")
+                template_val = payload.get("template")
+                prompt_val = payload.get("prompt")
+                on_existing_val = str(payload.get("on_existing") or "fail").strip() or "fail"
+                spawn_res = spawn_target(
+                    client,
+                    repo,
+                    config,
+                    registry,
+                    group=group,
+                    cwd=(
+                        str(cwd_val).strip()
+                        if isinstance(cwd_val, str) and cwd_val.strip()
+                        else None
+                    ),
+                    name=(
+                        str(name_val).strip()
+                        if isinstance(name_val, str) and name_val.strip()
+                        else None
+                    ),
+                    role=role_val,
+                    launcher=(
+                        str(launcher_val).strip()
+                        if isinstance(launcher_val, str) and launcher_val.strip()
+                        else None
+                    ),
+                    template=(
+                        str(template_val).strip()
+                        if isinstance(template_val, str) and template_val.strip()
+                        else None
+                    ),
+                    prompt=(
+                        str(prompt_val)
+                        if isinstance(prompt_val, str) and prompt_val.strip()
+                        else None
+                    ),
+                    on_existing=on_existing_val,
+                    actor=cmd.actor,
+                )
+                repo.mark_command(cmd.id, "done")
+                results.append(
+                    {
+                        "id": cmd.id,
+                        "action": cmd.action,
+                        "status": "done",
+                        "terminal_key": spawn_res.get("terminal_key"),
+                    }
+                )
+                continue
+
+            if cmd.action == "close":
+                target = _resolve_command_target(client, cmd.terminal_key)
+                if cmd.expected_group and target.group != cmd.expected_group:
+                    raise CommanderError(
+                        "GROUP_MISMATCH",
+                        f"expected group '{cmd.expected_group}' but live group is "
+                        f"'{target.group or ''}'",
+                    )
+                force = bool(payload.get("force", False))
+                close_target(
+                    client,
+                    repo,
+                    registry,
+                    terminal=target.address,
+                    force=force,
+                    actor=cmd.actor,
+                )
+                repo.mark_command(cmd.id, "done")
+                results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
+                continue
+
+            if cmd.action == "interrupt":
+                target = _resolve_command_target(client, cmd.terminal_key)
+                if cmd.expected_group and target.group != cmd.expected_group:
+                    raise CommanderError(
+                        "GROUP_MISMATCH",
+                        f"expected group '{cmd.expected_group}' but live group is "
+                        f"'{target.group or ''}'",
+                    )
+                signals_map, _, _ = (
+                    collect_signals(registry, [target]) if registry.signals else ({}, [], [])
+                )
+                entry = signals_map.get(target.terminal_key)
+                ctx_signals = {**(entry.facts if entry is not None else {}), "actor": cmd.actor}
+                guard = evaluate_guards(
+                    registry.guards,
+                    target,
+                    text="[interrupt]",
+                    action="broker_interrupt",
+                    signals=ctx_signals,
+                )
+                if guard.verdict in ("deny", "escalate"):
+                    repo.append_audit(
+                        actor=cmd.actor,
+                        action="command_interrupt",
+                        outcome=guard.verdict,
+                        terminal_key=target.terminal_key,
+                        group_key=target.group,
+                        rule_id=guard.rule_id,
+                        detail={"reason": guard.reason},
+                    )
+                    if guard.verdict == "escalate":
+                        repo.upsert_decision(
+                            dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
+                            terminal_key=target.terminal_key,
+                            group_key=target.group,
+                            category="policy",
+                            summary=guard.reason,
+                            detail={"rule_id": guard.rule_id, "actor": cmd.actor},
+                        )
+                        _emit_notifications(
+                            registry,
+                            NotificationEvent(
+                                dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
+                                kind="policy_escalate",
+                                title=f"Policy escalation on {target.name or target.address}",
+                                summary=guard.reason,
+                                terminal_key=target.terminal_key,
+                                group_key=target.group,
+                            ),
+                        )
+                    err = f"blocked by guard '{guard.rule_id}': {guard.reason}"
+                    repo.mark_command(cmd.id, "failed", error=err)
+                    results.append(
+                        {
+                            "id": cmd.id,
+                            "action": cmd.action,
+                            "status": "failed",
+                            "rule_id": guard.rule_id,
+                            "error": err,
+                        }
+                    )
+                    continue
+                client.interrupt_terminal(target.address)
+                repo.append_audit(
+                    actor=cmd.actor,
+                    action="command_interrupt",
+                    outcome="ok",
+                    terminal_key=target.terminal_key,
+                    group_key=target.group,
+                    rule_id=guard.rule_id,
+                    detail={"command_id": cmd.id},
                 )
                 repo.mark_command(cmd.id, "done")
                 results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
