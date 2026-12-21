@@ -1359,6 +1359,8 @@ def test_web_plugin_views_and_plugin_action_routes(tmp_path: Path) -> None:
     for marker in (
         'id="view-nav"',
         'id="plugin-view-section"',
+        'id="unreg-init-all-btn"',
+        "buildUnregInitPayload",
         "renderKanbanView",
         "renderStateGraphView",
     ):

@@ -1839,6 +1839,7 @@
       let lastPluginAutoRefreshMs = 0;
       let pluginViewReqSeq = 0;
       let pluginViewInFlight = false;
+      let unregInitAllInFlight = false;
 
       let alertsEnabled = false;
       try {
@@ -4140,7 +4141,13 @@
         }).join("");
         const unregTitle = data.unregistered_title || "Unregistered Spaces";
         const unregHtml = unregistered.length
-          ? '<div class="unreg-section"><div class="section-head"><div class="section-title"><h2>' + esc(unregTitle) + '</h2><span class="count-pill">' + esc(unregistered.length) + '</span></div></div>' +
+          ? '<div class="unreg-section"><div class="section-head"><div class="section-title"><h2>' + esc(unregTitle) + '</h2><span class="count-pill">' + esc(unregistered.length) + '</span></div>' +
+            (initAction
+              ? '<button type="button" class="sm primary" id="unreg-init-all-btn"' +
+                (authenticated && !unregInitAllInFlight ? "" : ' disabled' + (authenticated ? "" : ' title="Sign in required"')) +
+                '>Track All (' + esc(unregistered.length) + ')</button>'
+              : "") +
+            '</div>' +
             '<div class="table-wrap"><table><thead><tr><th>Ticket</th><th>Space / Terminal</th><th>Status</th><th>Initial State</th><th>Action</th></tr></thead><tbody>' +
             unregistered.map(function (u, idx) {
               const st = u.effective_status || u.state || "-";
@@ -4324,23 +4331,103 @@
           });
         }
         if (initAction) {
+          function buildUnregInitPayload(item, state) {
+            return Object.assign({}, item.init_payload || {}, {
+              ticket: item.ticket,
+              state: state,
+              worktree: item.cwd || "",
+              group: item.group || "",
+              terminal_key: item.terminal_key || "",
+              space_id: (item.space_hint && item.space_hint.space_id) || ""
+            });
+          }
+
           container.querySelectorAll("[data-unreg-init]").forEach(function (btn) {
             btn.addEventListener("click", function () {
               const idx = Number(btn.getAttribute("data-unreg-init"));
               const item = unregistered[idx];
               const sel = container.querySelector('[data-unreg-state="' + idx + '"]');
               if (!item || !sel) return;
-              const initPayload = Object.assign({}, item.init_payload || {}, {
-                ticket: item.ticket,
-                state: sel.value,
-                worktree: item.cwd || "",
-                group: item.group || "",
-                terminal_key: item.terminal_key || "",
-                space_id: (item.space_hint && item.space_hint.space_id) || ""
-              });
-              executePluginAction(initAction.plugin_id, initAction.action_id, initPayload, btn);
+              executePluginAction(initAction.plugin_id, initAction.action_id, buildUnregInitPayload(item, sel.value), btn);
             });
           });
+
+          const trackAllBtn = document.getElementById("unreg-init-all-btn");
+          if (trackAllBtn) {
+            trackAllBtn.addEventListener("click", async function () {
+              if (!authenticated) {
+                openAuthPanel();
+                return;
+              }
+              if (unregInitAllInFlight) return;
+              const batch = [];
+              unregistered.forEach(function (item, idx) {
+                const sel = container.querySelector('[data-unreg-state="' + idx + '"]');
+                const chosenState = sel ? sel.value : (item.suggested_state || "IMPLEMENTING");
+                batch.push(buildUnregInitPayload(item, chosenState));
+              });
+              if (!batch.length) return;
+
+              unregInitAllInFlight = true;
+              const origLabel = trackAllBtn.textContent;
+              const rowBtns = Array.from(container.querySelectorAll("[data-unreg-init]"));
+              const rowSelects = Array.from(container.querySelectorAll("[data-unreg-state]"));
+              trackAllBtn.disabled = true;
+              rowBtns.forEach(function (b) { b.disabled = true; });
+              rowSelects.forEach(function (s) { s.disabled = true; });
+
+              let queued = 0;
+              let failed = 0;
+              const actionUrl =
+                "/api/plugins/" + encodeURIComponent(initAction.plugin_id) + "/actions/" + encodeURIComponent(initAction.action_id);
+              try {
+                for (let i = 0; i < batch.length; i++) {
+                  if (trackAllBtn.isConnected) {
+                    trackAllBtn.textContent = "Tracking " + (i + 1) + "/" + batch.length + "...";
+                  }
+                  const res = await postJson(actionUrl, batch[i]);
+                  if (res && res.ok) queued += 1;
+                  else failed += 1;
+                }
+                if (failed === 0 && queued > 0) {
+                  showToast("Queued " + queued + " track action(s)", "ok");
+                } else if (queued > 0) {
+                  showToast("Queued " + queued + " of " + batch.length + " track actions (" + failed + " failed)", "danger");
+                } else {
+                  showToast("Failed to queue track actions", "danger");
+                }
+                if (queued > 0) {
+                  const targetViewId = viewPayload.view_id;
+                  setTimeout(function () {
+                    refresh();
+                    if (activeMainView === targetViewId) {
+                      loadActivePluginView(true);
+                    }
+                  }, 1500);
+                  if (queued > 3) {
+                    setTimeout(function () {
+                      refresh();
+                      if (activeMainView === targetViewId) {
+                        loadActivePluginView(true);
+                      }
+                    }, 3500);
+                  }
+                }
+              } finally {
+                unregInitAllInFlight = false;
+                if (trackAllBtn.isConnected) {
+                  trackAllBtn.textContent = origLabel;
+                  trackAllBtn.disabled = !authenticated;
+                }
+                rowBtns.forEach(function (b) {
+                  if (b.isConnected) b.disabled = !authenticated;
+                });
+                rowSelects.forEach(function (s) {
+                  if (s.isConnected) s.disabled = false;
+                });
+              }
+            });
+          }
         }
         wireSpaceAndGraphTriggers(container);
       }
