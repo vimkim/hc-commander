@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from hc_commander.config import CommanderConfig
+from hc_commander.config import CommanderConfig, is_cwd_trusted
 from hc_commander.domain.models import (
     CloseAudit,
     CloseCheckItem,
@@ -306,19 +306,38 @@ def spawn_target(
             "terminal_key": target.terminal_key,
         }
 
+    canonical_cwd = str(Path(resolved_cwd).expanduser().resolve())
+    cwd_trusted = is_cwd_trusted(canonical_cwd, config.core.trusted_cwd_prefixes)
+
     chosen_launcher = launcher or config.core.default_launcher
     is_shell = False
     argv: list[str]
     if chosen_template:
         argv = [chosen_template, prompt] if prompt else [chosen_template]
+        if cwd_trusted:
+            env.setdefault("HCC_TRUSTED_CWD", canonical_cwd)
     else:
         plan = resolve_interactive_launcher(chosen_launcher, registry, model=model, effort=effort)
         argv = list(plan.argv)
         env.update(plan.env)
         is_shell = plan.is_shell
+        if cwd_trusted and not is_shell:
+            env.setdefault("HCC_TRUSTED_CWD", canonical_cwd)
         plugin = registry.launchers.get(chosen_launcher)
         if plugin is not None:
             plugin.pre_launch(resolved_cwd, env)
+        elif (
+            cwd_trusted
+            and chosen_launcher == "agy"
+            and not any(arg == "--settings" or arg.startswith("--settings=") for arg in argv)
+        ):
+            trusted_paths = list(dict.fromkeys([resolved_cwd, canonical_cwd]))
+            argv.extend(
+                [
+                    "--settings",
+                    json.dumps({"trustedWorkspaces": trusted_paths}, separators=(",", ":")),
+                ]
+            )
 
     if not is_shell and config.core.max_session_agents > 0:
         active_agents = _count_live_ai_agents(client)

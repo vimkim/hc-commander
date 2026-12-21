@@ -25,6 +25,7 @@ default_launcher = "claude"
 user_cooldown_seconds = 300
 max_consecutive_auto = 5
 decide_interval_seconds = 600
+trusted_cwd_prefixes = []
 ```
 
 | 키 | 기본값 | 설명 |
@@ -34,6 +35,7 @@ decide_interval_seconds = 600
 | `user_cooldown_seconds` | `300` | 사용자 활동이 기록된 뒤 자동 결정기 판단을 유예할 초 단위 시간 |
 | `max_consecutive_auto` | `5` | 한 터미널에 연속 `auto_send`를 허용하는 최대 횟수 (도달 시 서킷 브레이커 작동) |
 | `decide_interval_seconds` | `600` | `hcc daemon run`에서 주기적 자동 결정 사이클 실행 간격(초) |
+| `trusted_cwd_prefixes` | `[]` | `hcc spawn` 시 비-shell 런처에 대해 `cwd` 신뢰를 허용할 상위 디렉터리 접두사 목록(`HCC_TRUSTED_CWD`를 설정하고 내장 `agy` 런처에는 세션 한정 `--settings '{"trustedWorkspaces":[...]}'`를 전달) |
 
 `hcc spawn --launcher`에 기본 내장된 인터랙티브 런처는 다음 다섯 가지입니다.
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import glob
 import os
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ __all__ = [
     "parse_config_text",
     "load_config",
     "load_policy_fragments",
+    "is_cwd_trusted",
     "render_default_config",
 ]
 
@@ -40,6 +42,7 @@ class CoreConfig:
     user_cooldown_seconds: int = 300
     max_consecutive_auto: int = 5
     decide_interval_seconds: int = 600
+    trusted_cwd_prefixes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -199,6 +202,9 @@ def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig
         user_cooldown_seconds=int(core_raw.get("user_cooldown_seconds", 300)),
         max_consecutive_auto=int(core_raw.get("max_consecutive_auto", 5)),
         decide_interval_seconds=int(core_raw.get("decide_interval_seconds", 600)),
+        trusted_cwd_prefixes=_as_str_tuple(
+            core_raw.get("trusted_cwd_prefixes"), "core.trusted_cwd_prefixes"
+        ),
     )
 
     llm_raw = raw.get("llm", {}) or {}
@@ -322,6 +328,21 @@ def load_policy_fragments(config: CommanderConfig) -> list[str]:
     return fragments
 
 
+def is_cwd_trusted(cwd: str, prefixes: Sequence[str]) -> bool:
+    """Return True when resolved cwd falls under at least one configured prefix."""
+    if not prefixes:
+        return False
+    target = Path(cwd).expanduser().resolve()
+    for raw in prefixes:
+        cleaned = raw.strip()
+        if not cleaned:
+            continue
+        base = Path(cleaned).expanduser().resolve()
+        if target.is_relative_to(base):
+            return True
+    return False
+
+
 def render_default_config() -> str:
     """Render a clean default config.toml for `hcc config init`."""
     return """# hc-commander configuration
@@ -333,6 +354,7 @@ default_launcher = "claude"
 user_cooldown_seconds = 300
 max_consecutive_auto = 5
 decide_interval_seconds = 600
+# trusted_cwd_prefixes = []
 
 [llm]
 # "auto" tries: claude -> codex -> agy

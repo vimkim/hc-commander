@@ -25,6 +25,7 @@ default_launcher = "claude"
 user_cooldown_seconds = 300
 max_consecutive_auto = 5
 decide_interval_seconds = 600
+trusted_cwd_prefixes = []
 ```
 
 | Key | Default | Description |
@@ -34,6 +35,7 @@ decide_interval_seconds = 600
 | `user_cooldown_seconds` | `300` | Seconds to skip auto-decider triage after recorded user activity |
 | `max_consecutive_auto` | `5` | Consecutive `auto_send` actions per terminal before the circuit breaker pauses it |
 | `decide_interval_seconds` | `600` | Seconds between scheduled auto-decider cycles in `hcc daemon run` |
+| `trusted_cwd_prefixes` | `[]` | Directory prefixes under which `hcc spawn` trusts `cwd` for non-shell launchers (sets `HCC_TRUSTED_CWD` and passes session-only `--settings '{"trustedWorkspaces":[...]}'` to built-in `agy`) |
 
 Built-in interactive launchers available to `hcc spawn --launcher`:
 
