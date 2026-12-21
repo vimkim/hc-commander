@@ -27,7 +27,7 @@ from hc_commander.web.auth import (
     sign_session_cookie,
 )
 from hc_commander.web.openapi import PUBLIC_API_ROUTES, build_openapi_spec
-from hc_commander.web.server import create_server
+from hc_commander.web.server import create_server, create_servers
 
 
 def test_web_token_permissions_and_auth(tmp_path: Path) -> None:
@@ -796,3 +796,36 @@ def test_web_tailscale_server_pwa_sse_and_control_routes(tmp_path: Path) -> None
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_web_create_servers_deduplicates_and_shares_context(tmp_path: Path) -> None:
+    servers = create_servers(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1, 127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=tmp_path / "state",
+        token_path=tmp_path / "web-token",
+    )
+    try:
+        assert len(servers) == 1
+        two = create_servers(
+            CommanderConfig(),
+            PluginRegistry(),
+            host="127.0.0.1, localhost",
+            port=0,
+            socket_path=str(tmp_path / "missing.sock"),
+            state_dir=tmp_path / "state",
+            token_path=tmp_path / "web-token",
+        )
+        try:
+            assert len(two) == 2
+            assert two[0].ctx is two[1].ctx
+            assert two[0].ctx.event_hub is two[1].ctx.event_hub
+        finally:
+            for srv in two:
+                srv.server_close()
+    finally:
+        for srv in servers:
+            srv.server_close()

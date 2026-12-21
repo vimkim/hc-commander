@@ -52,7 +52,7 @@ from hc_commander.web.snapshot import (
     load_web_terminals,
 )
 
-__all__ = ["WebServerContext", "create_server", "main"]
+__all__ = ["WebServerContext", "create_server", "create_servers", "main"]
 
 _ASSETS_DIR = Path(__file__).parent / "assets"
 _DECISION_ACT_RE = re.compile(r"^/api/decisions/(\d+)/act$")
@@ -809,7 +809,18 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def create_server(
+def _parse_bind_hosts(raw_host: str) -> list[str]:
+    hosts: list[str] = []
+    seen: set[str] = set()
+    for part in raw_host.split(","):
+        cleaned = part.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            hosts.append(cleaned)
+    return hosts or ["0.0.0.0"]
+
+
+def create_servers(
     config: CommanderConfig,
     registry: PluginRegistry,
     *,
@@ -822,9 +833,10 @@ def create_server(
     tailscale_auth: bool | None = None,
     tailscale_allowed_users: Sequence[str] | None = None,
     trusted_proxy_ips: Sequence[str] | None = None,
-) -> ThreadingHTTPServer:
-    """Create a configured ThreadingHTTPServer ready to serve forever."""
-    bind_host = host if host is not None else config.web.host
+) -> list[ThreadingHTTPServer]:
+    """Create one or more ThreadingHTTPServer listeners sharing one WebServerContext."""
+    raw_host = host if host is not None else config.web.host
+    bind_hosts = _parse_bind_hosts(raw_host)
     bind_port = port if port is not None else config.web.port
     resolved_state = state_dir if state_dir is not None else default_state_dir()
     resolved_token_path = token_path if token_path is not None else default_token_path()
@@ -858,14 +870,57 @@ def create_server(
         trusted_proxy_ips=proxies,
         event_hub=event_hub,
     )
-    server = _HccHTTPServer((bind_host, bind_port), _make_handler(ctx), ctx)
-    server.daemon_threads = True
-    return server
+    handler_cls = _make_handler(ctx)
+    servers: list[ThreadingHTTPServer] = []
+    try:
+        for bind_host in bind_hosts:
+            srv = _HccHTTPServer((bind_host, bind_port), handler_cls, ctx)
+            srv.daemon_threads = True
+            servers.append(srv)
+    except Exception:
+        for srv in servers:
+            srv.server_close()
+        raise
+    return servers
+
+
+def create_server(
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    host: str | None = None,
+    port: int | None = None,
+    session: str | None = None,
+    socket_path: str | None = None,
+    state_dir: Path | None = None,
+    token_path: Path | None = None,
+    tailscale_auth: bool | None = None,
+    tailscale_allowed_users: Sequence[str] | None = None,
+    trusted_proxy_ips: Sequence[str] | None = None,
+) -> ThreadingHTTPServer:
+    """Create a configured ThreadingHTTPServer ready to serve forever."""
+    return create_servers(
+        config,
+        registry,
+        host=host,
+        port=port,
+        session=session,
+        socket_path=socket_path,
+        state_dir=state_dir,
+        token_path=token_path,
+        tailscale_auth=tailscale_auth,
+        tailscale_allowed_users=tailscale_allowed_users,
+        trusted_proxy_ips=trusted_proxy_ips,
+    )[0]
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="hcc-web", description="hc-commander status web server")
-    parser.add_argument("--host", default=None, help="Bind address (default from config: 0.0.0.0)")
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="Bind address or comma-separated addresses (e.g., 127.0.0.1,192.168.4.2)",
+    )
     parser.add_argument("--port", type=int, default=None, help="Bind port (default: 8779)")
     parser.add_argument("--session", default=None, help="herdr-core session name")
     parser.add_argument("--socket", dest="socket_path", default=None, help="hc socket path")
@@ -883,7 +938,7 @@ def main(argv: list[str] | None = None) -> None:
     config = load_config(cfg_path)
     registry = load_plugins(config)
     tok_path = Path(args.token_path).expanduser() if args.token_path else default_token_path()
-    server = create_server(
+    servers = create_servers(
         config,
         registry,
         host=args.host,
@@ -896,27 +951,43 @@ def main(argv: list[str] | None = None) -> None:
 
     stopped = False
 
+    def _shutdown_all() -> None:
+        for srv in servers:
+            srv.shutdown()
+
     def _handle_signal(signum: int, _frame: Any) -> None:
         nonlocal stopped
         if stopped:
             return
         stopped = True
         os.write(2, f"hcc-web received signal {signum}, shutting down\n".encode())
-        threading.Thread(target=server.shutdown, daemon=True).start()
+        threading.Thread(target=_shutdown_all, daemon=True).start()
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    bind_host, bind_port = server.server_address[:2]
-    sys.stderr.write(f"hcc-web listening on http://{bind_host}:{bind_port}/\n")
+    for srv in servers:
+        bind_host, bind_port = srv.server_address[:2]
+        sys.stderr.write(f"hcc-web listening on http://{bind_host}:{bind_port}/\n")
     sys.stderr.write(f"hcc-web write token: {format_display_token_path(tok_path)}\n")
     sys.stderr.flush()
+
+    extra_threads: list[threading.Thread] = []
+    for srv in servers[1:]:
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        extra_threads.append(t)
+
     try:
-        server.serve_forever()
+        servers[0].serve_forever()
     except KeyboardInterrupt:
         raise SystemExit(EXIT_SIGINT) from None
     finally:
-        server.server_close()
+        _shutdown_all()
+        for t in extra_threads:
+            t.join(timeout=2.0)
+        for srv in servers:
+            srv.server_close()
     raise SystemExit(EXIT_OK)
 
 
