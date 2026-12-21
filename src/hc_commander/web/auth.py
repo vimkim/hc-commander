@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import shlex
 from collections.abc import Mapping
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -13,6 +14,8 @@ from pathlib import Path
 __all__ = [
     "SESSION_COOKIE_NAME",
     "default_token_path",
+    "format_display_token_path",
+    "format_token_read_command",
     "ensure_web_token",
     "sign_session_cookie",
     "verify_session_cookie",
@@ -30,6 +33,29 @@ def default_token_path() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME")
     base = Path(xdg).expanduser() if xdg else Path.home() / ".config"
     return base / "hc-commander" / "web-token"
+
+
+def format_display_token_path(path: Path) -> str:
+    """Format a token path using ~ when it resides under the user's home directory."""
+    expanded = path.expanduser()
+    try:
+        resolved = expanded.resolve(strict=False)
+        home = Path.home().resolve(strict=False)
+        if resolved == home:
+            return "~"
+        rel = resolved.relative_to(home)
+        return f"~/{rel.as_posix()}"
+    except (ValueError, RuntimeError, OSError):
+        return str(expanded)
+
+
+def format_token_read_command(display_path: str) -> str:
+    """Format a shell command that prints the write token without quoting ~."""
+    if display_path == "~":
+        return "cat ~"
+    if display_path.startswith("~/"):
+        return f"cat ~/{shlex.quote(display_path[2:])}"
+    return f"cat {shlex.quote(display_path)}"
 
 
 def ensure_web_token(path: Path | None = None) -> str:

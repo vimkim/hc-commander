@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import stat
 import threading
@@ -16,7 +17,13 @@ from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
 from hc_commander.web import server as web_server
 from hc_commander.web import snapshot as web_snapshot
-from hc_commander.web.auth import ensure_web_token, is_authorized, sign_session_cookie
+from hc_commander.web.auth import (
+    ensure_web_token,
+    format_display_token_path,
+    format_token_read_command,
+    is_authorized,
+    sign_session_cookie,
+)
 from hc_commander.web.openapi import PUBLIC_API_ROUTES, build_openapi_spec
 from hc_commander.web.server import create_server
 
@@ -56,6 +63,37 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
     assert "darkMode: false" in api_docs
     index = (assets_dir / "index.html").read_text(encoding="utf-8")
     assert 'href="/api-docs"' in index
+    for marker in (
+        'id="auth-panel"',
+        'id="login-form"',
+        'id="auth-token-cmd"',
+        'id="copy-token-cmd-btn"',
+        'id="toggle-token-btn"',
+        'id="auth-feedback"',
+        'id="auth-pill"',
+    ):
+        assert marker in index
+
+
+def test_format_display_token_path_and_command(monkeypatch, tmp_path: Path) -> None:
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: fake_home)
+
+    default_like = fake_home / ".config" / "hc-commander" / "web-token"
+    disp_default = format_display_token_path(default_like)
+    assert disp_default == "~/.config/hc-commander/web-token"
+    assert format_token_read_command(disp_default) == "cat ~/.config/hc-commander/web-token"
+
+    spaced_home = fake_home / "my dir" / "web token"
+    disp_spaced = format_display_token_path(spaced_home)
+    assert disp_spaced == "~/my dir/web token"
+    assert format_token_read_command(disp_spaced) == "cat ~/'my dir/web token'"
+
+    outside = tmp_path / "etc" / "my token"
+    disp_outside = format_display_token_path(outside)
+    assert disp_outside == str(outside)
+    assert format_token_read_command(disp_outside) == f"cat '{outside}'"
 
 
 def test_web_server_read_and_authenticated_write_queue(tmp_path: Path) -> None:
@@ -357,6 +395,107 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
         assert json.loads(cmds[send_res["command_id"]].payload_json)["text"] == "echo hi"
         assert cmds[keys_res["command_id"]].action == "keys"
         assert json.loads(cmds[keys_res["command_id"]].payload_json)["keys"] == ["enter", "esc"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_web_auth_status_and_cookie_login(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    server = create_server(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+        with opener.open(f"{base}/api/auth/status", timeout=5) as resp:
+            raw_status = resp.read().decode()
+            status = json.loads(raw_status)
+        assert token not in raw_status
+        assert status["authenticated"] is False
+        assert status["token_path"] == format_display_token_path(tok_path)
+        assert status["token_command"] == format_token_read_command(status["token_path"])
+        assert status["auth_methods"] == ["cookie", "bearer"]
+        assert status["cookie_name"] == "hcc_session"
+
+        # Empty token returns 400 EMPTY_TOKEN.
+        req_empty = urllib.request.Request(
+            f"{base}/api/auth/login",
+            data=json.dumps({"token": "   "}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            opener.open(req_empty, timeout=5)
+            raise AssertionError("expected HTTP 400")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+            err_body = json.loads(exc.read().decode())
+            assert err_body["error"]["code"] == "EMPTY_TOKEN"
+
+        # Wrong token returns 401 UNAUTHORIZED.
+        req_wrong = urllib.request.Request(
+            f"{base}/api/auth/login",
+            data=json.dumps({"token": "wrong-token"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            opener.open(req_wrong, timeout=5)
+            raise AssertionError("expected HTTP 401")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+            err_body = json.loads(exc.read().decode())
+            assert err_body["error"]["code"] == "UNAUTHORIZED"
+
+        # Valid token sets HttpOnly cookie and authenticates subsequent status requests.
+        req_login = urllib.request.Request(
+            f"{base}/api/auth/login",
+            data=json.dumps({"token": token}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with opener.open(req_login, timeout=5) as resp:
+            assert resp.status == 200
+            set_cookie = resp.headers.get("Set-Cookie", "")
+            assert "hcc_session=" in set_cookie
+            assert "HttpOnly" in set_cookie
+            login_body = json.loads(resp.read().decode())
+            assert login_body == {"ok": True, "authenticated": True}
+
+        with opener.open(f"{base}/api/auth/status", timeout=5) as resp:
+            authed_status = json.loads(resp.read().decode())
+            assert authed_status["authenticated"] is True
+
+        # Logout clears cookie and returns authenticated: False.
+        req_logout = urllib.request.Request(
+            f"{base}/api/auth/logout",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with opener.open(req_logout, timeout=5) as resp:
+            assert resp.status == 200
+            logout_body = json.loads(resp.read().decode())
+            assert logout_body == {"ok": True, "authenticated": False}
+
+        with opener.open(f"{base}/api/auth/status", timeout=5) as resp:
+            after_logout = json.loads(resp.read().decode())
+            assert after_logout["authenticated"] is False
     finally:
         server.shutdown()
         server.server_close()

@@ -9,7 +9,7 @@ import re
 import signal
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,7 +24,10 @@ from hc_commander.plugins.loader import load_plugins
 from hc_commander.store.repo import StateRepo
 from hc_commander.web.auth import (
     SESSION_COOKIE_NAME,
+    default_token_path,
     ensure_web_token,
+    format_display_token_path,
+    format_token_read_command,
     is_authorized,
     sign_session_cookie,
     verify_token,
@@ -63,6 +66,7 @@ class WebServerContext:
     session: str | None
     socket_path: str | None
     token: str
+    token_path: Path = field(default_factory=default_token_path)
 
 
 def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
@@ -142,9 +146,16 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, {"ok": True, "version": __version__})
                 return
             if path == "/api/auth/status":
+                display_path = format_display_token_path(ctx.token_path)
                 self._send_json(
                     HTTPStatus.OK,
-                    {"authenticated": is_authorized(self.headers, ctx.token)},
+                    {
+                        "authenticated": is_authorized(self.headers, ctx.token),
+                        "token_path": display_path,
+                        "token_command": format_token_read_command(display_path),
+                        "auth_methods": ["cookie", "bearer"],
+                        "cookie_name": SESSION_COOKIE_NAME,
+                    },
                 )
                 return
             if path == "/api/status":
@@ -248,12 +259,24 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                     )
                     return
                 candidate = str(body.get("token", ""))
+                if not candidate.strip():
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "EMPTY_TOKEN",
+                                "message": "write token is required",
+                            },
+                        },
+                    )
+                    return
                 if not verify_token(candidate, ctx.token):
                     self._send_json(
                         HTTPStatus.UNAUTHORIZED,
                         {
                             "ok": False,
-                            "error": {"code": "UNAUTHORIZED", "message": "invalid token"},
+                            "error": {"code": "UNAUTHORIZED", "message": "invalid write token"},
                         },
                     )
                     return
@@ -518,7 +541,8 @@ def create_server(
     bind_host = host if host is not None else config.web.host
     bind_port = port if port is not None else config.web.port
     resolved_state = state_dir if state_dir is not None else default_state_dir()
-    token = ensure_web_token(token_path)
+    resolved_token_path = token_path if token_path is not None else default_token_path()
+    token = ensure_web_token(resolved_token_path)
     ctx = WebServerContext(
         config=config,
         registry=registry,
@@ -526,6 +550,7 @@ def create_server(
         session=session,
         socket_path=socket_path,
         token=token,
+        token_path=resolved_token_path,
     )
     server = ThreadingHTTPServer((bind_host, bind_port), _make_handler(ctx))
     server.daemon_threads = True
@@ -545,7 +570,7 @@ def main(argv: list[str] | None = None) -> None:
     cfg_path = Path(args.config_path).expanduser() if args.config_path else None
     config = load_config(cfg_path)
     registry = load_plugins(config)
-    tok_path = Path(args.token_path).expanduser() if args.token_path else None
+    tok_path = Path(args.token_path).expanduser() if args.token_path else default_token_path()
     server = create_server(
         config,
         registry,
@@ -571,6 +596,7 @@ def main(argv: list[str] | None = None) -> None:
 
     bind_host, bind_port = server.server_address[:2]
     sys.stderr.write(f"hcc-web listening on http://{bind_host}:{bind_port}/\n")
+    sys.stderr.write(f"hcc-web write token: {format_display_token_path(tok_path)}\n")
     sys.stderr.flush()
     try:
         server.serve_forever()

@@ -17,7 +17,7 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/commands", "Brokered operator command queue"),
     ("GET", "/api/audit", "Recent audit log entries"),
     ("GET", "/api/plugins", "Loaded plugins and diagnostics"),
-    ("GET", "/api/auth/status", "Current authentication state"),
+    ("GET", "/api/auth/status", "Current authentication state and write-token lookup hint"),
     ("POST", "/api/auth/login", "Authenticate with write token and set session cookie"),
     ("POST", "/api/auth/logout", "Clear session cookie"),
     ("POST", "/api/decisions/{id}/act", "Queue an action for a sticky decision"),
@@ -96,6 +96,8 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                     }
                 },
             }
+            op["responses"]["400"] = {"description": "Write token is missing or empty"}
+            op["responses"]["401"] = {"description": "Invalid write token"}
         elif route == "/api/decisions/{id}/act":
             op["requestBody"] = {
                 "required": True,
@@ -193,7 +195,10 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
             "version": version,
             "description": (
                 "Read-only status API and token-authenticated operator command queue "
-                "for hc-commander."
+                "for hc-commander. Read the 0600 write token on the hcc-web host "
+                "(~/.config/hc-commander/web-token, or HCC_WEB_TOKEN_PATH / --token-path) "
+                "and authenticate via POST /api/auth/login (sets an HttpOnly hcc_session cookie) "
+                "or Authorization: Bearer <token>."
             ),
         },
         "paths": paths,

@@ -252,6 +252,110 @@
       gap: 6px;
       flex-wrap: wrap;
     }
+    .auth-pill {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 3px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+    }
+    .auth-pill.auth-readonly {
+      color: var(--muted);
+    }
+    .auth-pill.auth-ok {
+      color: var(--ok);
+      border-color: var(--ok);
+    }
+    .auth-panel {
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-left: 3px solid var(--accent);
+    }
+    .auth-panel-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .auth-panel-head h2 {
+      margin: 0 0 2px;
+      font-size: 14px;
+    }
+    .auth-panel-head p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .auth-steps {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 720px) {
+      .auth-steps {
+        grid-template-columns: 1fr;
+      }
+    }
+    .auth-step {
+      padding: 10px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+    }
+    .auth-step-title {
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .cmd-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 3px;
+    }
+    .cmd-box code {
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .auth-form {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .auth-form input {
+      flex: 1 1 180px;
+      min-width: 140px;
+    }
+    .auth-feedback {
+      margin-top: 6px;
+      font-size: 12px;
+      min-height: 16px;
+    }
+    .auth-note {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    button.link-btn {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: var(--accent);
+      font-size: inherit;
+      text-decoration: underline;
+    }
+    button.link-btn:hover {
+      background: transparent;
+    }
   </style>
 </head>
 <body>
@@ -263,9 +367,9 @@
       </div>
       <div class="controls">
         <div class="auth-bar" id="auth-bar">
-          <input type="password" id="token-input" placeholder="Write token" aria-label="Write token">
-          <button id="login-btn" class="primary">Sign in</button>
-          <button id="logout-btn" style="display:none">Sign out</button>
+          <span class="auth-pill auth-readonly" id="auth-pill">Read-only</span>
+          <button type="button" id="open-login-btn" class="primary">Sign in</button>
+          <button type="button" id="logout-btn" style="display:none">Sign out</button>
         </div>
         <button id="refresh-btn">Refresh</button>
         <button id="theme-btn" type="button">Dark mode</button>
@@ -281,6 +385,40 @@
       <span>Open decisions: <strong id="st-dec">0</strong></span>
       <span>Pending commands: <strong id="st-cmd">0</strong></span>
     </div>
+
+    <section id="auth-panel" class="auth-panel" aria-label="Sign in">
+      <div class="auth-panel-head">
+        <div>
+          <h2>Sign in to enable write actions</h2>
+          <p>Viewing status and terminal screens is read-only. Sign in with the host write token to send terminal input, pause or resume terminals, act on decisions, or cancel queued commands.</p>
+        </div>
+        <button type="button" id="auth-hide-btn">Hide</button>
+      </div>
+      <div class="auth-steps">
+        <div class="auth-step">
+          <div class="auth-step-title">Step 1 — Get the token on the <span class="mono">hcc-web</span> host</div>
+          <div class="cmd-box">
+            <code id="auth-token-cmd" class="mono">cat ~/.config/hc-commander/web-token</code>
+            <button type="button" id="copy-token-cmd-btn">Copy</button>
+          </div>
+          <div class="auth-note">
+            Stored with <span class="mono">0600</span> permissions at <code id="auth-token-path" class="mono">~/.config/hc-commander/web-token</code> on the <span class="mono">hcc-web</span> host; never served over HTTP.
+          </div>
+        </div>
+        <div class="auth-step">
+          <div class="auth-step-title">Step 2 — Paste token and sign in</div>
+          <form id="login-form" class="auth-form">
+            <input type="password" id="token-input" autocomplete="off" spellcheck="false" placeholder="Paste write token" aria-label="Write token">
+            <button type="button" id="toggle-token-btn" aria-pressed="false">Show</button>
+            <button type="submit" id="login-btn" class="primary">Sign in</button>
+          </form>
+          <div id="auth-feedback" class="auth-feedback" role="status" aria-live="polite"></div>
+          <div class="auth-note">
+            Sets an <span class="mono">HttpOnly</span> session cookie (<code id="auth-cookie-name" class="mono">hcc_session</code>). API clients can also send <span class="mono">Authorization: Bearer &lt;token&gt;</span>.
+          </div>
+        </div>
+      </div>
+    </section>
 
     <div id="banners"></div>
 
@@ -410,6 +548,8 @@
   <script>
     (function () {
       let authenticated = false;
+      let authPanelHidden = false;
+      let copyResetTimer = null;
       let selectedTerminalKey = null;
       let selectedTerminalGroup = null;
       let screenTimer = null;
@@ -465,11 +605,81 @@
         return data;
       }
 
+      function setAuthFeedback(msg, cls) {
+        const el = document.getElementById("auth-feedback");
+        el.textContent = msg || "";
+        el.className = "auth-feedback" + (cls ? " " + cls : "");
+      }
+
       function renderAuth() {
-        document.getElementById("token-input").style.display = authenticated ? "none" : "";
-        document.getElementById("login-btn").style.display = authenticated ? "none" : "";
+        const pill = document.getElementById("auth-pill");
+        pill.textContent = authenticated ? "Signed in" : "Read-only";
+        pill.className = "auth-pill " + (authenticated ? "auth-ok" : "auth-readonly");
+        document.getElementById("open-login-btn").style.display = authenticated ? "none" : "";
         document.getElementById("logout-btn").style.display = authenticated ? "" : "none";
+        document.getElementById("auth-panel").style.display =
+          (authenticated || authPanelHidden) ? "none" : "block";
         updateScreenAuthControls();
+      }
+
+      function openAuthPanel() {
+        authPanelHidden = false;
+        renderAuth();
+        const panel = document.getElementById("auth-panel");
+        if (panel && typeof panel.scrollIntoView === "function") {
+          panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        document.getElementById("token-input").focus();
+      }
+
+      async function copyTokenCommand() {
+        const cmdEl = document.getElementById("auth-token-cmd");
+        const cmd = cmdEl.textContent || "";
+        const btn = document.getElementById("copy-token-cmd-btn");
+        let copied = false;
+
+        if (navigator.clipboard && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(cmd);
+            copied = true;
+          } catch (e) {
+            copied = false;
+          }
+        }
+        if (!copied) {
+          const ta = document.createElement("textarea");
+          ta.value = cmd;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            copied = document.execCommand("copy");
+          } catch (e) {
+            copied = false;
+          }
+          document.body.removeChild(ta);
+        }
+
+        if (copied) {
+          btn.textContent = "Copied";
+          if (copyResetTimer !== null) clearTimeout(copyResetTimer);
+          copyResetTimer = setTimeout(function () {
+            copyResetTimer = null;
+            btn.textContent = "Copy";
+          }, 1800);
+          return;
+        }
+
+        if (window.getSelection && document.createRange) {
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(cmdEl);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        setAuthFeedback("Press Ctrl+C to copy", "state-warn");
       }
 
       function updateScreenAuthControls() {
@@ -479,9 +689,12 @@
         document.querySelectorAll("[data-send-key]").forEach(function (btn) {
           btn.disabled = disabled;
         });
-        document.getElementById("screen-auth-note").textContent = authenticated
-          ? ""
-          : "Sign in to send input";
+        const note = document.getElementById("screen-auth-note");
+        if (authenticated) {
+          note.textContent = "";
+        } else {
+          note.innerHTML = '<button type="button" class="link-btn" data-open-signin="1">Sign in to send input</button>';
+        }
       }
 
       function setScreenFeedback(msg, cls) {
@@ -657,21 +870,76 @@
         });
       });
 
-      document.getElementById("login-btn").addEventListener("click", async function () {
-        const token = document.getElementById("token-input").value.trim();
-        if (!token) return;
-        const res = await postJson("/api/auth/login", { token: token });
-        if (res && res.authenticated) {
+      document.getElementById("open-login-btn").addEventListener("click", openAuthPanel);
+      document.getElementById("auth-hide-btn").addEventListener("click", function () {
+        authPanelHidden = true;
+        renderAuth();
+      });
+      document.getElementById("copy-token-cmd-btn").addEventListener("click", copyTokenCommand);
+      document.getElementById("toggle-token-btn").addEventListener("click", function () {
+        const input = document.getElementById("token-input");
+        const btn = document.getElementById("toggle-token-btn");
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        btn.textContent = show ? "Hide" : "Show";
+        btn.setAttribute("aria-pressed", show ? "true" : "false");
+      });
+      document.addEventListener("click", function (ev) {
+        const trigger = ev.target && ev.target.closest ? ev.target.closest("[data-open-signin]") : null;
+        if (trigger) {
+          openAuthPanel();
+        }
+      });
+
+      document.getElementById("login-form").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const input = document.getElementById("token-input");
+        const submitBtn = document.getElementById("login-btn");
+        const token = input.value.trim();
+        if (!token) {
+          setAuthFeedback("Paste the write token before signing in.", "state-danger");
+          input.focus();
+          return;
+        }
+        submitBtn.disabled = true;
+        setAuthFeedback("Signing in...", "muted");
+        try {
+          const res = await fetch("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: token })
+          });
+          const data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.authenticated) {
+            setAuthFeedback(
+              (data.error && data.error.message) || ("Sign in failed: " + res.status),
+              "state-danger"
+            );
+            input.focus();
+            return;
+          }
           authenticated = true;
-          document.getElementById("token-input").value = "";
+          authPanelHidden = false;
+          input.value = "";
+          input.type = "password";
+          const toggleBtn = document.getElementById("toggle-token-btn");
+          toggleBtn.textContent = "Show";
+          toggleBtn.setAttribute("aria-pressed", "false");
+          setAuthFeedback("");
           renderAuth();
           await refresh();
+        } catch (err) {
+          setAuthFeedback("Sign in error: " + err, "state-danger");
+        } finally {
+          submitBtn.disabled = false;
         }
       });
 
       document.getElementById("logout-btn").addEventListener("click", async function () {
         await postJson("/api/auth/logout", {});
         authenticated = false;
+        authPanelHidden = false;
+        setAuthFeedback("Signed out. Switched back to read-only mode.", "muted");
         renderAuth();
         await refresh();
       });
@@ -691,6 +959,15 @@
         ]);
 
         authenticated = Boolean(authRes.authenticated);
+        if (authRes.token_path) {
+          document.getElementById("auth-token-path").textContent = authRes.token_path;
+        }
+        if (authRes.token_command) {
+          document.getElementById("auth-token-cmd").textContent = authRes.token_command;
+        }
+        if (authRes.cookie_name) {
+          document.getElementById("auth-cookie-name").textContent = authRes.cookie_name;
+        }
         renderAuth();
 
         const auto = statusRes.auto || {};
@@ -730,7 +1007,7 @@
             ? (t.paused
                 ? '<button data-resume="' + esc(t.terminal_key) + '">Resume</button>'
                 : '<button data-pause="' + esc(t.terminal_key) + '">Pause</button>')
-            : '<span class="muted">Sign in</span>');
+            : '<button type="button" class="link-btn" data-open-signin="1">Sign in</button>');
           const rowCls = (selectedTerminalKey && t.terminal_key === selectedTerminalKey) ? ' class="selected"' : "";
           return '<tr data-term-key="' + esc(t.terminal_key) + '"' + rowCls + '>' +
             '<td class="mono">' + esc(t.address) + '</td>' +
@@ -745,7 +1022,9 @@
         const decs = decRes.decisions || [];
         document.getElementById("decisions-empty").style.display = decs.length ? "none" : "block";
         document.getElementById("decisions-body").innerHTML = decs.map(function (d) {
-          let actHtml = '<span class="muted">' + (d.status === "open" ? "Sign in" : "-") + '</span>';
+          let actHtml = d.status === "open"
+            ? '<button type="button" class="link-btn" data-open-signin="1">Sign in</button>'
+            : '<span class="muted">-</span>';
           if (authenticated && d.status === "open") {
             actHtml =
               (d.recommendation ? '<button class="primary" data-dec-accept="' + d.id + '">Accept</button> ' : "") +
