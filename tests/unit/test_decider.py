@@ -428,3 +428,64 @@ def test_reconcile_edge_cases_and_preservations(tmp_path: Path) -> None:
         )
         assert res_reopen == []
         assert any(d.id == d_legacy.id for d in repo.list_decisions(status="open"))
+
+
+def test_decider_retriggers_guard_reopens_auto_resolved_decision(tmp_path: Path) -> None:
+    cfg = CommanderConfig(core=CoreConfig(max_consecutive_auto=3, user_cooldown_seconds=0))
+    reg = PluginRegistry()
+    reg.register_policy_guard(_DenyGuard())
+    t1_turn1 = _FakeClient([_target(status="done", turn=1)], screen="turn 1 >")
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        res1 = run_decide_cycle(
+            t1_turn1,
+            repo,
+            cfg,
+            reg,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "send",
+                            "summary": "Wants deploy 1",
+                            "reply_prompt": "run deploy",
+                        }
+                    ]
+                }
+            ),
+        )
+        assert res1["outcomes"][0]["outcome"] == "guard_escalated"
+        first_id = res1["outcomes"][0]["decision_id"]
+
+        # Direct reply resolves and unpauses on turn 2.
+        t1_turn2_work = _FakeClient([_target(status="working", turn=2)], screen="working >")
+        reconcile_terminal_activity(t1_turn2_work, repo)
+        assert repo.list_decisions(status="open") == []
+
+        # Same guard triggers again on turn 2 (done): must reopen the decision.
+        t1_turn2_done = _FakeClient([_target(status="done", turn=2)], screen="turn 2 done >")
+        res2 = run_decide_cycle(
+            t1_turn2_done,
+            repo,
+            cfg,
+            reg,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "send",
+                            "summary": "Wants deploy 2",
+                            "reply_prompt": "run deploy again",
+                        }
+                    ]
+                }
+            ),
+        )
+        assert res2["outcomes"][0]["outcome"] == "guard_escalated"
+        open_decs = repo.list_decisions(status="open")
+        assert len(open_decs) == 1
+        assert open_decs[0].id == first_id
+        assert open_decs[0].terminal_turn == 2
+        assert open_decs[0].terminal_status == "done"

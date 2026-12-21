@@ -560,6 +560,7 @@ def run_decide_cycle(
                     detail={"reason": "decider chose send without reply_prompt"},
                     terminal_turn=target.turn,
                     terminal_status=target.effective_status,
+                    reopen=True,
                 )
                 outcomes.append(
                     {
@@ -596,6 +597,7 @@ def run_decide_cycle(
                     detail={"rule_id": guard.rule_id, "verdict": guard.verdict},
                     terminal_turn=target.turn,
                     terminal_status=target.effective_status,
+                    reopen=True,
                 )
                 warnings.extend(
                     _emit_notifications(
@@ -718,6 +720,7 @@ def run_decide_cycle(
                     detail={"consecutive": breaker.consecutive},
                     terminal_turn=expected_turn,
                     terminal_status=expected_status,
+                    reopen=True,
                 )
                 warnings.extend(
                     _emit_notifications(
@@ -761,6 +764,7 @@ def run_decide_cycle(
                 detail={"next_step": item.get("next_step", "")},
                 terminal_turn=target.turn,
                 terminal_status=target.effective_status,
+                reopen=True,
             )
             warnings.extend(
                 _emit_notifications(

@@ -777,6 +777,19 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                             payload={"decision_id": dec_id, "note": message or "resolved via web"},
                         )
                     else:
+                        if not target_dec.terminal_key.strip():
+                            self._send_json(
+                                HTTPStatus.BAD_REQUEST,
+                                {
+                                    "ok": False,
+                                    "error": {
+                                        "code": "NO_TARGET_TERMINAL",
+                                        "message": "decision is not linked to a terminal; "
+                                        "use resolve_only",
+                                    },
+                                },
+                            )
+                            return
                         text = message or target_dec.recommendation
                         if not text:
                             self._send_json(

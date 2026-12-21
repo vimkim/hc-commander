@@ -2191,6 +2191,7 @@
           const meta = terminalDisplayMeta(d.terminal_key);
           const groupHint = meta.sub || (d.group_key ? d.group_key : "");
           const isOpen = d.status === "open";
+          const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
           const isSelected = selectedTerminalKey && d.terminal_key === selectedTerminalKey;
           const itemClasses = [
             "decision-item",
@@ -2206,15 +2207,15 @@
           if (isOpen) {
             if (authenticated) {
               actHtml =
-                (d.recommendation ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '">Accept</button>' : "") +
-                '<button type="button" class="sm" data-dec-reply="' + d.id + '">Reply</button>' +
+                (hasTerminal && d.recommendation ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '">Accept</button>' : "") +
+                (hasTerminal ? '<button type="button" class="sm" data-dec-reply="' + d.id + '">Reply</button>' : "") +
                 '<button type="button" class="sm" data-dec-resolve="' + d.id + '">Resolve</button>';
             } else {
               actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
             }
           }
 
-          const showReply = authenticated && isOpen && activeReplyDecisionId === d.id;
+          const showReply = authenticated && isOpen && hasTerminal && activeReplyDecisionId === d.id;
           const draftVal = replyDrafts[d.id] || "";
           const replyBox = showReply
             ? '<div class="reply-composer" data-reply-box="' + d.id + '">' +

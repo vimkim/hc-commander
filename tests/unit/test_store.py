@@ -110,3 +110,59 @@ def test_store_v3_terminal_turn_and_reopen_pinning(tmp_path: Path) -> None:
         assert reopened.status == "open"
         assert reopened.terminal_turn == 5
         assert reopened.terminal_status == "idle"
+
+
+def test_store_upsert_decision_reopen_flag(tmp_path: Path) -> None:
+    db_path = tmp_path / "state.db"
+    with StateRepo(db_path) as repo:
+        dec = repo.upsert_decision(
+            dedupe_key="guard:rule1:c:t1",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Blocked once",
+            terminal_turn=1,
+            terminal_status="done",
+            reopen=True,
+        )
+        repo.update_decision_status(dec.id, "resolve", note="auto-resolved")
+
+        # Default reopen=False leaves resolved row resolved (e.g. repeating watcher).
+        kept = repo.upsert_decision(
+            dedupe_key="guard:rule1:c:t1",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Blocked again",
+            terminal_turn=2,
+            terminal_status="idle",
+        )
+        assert kept.status == "resolved"
+
+        # Active escalation reopen=True reopens row and updates snapshot.
+        reopened = repo.upsert_decision(
+            dedupe_key="guard:rule1:c:t1",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Blocked again",
+            terminal_turn=2,
+            terminal_status="idle",
+            reopen=True,
+        )
+        assert reopened.id == dec.id
+        assert reopened.status == "open"
+        assert reopened.resolution_note == ""
+        assert reopened.resolved_at is None
+        assert reopened.terminal_turn == 2
+        assert reopened.terminal_status == "idle"
+
+        # Already-open row preserves its original terminal_turn and terminal_status.
+        still_open = repo.upsert_decision(
+            dedupe_key="guard:rule1:c:t1",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Blocked still",
+            terminal_turn=9,
+            terminal_status="working",
+            reopen=True,
+        )
+        assert still_open.terminal_turn == 2
+        assert still_open.terminal_status == "idle"

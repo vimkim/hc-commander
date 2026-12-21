@@ -491,6 +491,7 @@ def send_target(
                 detail={"rule_id": guard.rule_id, "actor": actor},
                 terminal_turn=target.turn,
                 terminal_status=target.effective_status,
+                reopen=True,
             )
             _emit_notifications(
                 registry,

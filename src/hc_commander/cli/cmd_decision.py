@@ -83,6 +83,11 @@ def dispatch_decision(args: argparse.Namespace) -> tuple[str, Any]:
                     payload={"decision_id": dec.id, "note": args.message or "resolved via cli"},
                 )
             else:
+                if not dec.terminal_key.strip():
+                    raise CommanderError(
+                        "NO_TARGET_TERMINAL",
+                        "decision is not linked to a terminal; use --action resolve",
+                    )
                 text = args.message or dec.recommendation
                 if not text:
                     raise CommanderError(

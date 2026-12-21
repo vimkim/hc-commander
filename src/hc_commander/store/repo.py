@@ -274,29 +274,60 @@ class StateRepo:
         detail: dict[str, Any] | None = None,
         terminal_turn: int | None = None,
         terminal_status: str = "",
+        reopen: bool = False,
     ) -> DecisionRecord:
         now = utc_now_iso()
         detail_json = json.dumps(to_jsonable(detail or {}), separators=(",", ":"))
-        self._conn.execute(
+        if reopen:
+            conflict_sql = """
+                ON CONFLICT(dedupe_key) DO UPDATE SET
+                    terminal_key = excluded.terminal_key,
+                    group_key = excluded.group_key,
+                    category = excluded.category,
+                    summary = excluded.summary,
+                    recommendation = excluded.recommendation,
+                    detail_json = excluded.detail_json,
+                    status = 'open',
+                    resolution_note = CASE
+                        WHEN decisions.status != 'open' THEN ''
+                        ELSE decisions.resolution_note
+                    END,
+                    resolved_at = NULL,
+                    updated_at = excluded.updated_at,
+                    terminal_turn = CASE
+                        WHEN decisions.status != 'open' THEN excluded.terminal_turn
+                        ELSE COALESCE(decisions.terminal_turn, excluded.terminal_turn)
+                    END,
+                    terminal_status = CASE
+                        WHEN decisions.status != 'open' THEN excluded.terminal_status
+                        WHEN decisions.terminal_status != '' THEN decisions.terminal_status
+                        ELSE excluded.terminal_status
+                    END
             """
+        else:
+            conflict_sql = """
+                ON CONFLICT(dedupe_key) DO UPDATE SET
+                    terminal_key = excluded.terminal_key,
+                    group_key = excluded.group_key,
+                    category = excluded.category,
+                    summary = excluded.summary,
+                    recommendation = excluded.recommendation,
+                    detail_json = excluded.detail_json,
+                    updated_at = excluded.updated_at,
+                    terminal_turn = COALESCE(decisions.terminal_turn, excluded.terminal_turn),
+                    terminal_status = CASE
+                        WHEN decisions.terminal_status != '' THEN decisions.terminal_status
+                        ELSE excluded.terminal_status
+                    END
+            """
+        self._conn.execute(
+            f"""
             INSERT INTO decisions (
                 dedupe_key, terminal_key, group_key, category, summary,
                 recommendation, detail_json, status, resolution_note,
                 created_at, updated_at, terminal_turn, terminal_status
             ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?, ?, ?)
-            ON CONFLICT(dedupe_key) DO UPDATE SET
-                terminal_key = excluded.terminal_key,
-                group_key = excluded.group_key,
-                category = excluded.category,
-                summary = excluded.summary,
-                recommendation = excluded.recommendation,
-                detail_json = excluded.detail_json,
-                updated_at = excluded.updated_at,
-                terminal_turn = COALESCE(decisions.terminal_turn, excluded.terminal_turn),
-                terminal_status = CASE
-                    WHEN decisions.terminal_status != '' THEN decisions.terminal_status
-                    ELSE excluded.terminal_status
-                END
+            {conflict_sql}
             """,
             (
                 dedupe_key,

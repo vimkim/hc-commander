@@ -138,6 +138,7 @@ def _guarded_dispatch(
                 detail={"rule_id": guard.rule_id, "actor": actor},
                 terminal_turn=target.turn,
                 terminal_status=target.effective_status,
+                reopen=True,
             )
             _emit_notifications(
                 registry,
@@ -342,6 +343,7 @@ def process_pending_commands(
                             detail={"rule_id": guard.rule_id, "actor": cmd.actor, "keys": keys},
                             terminal_turn=target.turn,
                             terminal_status=target.effective_status,
+                            reopen=True,
                         )
                         _emit_notifications(
                             registry,
@@ -522,6 +524,7 @@ def process_pending_commands(
                             detail={"rule_id": guard.rule_id, "actor": cmd.actor},
                             terminal_turn=target.turn,
                             terminal_status=target.effective_status,
+                            reopen=True,
                         )
                         _emit_notifications(
                             registry,

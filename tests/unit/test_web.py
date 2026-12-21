@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import http.cookiejar
 import json
 import stat
@@ -11,8 +12,18 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
+import pytest
+
+from hc_commander.cli.cmd_decision import dispatch_decision
 from hc_commander.config import CommanderConfig, parse_config_text
-from hc_commander.domain.models import AgentStatus, SignalBatch, SignalEntry, Target, WebEnrichment
+from hc_commander.domain.models import (
+    AgentStatus,
+    CommanderError,
+    SignalBatch,
+    SignalEntry,
+    Target,
+    WebEnrichment,
+)
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
 from hc_commander.web import server as web_server
@@ -1023,3 +1034,93 @@ def test_vapid_encryption_jwt_and_push_routes(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_decision_act_rejects_terminal_less_accept_and_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    state_dir = tmp_path / "state" / "hc-commander"
+    tok_path = tmp_path / "web-token"
+    with StateRepo(state_dir / "state.db") as repo:
+        dec = repo.upsert_decision(
+            dedupe_key="ops:unit-down",
+            terminal_key="",
+            group_key=None,
+            category="ops_health",
+            summary="Service inactive",
+            recommendation="Run systemctl --user status unit",
+        )
+
+    server = create_server(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+
+        for action, extra in (
+            ("accept_recommended", {}),
+            ("custom_reply", {"message": "hello"}),
+        ):
+            req = urllib.request.Request(
+                f"{base}/api/decisions/{dec.id}/act",
+                data=json.dumps({"action": action, **extra}).encode(),
+                headers=headers,
+                method="POST",
+            )
+            with pytest.raises(urllib.error.HTTPError) as exc_info:
+                urllib.request.urlopen(req, timeout=5)
+            assert exc_info.value.code == 400
+            err_body = json.loads(exc_info.value.read().decode())
+            assert err_body["error"]["code"] == "NO_TARGET_TERMINAL"
+
+        req_res = urllib.request.Request(
+            f"{base}/api/decisions/{dec.id}/act",
+            data=json.dumps({"action": "resolve_only"}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_res, timeout=5) as resp:
+            res_body = json.loads(resp.read().decode())
+            assert res_body["ok"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    # CLI decision act must mirror the same guard.
+    with pytest.raises(CommanderError) as cli_exc:
+        dispatch_decision(
+            argparse.Namespace(
+                decision_cmd="act",
+                decision_id=dec.id,
+                action="accept",
+                message="",
+                actor="user",
+            )
+        )
+    assert cli_exc.value.code == "NO_TARGET_TERMINAL"
+
+    kind, payload = dispatch_decision(
+        argparse.Namespace(
+            decision_cmd="act",
+            decision_id=dec.id,
+            action="resolve",
+            message="checked",
+            actor="user",
+        )
+    )
+    assert kind == "decision_act"
+    assert payload["queued"] is True
+    assert payload["command"]["action"] == "decision_resolve"
