@@ -27,7 +27,12 @@ from hc_commander.domain.policy import evaluate_guards
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import resolve_script_llm_spec
 from hc_commander.runtime.decider import run_decide_cycle
-from hc_commander.runtime.ops import collect_signals, send_target, spawn_target
+from hc_commander.runtime.ops import (
+    collect_signals,
+    resolve_send_if_status,
+    send_target,
+    spawn_target,
+)
 from hc_commander.store.repo import StateRepo, utc_now_iso
 from hc_commander.transport.hc_client import HcClient
 
@@ -157,7 +162,7 @@ def _guarded_dispatch(
     client.send_terminal(
         target.address,
         final_text,
-        if_status=if_status,
+        if_status=resolve_send_if_status(target, if_status),
         force=force,
     )
     repo.append_audit(

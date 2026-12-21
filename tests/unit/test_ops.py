@@ -9,7 +9,7 @@ from typing import Any
 from hc_commander.config import CommanderConfig, CoreConfig, is_cwd_trusted, parse_config_text
 from hc_commander.domain.models import AgentStatus, CapacityResult, LaunchPlan, Target
 from hc_commander.plugins.api import PluginRegistry
-from hc_commander.runtime.ops import spawn_target
+from hc_commander.runtime.ops import resolve_send_if_status, send_target, spawn_target
 from hc_commander.store.repo import StateRepo
 
 
@@ -224,3 +224,64 @@ def test_spawn_target_passes_trusted_cwd_to_plugin_pre_launch(tmp_path: Path) ->
     assert plugin.seen[0][1]["HCC_TRUSTED_CWD"] == str(work.resolve())
     assert client.last_env["FROM_PLUGIN"] == str(work.resolve())
     assert "--settings" not in client.last_argv
+
+
+def test_send_target_clears_if_idle_only_when_reported_done(tmp_path: Path) -> None:
+    class _FakeSendClient:
+        core_id = "core1"
+
+        def __init__(self, target: Target) -> None:
+            self._target = target
+            self.sent: list[tuple[str, str, str | None]] = []
+
+        def list_terminals(self, *, all: bool = False, labels=None) -> list[Target]:
+            return [self._target]
+
+        def get_terminal(self, terminal: str) -> Target:
+            return self._target
+
+        def send_terminal(
+            self,
+            terminal: str,
+            text: str,
+            *,
+            if_status: str | None = None,
+            force: bool = False,
+            wait: bool = False,
+            timeout: int | None = None,
+        ) -> dict[str, Any]:
+            self.sent.append((terminal, text, if_status))
+            return {"turn": 2, "started": True}
+
+    def _make_target(status: str, *, reported: bool = True) -> Target:
+        return Target(
+            core_id="core1",
+            address="t1",
+            name="t1",
+            state="live",
+            cwd=str(tmp_path),
+            labels={"hcc.managed": "1", "hcc.group": "grp"},
+            status=AgentStatus(state=status),
+            reported=reported,
+        )
+
+    assert resolve_send_if_status(_make_target("done", reported=True), "idle") is None
+    assert resolve_send_if_status(_make_target("done", reported=False), "idle") == "idle"
+    assert resolve_send_if_status(_make_target("idle", reported=True), "idle") == "idle"
+    assert resolve_send_if_status(_make_target("working", reported=True), "idle") == "idle"
+    assert resolve_send_if_status(_make_target("done", reported=True), "working") == "working"
+
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    with StateRepo(tmp_path / "state.db") as repo:
+        c_done = _FakeSendClient(_make_target("done", reported=True))
+        send_target(c_done, repo, cfg, reg, terminal="t1", text="hi", if_status="idle")
+        assert c_done.sent == [("t1", "hi", None)]
+
+        c_idle = _FakeSendClient(_make_target("idle", reported=True))
+        send_target(c_idle, repo, cfg, reg, terminal="t1", text="hi", if_status="idle")
+        assert c_idle.sent == [("t1", "hi", "idle")]
+
+        c_work = _FakeSendClient(_make_target("working", reported=True))
+        send_target(c_work, repo, cfg, reg, terminal="t1", text="hi", if_status="idle")
+        assert c_work.sent == [("t1", "hi", "idle")]

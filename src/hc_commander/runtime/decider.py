@@ -25,7 +25,7 @@ from hc_commander.domain.triage import (
 )
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import invoke_script_llm, resolve_script_llm_spec
-from hc_commander.runtime.ops import collect_signals
+from hc_commander.runtime.ops import collect_signals, resolve_send_if_status
 from hc_commander.store.repo import StateRepo, utc_now_iso
 from hc_commander.transport.hc_client import HcClient
 
@@ -507,7 +507,7 @@ def run_decide_cycle(
                 client.send_terminal(
                     live.address,
                     final_text,
-                    if_status="idle" if live.reported else None,
+                    if_status=resolve_send_if_status(live, "idle" if live.reported else None),
                 )
             except Exception as exc:
                 repo.append_audit(

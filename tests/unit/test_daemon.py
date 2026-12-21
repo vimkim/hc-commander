@@ -290,3 +290,51 @@ def test_process_pending_commands_keys_action(tmp_path: Path) -> None:
         assert by_id[c_ws.id].status == "failed"
         assert client.keys_sent == [("t1", ["enter", "ctrl+c"])]
         assert "web" in guard.seen_actors
+
+
+def test_process_pending_commands_resolves_if_idle_for_done_target(tmp_path: Path) -> None:
+    class _IfCaptureClient(_FakeClient):
+        def __init__(self, target: Target) -> None:
+            super().__init__(target)
+            self.sent_if: list[str | None] = []
+
+        def send_terminal(
+            self,
+            terminal: str,
+            text: str,
+            *,
+            if_status: str | None = None,
+            force: bool = False,
+            wait: bool = False,
+            timeout: int | None = None,
+        ) -> dict[str, Any]:
+            self.sent_if.append(if_status)
+            return super().send_terminal(
+                terminal, text, if_status=if_status, force=force, wait=wait, timeout=timeout
+            )
+
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    done_target = Target(
+        core_id="core1",
+        address="t1",
+        name="t1",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "lead"},
+        status=AgentStatus(state="done"),
+        reported=True,
+    )
+    client = _IfCaptureClient(done_target)
+    with StateRepo(tmp_path / "state.db") as repo:
+        cmd = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="send",
+            payload={"text": "resume", "if_status": "idle"},
+        )
+        process_pending_commands(client, repo, cfg, reg)
+        updated = repo.list_commands(status=None)[0]
+        assert updated.id == cmd.id and updated.status == "done"
+        assert client.sent_if == [None]

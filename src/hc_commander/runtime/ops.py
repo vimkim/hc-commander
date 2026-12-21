@@ -34,6 +34,7 @@ __all__ = [
     "get_status",
     "find_targets",
     "spawn_target",
+    "resolve_send_if_status",
     "send_target",
     "close_target",
     "handoff_write",
@@ -423,6 +424,18 @@ def spawn_target(
     }
 
 
+def resolve_send_if_status(target: Target, if_status: str | None) -> str | None:
+    """Adjust CAS if_status for herdr-core when a reported terminal is already done.
+
+    herdr-core's terminal.send only accepts `if="idle"` or `if="working"`, rejecting
+    `"done"` with `"<addr> is done, not idle"` even though `"done"` is a turn-finished
+    ready-for-input state. Keep `"idle"` for `"idle"`, `"working"`, `"blocked"`, etc.
+    """
+    if if_status == "idle" and target.reported and target.effective_status == "done":
+        return None
+    return if_status
+
+
 def send_target(
     client: HcClient,
     repo: StateRepo,
@@ -517,7 +530,7 @@ def send_target(
     result = client.send_terminal(
         target.address,
         final_text,
-        if_status=if_status,
+        if_status=resolve_send_if_status(target, if_status),
         force=force,
         wait=wait,
         timeout=timeout,

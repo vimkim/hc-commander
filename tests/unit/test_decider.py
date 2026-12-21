@@ -203,3 +203,31 @@ def test_archive_stale_decisions(tmp_path: Path) -> None:
         assert [d.dedupe_key for d in open_decs] == ["d-recent"]
         assert [d.dedupe_key for d in dismissed] == ["d-old"]
         assert dismissed[0].resolution_note == "auto-archived: terminal closed"
+
+
+def test_decider_send_clears_if_idle_when_live_terminal_is_done(tmp_path: Path) -> None:
+    cfg = CommanderConfig(core=CoreConfig(max_consecutive_auto=3))
+    reg = PluginRegistry()
+    client = _FakeClient([_target(status="done", turn=1)], screen="finished >")
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        res = run_decide_cycle(
+            client,
+            repo,
+            cfg,
+            reg,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "send",
+                            "summary": "Continue",
+                            "reply_prompt": "next step",
+                        }
+                    ]
+                }
+            ),
+        )
+    assert res["outcomes"][0]["outcome"] == "sent"
+    assert client.sent == [("t1", "next step", None)]
