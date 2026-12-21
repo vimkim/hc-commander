@@ -148,13 +148,13 @@ trusted_proxy_ips = ["127.0.0.1", "::1"]
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `host` | `"0.0.0.0"` | Bind address (`--host` overrides) |
+| `host` | `"0.0.0.0"` | Bind address or comma-separated addresses such as `"127.0.0.1,192.168.4.2"` (`--host` overrides) |
 | `port` | `8779` | Bind port (`--port` overrides) |
 | `tailscale_auth` | `false` | Trust `Tailscale-User-Login` headers from `trusted_proxy_ips` |
 | `tailscale_allowed_users` | `[]` | Allowed Tailscale login names (defaults to local `tailscale status --self` owner when empty; fails closed if unknown) |
 | `trusted_proxy_ips` | `["127.0.0.1", "::1"]` | Peer proxy IPs allowed to supply `Tailscale-User-Login` |
 
-Direct `hcc web` and `hcc-web` invocations bind `[web].host` and `[web].port` (default `0.0.0.0:8779`) unless `--host` or `--port` is passed. The repository `just serve` and `just setup` (`systemd --user`) scripts pass `--host ${HOST:-0.0.0.0} --port ${PORT:-8776}` explicitly.
+Direct `hcc web` and `hcc-web` invocations bind `[web].host` and `[web].port` (default `0.0.0.0:8779`) unless `--host` or `--port` is passed. `just setup` reads `[web].host` and `[web].port` from `config.toml` when `HOST`/`PORT` are unset (falling back to `0.0.0.0` and `8776`).
 
 ## Environment variables
 
@@ -163,6 +163,7 @@ Direct `hcc web` and `hcc-web` invocations bind `[web].host` and `[web].port` (d
 | `HCC_CONFIG_PATH` | Override path to `config.toml` |
 | `HCC_STATE_DIR` | Override state directory holding `state.db` and `daemon.lock` |
 | `HCC_WEB_TOKEN_PATH` | Override path to the `0600` web write token |
+| `HCC_VAPID_PATH` | Override path to the `0600` VAPID Web Push keypair JSON (`~/.config/hc-commander/vapid.json`) |
 | `HC_SESSION` | Default `herdr-core` session name when `--session` is omitted |
 | `HC_SOCKET` | Explicit `herdr-core` Unix socket path when `--socket` is omitted |
 | `HC_TERMINAL_ID` | Fallback `from_terminal` ID used by `hcc handoff write` |

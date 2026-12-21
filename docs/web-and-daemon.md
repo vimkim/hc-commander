@@ -39,27 +39,28 @@ just down      # stops both units
 
 `hc-commander-daemon.service` loads `~/.config/hc-commander/daemon.env` if present (`EnvironmentFile=-%h/.config/hc-commander/daemon.env`), making it the right place for `HCC_CONFIG_PATH` or `HC_SESSION` overrides.
 
-To customize the systemd web bind address or port during setup:
+To customize the systemd web bind address or port during setup (when `HOST`/`PORT` are omitted, `just setup` reads `[web].host` and `[web].port` from `config.toml`):
 
 ```sh
-HOST=127.0.0.1 PORT=8780 just setup
+HOST=127.0.0.1,192.168.4.2 PORT=8776 just setup
 just restart
 ```
 
 ## Web dashboard (`hcc-web`)
 
-Start the server manually with `just serve`, `hcc web`, or `hcc-web`:
+Start the server manually with `just serve`, `hcc web`, or `hcc-web` (comma-separated `--host` values such as `127.0.0.1,192.168.4.2` share one server context across multiple listeners so Tailscale Serve on loopback and LAN access can coexist on the same port):
 
 ```sh
 just serve                     # http://0.0.0.0:8776/ (override via HOST/PORT)
-hcc web --host 0.0.0.0 --port 8779
+hcc web --host 127.0.0.1,192.168.4.2 --port 8776
 ```
 
 Key design choices:
 
 - **Theme**: opens in a light theme by default regardless of OS `prefers-color-scheme`, with an opt-in Atom One Dark (`#282c34`, `data-theme="dark"`) toggle.
-- **Mobile-first PWA & alerts**: installable via `/manifest.webmanifest` and `/sw.js` (Add to Home Screen on iOS/Android), with a touch-friendly terminal card layout, sticky bottom navigation bar, and optional browser notifications for new decisions and `blocked` terminals.
-- **Realtime SSE updates**: subscribes to `/api/events` (`text/event-stream`) backed by `state.db` WAL and `herdr-core` event notifications, falling back to polling when disconnected.
+- **Mobile-first PWA & VAPID Web Push**: installable via `/manifest.webmanifest` and `/sw.js` (Add to Home Screen on iOS/Android), with a touch-friendly terminal card layout, sticky bottom navigation bar, foreground alerts, and RFC 8291/8292 VAPID Web Push (`~/.config/hc-commander/vapid.json`, override with `HCC_VAPID_PATH`) for lock-screen notifications when escalations or policy blocks fire.
+- **Realtime SSE & Live PTY**: subscribes to `/api/events` (`text/event-stream`) backed by `state.db` WAL and `herdr-core` event notifications, and offers an embedded `xterm.js` **Live PTY** tab over `/api/terminals/{key}/ws` wrapping `hc attach`.
+- **File & image attachment**: upload screenshots or files from desktop/mobile via `/api/terminals/{key}/put` (`terminal.put`) with optional guarded prompt delivery.
 - **Read-only snapshots**: status, terminals, decisions, commands, audit logs, and plugins are queried from `state.db` with `mode=ro`.
 - **Interactive controls**: inspect live terminal screen and scrollback (`/api/terminals/{key}/screen`), queue prompts, named key presses, interrupts, or `CloseGate`-checked closes, spawn new terminals, switch auto-decider mode, pause/resume terminals, cancel pending commands, and accept/reply/resolve sticky decisions.
 - **OpenAPI and Scalar UI**: browse interactive API docs at `/api-docs` or download the OpenAPI 3.1.0 schema at `/openapi.json`.
@@ -93,6 +94,11 @@ cat ~/.config/hc-commander/web-token
 | `GET` | `/api/launchers` | Open | Available interactive launchers for spawn |
 | `GET` | `/api/terminals` | Open | Live terminals with state overlays and plugin badges |
 | `GET` | `/api/terminals/{key}/screen` | Open | Current screen and scrollback (`?lines=120`) |
+| `GET` | `/api/terminals/{key}/ws` | Auth (`observe=1` open) | Live PTY WebSocket stream wrapping `hc attach` |
+| `GET` | `/api/push/vapid-public-key` | Open | VAPID public key and subscription count |
+| `POST` | `/api/push/subscribe` | Auth | Save a browser Web Push subscription |
+| `POST` | `/api/push/unsubscribe` | Auth | Remove a browser Web Push subscription |
+| `POST` | `/api/push/test` | Auth | Send a test Web Push notification |
 | `GET` | `/api/decisions` | Open | Sticky decisions (`?status=open\|resolved\|dismissed\|all`) |
 | `GET` | `/api/commands` | Open | Operator command queue (`?status=...`) |
 | `GET` | `/api/audit` | Open | Recent audit log entries |
@@ -105,6 +111,7 @@ cat ~/.config/hc-commander/web-token
 | `POST` | `/api/decisions/{id}/act` | Auth | Queue `accept_recommended`, `custom_reply`, or `resolve_only` |
 | `POST` | `/api/terminals/{key}/send` | Auth | Queue text send (`{ "text": "...", "expected_group": ..., "force": false }`) |
 | `POST` | `/api/terminals/{key}/keys` | Auth | Queue 1 to 20 key names (`{ "keys": ["Enter"] }`) |
+| `POST` | `/api/terminals/{key}/put` | Auth | Stage and upload a file via `terminal.put` with optional guarded prompt |
 | `POST` | `/api/terminals/{key}/pause` | Auth | Queue terminal pause (`{ "reason": "..." }`) |
 | `POST` | `/api/terminals/{key}/resume` | Auth | Queue terminal resume and reset circuit breaker |
 | `POST` | `/api/terminals/{key}/interrupt` | Auth | Queue `PolicyGuard`-checked terminal interrupt |

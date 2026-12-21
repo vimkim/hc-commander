@@ -14,14 +14,20 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/terminals", "Live terminals with state overlays and plugin badges"),
     ("POST", "/api/terminals/spawn", "Queue spawning a new managed terminal"),
     ("GET", "/api/terminals/{key}/screen", "Read current screen and scrollback for a terminal"),
+    ("GET", "/api/terminals/{key}/ws", "Live PTY WebSocket stream wrapping hc attach"),
     ("POST", "/api/terminals/{key}/send", "Queue text input for a terminal"),
     ("POST", "/api/terminals/{key}/keys", "Queue named key presses for a terminal"),
+    ("POST", "/api/terminals/{key}/put", "Stage and upload a file beside a live terminal"),
     ("POST", "/api/terminals/{key}/interrupt", "Queue interrupt signal for a terminal"),
     ("POST", "/api/terminals/{key}/close", "Queue CloseGate-checked close for a terminal"),
     ("GET", "/api/decisions", "Sticky decisions list"),
     ("GET", "/api/commands", "Brokered operator command queue"),
     ("GET", "/api/audit", "Recent audit log entries"),
     ("GET", "/api/plugins", "Loaded plugins and diagnostics"),
+    ("GET", "/api/push/vapid-public-key", "Get VAPID public key for Web Push subscription"),
+    ("POST", "/api/push/subscribe", "Register a browser Web Push subscription"),
+    ("POST", "/api/push/unsubscribe", "Remove a browser Web Push subscription"),
+    ("POST", "/api/push/test", "Send a test Web Push notification to registered browsers"),
     ("GET", "/api/auth/status", "Current authentication state and write-token lookup hint"),
     ("POST", "/api/auth/login", "Authenticate with write token and set session cookie"),
     ("POST", "/api/auth/logout", "Clear session cookie"),
@@ -38,10 +44,14 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
     paths: dict[str, dict[str, Any]] = {}
     auth_required_paths = {
         "/api/auto/mode",
+        "/api/push/subscribe",
+        "/api/push/unsubscribe",
+        "/api/push/test",
         "/api/terminals/spawn",
         "/api/decisions/{id}/act",
         "/api/terminals/{key}/send",
         "/api/terminals/{key}/keys",
+        "/api/terminals/{key}/put",
         "/api/terminals/{key}/pause",
         "/api/terminals/{key}/resume",
         "/api/terminals/{key}/close",
@@ -254,6 +264,60 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                         "schema": {
                             "type": "object",
                             "properties": {"expected_group": {"type": "string"}},
+                        }
+                    }
+                },
+            }
+        elif route == "/api/terminals/{key}/put":
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["name", "data_base64"],
+                            "properties": {
+                                "name": {"type": "string"},
+                                "data_base64": {"type": "string"},
+                                "expected_group": {"type": "string"},
+                                "send_prompt": {"type": "string"},
+                            },
+                        }
+                    }
+                },
+            }
+        elif route == "/api/push/subscribe":
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["endpoint", "keys"],
+                            "properties": {
+                                "endpoint": {"type": "string"},
+                                "keys": {
+                                    "type": "object",
+                                    "required": ["p256dh", "auth"],
+                                    "properties": {
+                                        "p256dh": {"type": "string"},
+                                        "auth": {"type": "string"},
+                                    },
+                                },
+                            },
+                        }
+                    }
+                },
+            }
+        elif route == "/api/push/unsubscribe":
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["endpoint"],
+                            "properties": {"endpoint": {"type": "string"}},
                         }
                     }
                 },

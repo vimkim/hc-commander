@@ -809,6 +809,35 @@
       color: var(--muted);
       min-height: 16px;
     }
+    .pty-wrap {
+      display: none;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      background: var(--recessed);
+      border-bottom: 1px solid var(--line);
+    }
+    .pty-wrap.active {
+      display: flex;
+    }
+    .pty-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      background: var(--warn-soft);
+      border-bottom: 1px solid var(--warn);
+      font-size: 12px;
+      color: var(--ink-strong);
+      flex-shrink: 0;
+    }
+    .pty-stage {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 6px;
+      overflow: hidden;
+    }
     .mode-select {
       padding: 2px 6px;
       font-size: 12px;
@@ -1240,12 +1269,16 @@
           <span id="screen-read-meta" class="muted" style="font-size:12px;"></span>
         </div>
         <div class="controls">
+          <div class="tab-bar" role="tablist" aria-label="Terminal view mode">
+            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="screen-tab-snapshot">Screen</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="screen-tab-pty">Live PTY</button>
+          </div>
           <select id="screen-lines" aria-label="History lines">
             <option value="0">Screen only</option>
             <option value="120" selected>120 lines</option>
             <option value="400">400 lines</option>
           </select>
-          <label class="muted" style="font-size:12px;display:flex;align-items:center;gap:4px;">
+          <label class="muted" id="screen-auto-label" style="font-size:12px;display:flex;align-items:center;gap:4px;">
             <input type="checkbox" id="screen-auto" checked> Auto (3s)
           </label>
           <button id="screen-refresh-btn" type="button" class="sm">Refresh</button>
@@ -1260,6 +1293,13 @@
     </div>
     <div class="screen-context" id="screen-context" style="display:none"></div>
     <pre id="screen-pre" class="screen-pre"></pre>
+    <div class="pty-wrap" id="screen-pty-wrap">
+      <div class="pty-banner" id="screen-pty-banner">
+        <span>Terminal is not paused; auto-decider may also send replies while you type.</span>
+        <button type="button" class="sm" id="screen-pty-pause-btn">Pause auto</button>
+      </div>
+      <div class="pty-stage" id="screen-pty-stage"></div>
+    </div>
     <div class="screen-controls">
       <div class="screen-keys">
         <button type="button" class="sm" data-send-key="enter">Enter</button>
@@ -1275,6 +1315,8 @@
         <span id="screen-auth-note" class="muted" style="font-size:12px;margin-left:4px;"></span>
       </div>
       <div class="screen-send-row">
+        <input type="file" id="screen-file-input" style="display:none">
+        <button type="button" id="screen-attach-btn" title="Attach file or image via terminal.put">Attach</button>
         <textarea id="screen-send-input" rows="2" placeholder="Send text to terminal..."></textarea>
         <button type="button" id="screen-send-btn" class="primary">Send</button>
       </div>
@@ -1359,6 +1401,13 @@
       let screenTimer = null;
       let screenInFlight = false;
       let screenFollowBottom = true;
+      let screenMode = "snapshot";
+      let ptySocket = null;
+      let ptyTerm = null;
+      let ptyFitAddon = null;
+      let ptyResizeObserver = null;
+      let xtermLoadPromise = null;
+      let pushSubscribed = false;
       let followUpTimer = null;
 
       let sseSource = null;
@@ -1480,12 +1529,23 @@
         document.getElementById("toast").style.display = "none";
       });
 
+      function xtermTheme() {
+        const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+        if (isDark) {
+          return { background: "#1c2026", foreground: "#abb2bf", cursor: "#61afef" };
+        }
+        return { background: "#f1f3f5", foreground: "#212529", cursor: "#1c7ed6" };
+      }
+
       function updateThemeLabel() {
         const isDark = document.documentElement.getAttribute("data-theme") === "dark";
         document.getElementById("theme-btn").textContent = isDark ? "Light mode" : "Dark mode";
         const meta = document.getElementById("meta-theme-color");
         if (meta) {
           meta.setAttribute("content", isDark ? "#282c34" : "#f7f8fa");
+        }
+        if (ptyTerm) {
+          try { ptyTerm.options.theme = xtermTheme(); } catch (e) {}
         }
       }
 
@@ -1606,6 +1666,7 @@
         const disabled = !authenticated || !selectedTerminalKey;
         document.getElementById("screen-send-input").disabled = disabled;
         document.getElementById("screen-send-btn").disabled = disabled;
+        document.getElementById("screen-attach-btn").disabled = disabled;
         document.querySelectorAll("[data-send-key], [data-send-text]").forEach(function (btn) {
           btn.disabled = disabled;
         });
@@ -1616,6 +1677,7 @@
           note.innerHTML = '<button type="button" class="link-btn" data-open-signin="1">Sign in to send input</button>';
         }
         renderScreenTerminalActions();
+        renderPtyBanner();
       }
 
       function renderScreenTerminalActions() {
@@ -1800,6 +1862,207 @@
         }
       }
 
+      function renderPtyBanner() {
+        const banner = document.getElementById("screen-pty-banner");
+        if (!banner || screenMode !== "pty" || !selectedTerminalKey || !authenticated) {
+          if (banner) banner.style.display = "none";
+          return;
+        }
+        const t = latestTerminalByKey[selectedTerminalKey];
+        banner.style.display = (t && !t.paused) ? "flex" : "none";
+      }
+
+      function disconnectPty() {
+        if (ptyResizeObserver) {
+          try { ptyResizeObserver.disconnect(); } catch (e) {}
+          ptyResizeObserver = null;
+        }
+        if (ptySocket) {
+          try { ptySocket.close(); } catch (e) {}
+          ptySocket = null;
+        }
+        if (ptyTerm) {
+          try { ptyTerm.dispose(); } catch (e) {}
+          ptyTerm = null;
+        }
+        ptyFitAddon = null;
+        const stage = document.getElementById("screen-pty-stage");
+        if (stage) stage.innerHTML = "";
+      }
+
+      function ensureXtermLoaded() {
+        if (window.Terminal && window.FitAddon) {
+          return Promise.resolve();
+        }
+        if (xtermLoadPromise) return xtermLoadPromise;
+        xtermLoadPromise = new Promise(function (resolve, reject) {
+          const css = document.createElement("link");
+          css.rel = "stylesheet";
+          css.href = "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css";
+          document.head.appendChild(css);
+
+          const s1 = document.createElement("script");
+          s1.src = "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js";
+          s1.onload = function () {
+            const s2 = document.createElement("script");
+            s2.src = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js";
+            s2.onload = function () { resolve(); };
+            s2.onerror = function () { reject(new Error("Failed to load xterm fit addon")); };
+            document.head.appendChild(s2);
+          };
+          s1.onerror = function () { reject(new Error("Failed to load xterm.js")); };
+          document.head.appendChild(s1);
+        }).catch(function (err) {
+          xtermLoadPromise = null;
+          throw err;
+        });
+        return xtermLoadPromise;
+      }
+
+      function ptyKeyBytes(keyName) {
+        const map = {
+          enter: "\r",
+          up: "\x1b[A",
+          down: "\x1b[B",
+          right: "\x1b[C",
+          left: "\x1b[D",
+          esc: "\x1b",
+          tab: "\t",
+          "ctrl+c": "\x03"
+        };
+        return map[keyName] || null;
+      }
+
+      function sendPtyInput(text) {
+        if (!ptySocket || ptySocket.readyState !== 1) return false;
+        ptySocket.send(JSON.stringify({ type: "input", data: text }));
+        return true;
+      }
+
+      async function connectPty() {
+        if (!selectedTerminalKey) return;
+        const targetKey = selectedTerminalKey;
+        disconnectPty();
+        const stage = document.getElementById("screen-pty-stage");
+        stage.textContent = "Loading live PTY...";
+        try {
+          await ensureXtermLoaded();
+        } catch (err) {
+          if (selectedTerminalKey === targetKey && screenMode === "pty") {
+            stage.textContent = "";
+            setScreenFeedback("Cannot load xterm.js: " + err.message, "state-danger");
+          }
+          return;
+        }
+        if (selectedTerminalKey !== targetKey || screenMode !== "pty") return;
+        stage.textContent = "";
+
+        const FitCtor = (window.FitAddon && window.FitAddon.FitAddon) || window.FitAddon;
+        ptyTerm = new window.Terminal({
+          cursorBlink: authenticated,
+          fontSize: 13,
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+          theme: xtermTheme()
+        });
+        ptyFitAddon = FitCtor ? new FitCtor() : null;
+        if (ptyFitAddon) ptyTerm.loadAddon(ptyFitAddon);
+        ptyTerm.open(stage);
+        if (ptyFitAddon) {
+          try { ptyFitAddon.fit(); } catch (e) {}
+        }
+
+        const cols = ptyTerm.cols || 80;
+        const rows = ptyTerm.rows || 24;
+        const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const observeFlag = authenticated ? "0" : "1";
+        const wsUrl = proto + "//" + window.location.host +
+          "/api/terminals/" + encodeURIComponent(targetKey) +
+          "/ws?cols=" + encodeURIComponent(cols) +
+          "&rows=" + encodeURIComponent(rows) +
+          "&observe=" + observeFlag;
+
+        const ws = new WebSocket(wsUrl);
+        ws.binaryType = "arraybuffer";
+        ptySocket = ws;
+
+        ws.addEventListener("open", function () {
+          setScreenFeedback(
+            authenticated ? "Live PTY connected" : "Live PTY connected (read-only observe)",
+            "state-ok"
+          );
+          if (ptyFitAddon) {
+            try {
+              ptyFitAddon.fit();
+              ws.send(JSON.stringify({ type: "resize", cols: ptyTerm.cols, rows: ptyTerm.rows }));
+            } catch (e) {}
+          }
+          if (authenticated) ptyTerm.focus();
+        });
+
+        ws.addEventListener("message", function (ev) {
+          if (!ptyTerm) return;
+          if (ev.data instanceof ArrayBuffer) {
+            ptyTerm.write(new Uint8Array(ev.data));
+          } else if (typeof ev.data === "string") {
+            ptyTerm.write(ev.data);
+          }
+        });
+
+        ws.addEventListener("close", function () {
+          if (selectedTerminalKey === targetKey && screenMode === "pty") {
+            setScreenFeedback("Live PTY disconnected", "muted");
+          }
+        });
+
+        ws.addEventListener("error", function () {
+          if (selectedTerminalKey === targetKey && screenMode === "pty") {
+            setScreenFeedback("Live PTY connection error", "state-danger");
+          }
+        });
+
+        ptyTerm.onData(function (data) {
+          if (authenticated && ws.readyState === 1) {
+            ws.send(JSON.stringify({ type: "input", data: data }));
+          }
+        });
+
+        if (typeof ResizeObserver !== "undefined" && ptyFitAddon) {
+          ptyResizeObserver = new ResizeObserver(function () {
+            if (!ptyFitAddon || !ptyTerm || ws.readyState !== 1) return;
+            try {
+              ptyFitAddon.fit();
+              ws.send(JSON.stringify({ type: "resize", cols: ptyTerm.cols, rows: ptyTerm.rows }));
+            } catch (e) {}
+          });
+          ptyResizeObserver.observe(stage);
+        }
+      }
+
+      function setScreenMode(mode) {
+        screenMode = mode === "pty" ? "pty" : "snapshot";
+        const isPty = screenMode === "pty";
+        document.getElementById("screen-tab-snapshot").classList.toggle("active", !isPty);
+        document.getElementById("screen-tab-pty").classList.toggle("active", isPty);
+        document.getElementById("screen-tab-snapshot").setAttribute("aria-selected", !isPty ? "true" : "false");
+        document.getElementById("screen-tab-pty").setAttribute("aria-selected", isPty ? "true" : "false");
+        document.getElementById("screen-pre").style.display = isPty ? "none" : "block";
+        document.getElementById("screen-pty-wrap").classList.toggle("active", isPty);
+        document.getElementById("screen-lines").style.display = isPty ? "none" : "";
+        document.getElementById("screen-auto-label").style.display = isPty ? "none" : "flex";
+        document.getElementById("screen-refresh-btn").style.display = isPty ? "none" : "";
+        renderPtyBanner();
+        if (isPty) {
+          stopScreenTimer();
+          if (selectedTerminalKey) connectPty();
+        } else {
+          disconnectPty();
+          if (selectedTerminalKey) {
+            loadScreen(false);
+            startScreenTimerIfNeeded();
+          }
+        }
+      }
+
       function openScreen(terminalKey, group) {
         const live = latestTerminalByKey[terminalKey];
         const resolvedGroup = group || (live && live.group) || "";
@@ -1821,11 +2084,12 @@
         renderScreenContext();
         updateScreenAuthControls();
         highlightSelectedRows();
-        loadScreen(true);
-        startScreenTimerIfNeeded();
+        setScreenMode("snapshot");
       }
 
       function closeScreen() {
+        disconnectPty();
+        screenMode = "snapshot";
         selectedTerminalKey = null;
         selectedTerminalGroup = null;
         closeArmedKey = null;
@@ -1891,6 +2155,13 @@
 
       async function queueTerminalKey(keyName) {
         if (!authenticated || !selectedTerminalKey) return;
+        if (screenMode === "pty") {
+          const seq = ptyKeyBytes(keyName);
+          if (seq && sendPtyInput(seq)) {
+            if (ptyTerm) ptyTerm.focus();
+            return;
+          }
+        }
         const payload = { keys: [keyName] };
         if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
         const res = await postJson(
@@ -2252,6 +2523,67 @@
         });
       }
 
+      document.getElementById("screen-tab-snapshot").addEventListener("click", function () {
+        setScreenMode("snapshot");
+      });
+      document.getElementById("screen-tab-pty").addEventListener("click", function () {
+        setScreenMode("pty");
+      });
+      document.getElementById("screen-pty-pause-btn").addEventListener("click", async function () {
+        if (!authenticated || !selectedTerminalKey) return;
+        const res = await postJson(
+          "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/pause",
+          { reason: "live pty interactive session" }
+        );
+        if (res && res.ok) {
+          setScreenFeedback("Queued pause #" + res.command_id, "state-ok");
+          scheduleFollowUpRefresh();
+        }
+      });
+
+      document.getElementById("screen-attach-btn").addEventListener("click", function () {
+        if (!authenticated || !selectedTerminalKey) return;
+        document.getElementById("screen-file-input").click();
+      });
+
+      document.getElementById("screen-file-input").addEventListener("change", function (ev) {
+        const input = ev.target;
+        const file = input.files && input.files[0];
+        input.value = "";
+        if (!file || !authenticated || !selectedTerminalKey) return;
+        if (file.size > 8 * 1024 * 1024) {
+          setScreenFeedback("File exceeds 8 MiB terminal.put limit.", "state-danger");
+          return;
+        }
+        const targetKey = selectedTerminalKey;
+        const targetGroup = selectedTerminalGroup;
+        const composer = document.getElementById("screen-send-input");
+        const composerText = composer.value.trim();
+        const reader = new FileReader();
+        reader.onload = async function () {
+          const resultStr = String(reader.result || "");
+          const commaIdx = resultStr.indexOf(",");
+          const b64 = commaIdx >= 0 ? resultStr.slice(commaIdx + 1) : resultStr;
+          const payload = {
+            name: file.name,
+            data_base64: b64,
+            send_prompt: composerText || ("Attached file: {path}")
+          };
+          if (targetGroup) payload.expected_group = targetGroup;
+          setScreenFeedback("Uploading " + file.name + "...", "muted");
+          const res = await postJson(
+            "/api/terminals/" + encodeURIComponent(targetKey) + "/put",
+            payload
+          );
+          if (res && res.ok) {
+            if (composerText) composer.value = "";
+            setScreenFeedback("Queued attachment " + file.name + " (#" + res.command_id + ")", "state-ok");
+            scheduleFollowUpRefresh();
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+
       document.getElementById("screen-pre").addEventListener("scroll", function (ev) {
         const el = ev.target;
         screenFollowBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 48;
@@ -2288,6 +2620,65 @@
         });
       });
 
+      function b64UrlToUint8Array(base64Url) {
+        const pad = "=".repeat((4 - (base64Url.length % 4)) % 4);
+        const b64 = (base64Url + pad).replace(/-/g, "+").replace(/_/g, "/");
+        const raw = window.atob(b64);
+        const out = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i += 1) {
+          out[i] = raw.charCodeAt(i);
+        }
+        return out;
+      }
+
+      async function syncExistingPushState() {
+        if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          pushSubscribed = Boolean(sub);
+          updateAlertsButton();
+        } catch (e) {}
+      }
+
+      async function ensureWebPushSubscribed() {
+        if (!authenticated || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+          return false;
+        }
+        const keyRes = await fetch("/api/push/vapid-public-key").then(function (r) { return r.json(); }).catch(function () { return {}; });
+        if (!keyRes.available || !keyRes.public_key) return false;
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: b64UrlToUint8Array(keyRes.public_key)
+          });
+        }
+        const res = await postJson("/api/push/subscribe", sub.toJSON());
+        pushSubscribed = Boolean(res && res.ok);
+        return pushSubscribed;
+      }
+
+      async function unsubscribeWebPush() {
+        if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+          pushSubscribed = false;
+          return;
+        }
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          if (sub) {
+            const ep = sub.endpoint;
+            await sub.unsubscribe();
+            if (authenticated) {
+              await postJson("/api/push/unsubscribe", { endpoint: ep });
+            }
+          }
+        } catch (e) {}
+        pushSubscribed = false;
+      }
+
       function updateAlertsButton() {
         const btn = document.getElementById("alerts-btn");
         const supported = ("Notification" in window);
@@ -2296,7 +2687,11 @@
           return;
         }
         const active = alertsEnabled && Notification.permission === "granted";
-        btn.textContent = active ? "Alerts: on" : "Alerts: off";
+        if (!active) {
+          btn.textContent = "Alerts: off";
+        } else {
+          btn.textContent = pushSubscribed ? "Alerts: push" : "Alerts: on";
+        }
         btn.setAttribute("aria-pressed", active ? "true" : "false");
       }
 
@@ -2305,6 +2700,7 @@
         if (alertsEnabled && Notification.permission === "granted") {
           alertsEnabled = false;
           try { localStorage.setItem("hcc-alerts", "0"); } catch (e) {}
+          await unsubscribeWebPush();
           updateAlertsButton();
           showToast("Alerts disabled.", "ok");
           return;
@@ -2316,7 +2712,13 @@
         if (perm === "granted") {
           alertsEnabled = true;
           try { localStorage.setItem("hcc-alerts", "1"); } catch (e) {}
-          showToast("Alerts enabled for blocked terminals and open decisions.", "ok");
+          const hasPush = await ensureWebPushSubscribed().catch(function () { return false; });
+          showToast(
+            hasPush
+              ? "Web Push alerts enabled (works even with screen locked)."
+              : "Alerts enabled while app is open.",
+            "ok"
+          );
         } else {
           alertsEnabled = false;
           showToast("Notification permission was not granted.", "danger");
@@ -2679,6 +3081,7 @@
         renderActivity();
         renderScreenContext();
         renderScreenTerminalActions();
+        renderPtyBanner();
         checkAttentionAlerts();
 
         if (!deepLinkHandled) {
@@ -2729,7 +3132,9 @@
       }
 
       if ("serviceWorker" in navigator && window.isSecureContext) {
-        navigator.serviceWorker.register("/sw.js").catch(function () {});
+        navigator.serviceWorker.register("/sw.js").then(function () {
+          syncExistingPushState();
+        }).catch(function () {});
         navigator.serviceWorker.addEventListener("message", function (ev) {
           const data = ev.data || {};
           if (data.type === "focus_target" && data.terminalKey) {

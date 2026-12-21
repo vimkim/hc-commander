@@ -148,13 +148,13 @@ trusted_proxy_ips = ["127.0.0.1", "::1"]
 
 | 키 | 기본값 | 설명 |
 | --- | --- | --- |
-| `host` | `"0.0.0.0"` | 바인드 주소 (`--host`로 재정의 가능) |
+| `host` | `"0.0.0.0"` | 바인드 주소 또는 `"127.0.0.1,192.168.4.2"` 같은 콤마 구분 목록 (`--host`로 재정의 가능) |
 | `port` | `8779` | 바인드 포트 (`--port`로 재정의 가능) |
 | `tailscale_auth` | `false` | `trusted_proxy_ips`에서 온 `Tailscale-User-Login` 헤더 신뢰 여부 |
 | `tailscale_allowed_users` | `[]` | 허용할 Tailscale 로그인 목록 (비어 있으면 로컬 `tailscale status --self` 소유자만 허용, 확인 불가 시 fail-closed) |
 | `trusted_proxy_ips` | `["127.0.0.1", "::1"]` | `Tailscale-User-Login` 헤더를 신뢰할 로컬 프록시 피어 IP 목록 |
 
-`hcc web`이나 `hcc-web`을 직접 실행할 때는 `--host`, `--port`를 주지 않으면 `[web].host`와 `[web].port`(기본 `0.0.0.0:8779`)를 씁니다. 반면 저장소의 `just serve`와 `just setup`(`systemd --user`)은 `--host ${HOST:-0.0.0.0} --port ${PORT:-8776}`을 명시적으로 넘깁니다.
+`hcc web`이나 `hcc-web`을 직접 실행할 때는 `--host`, `--port`를 주지 않으면 `[web].host`와 `[web].port`(기본 `0.0.0.0:8779`)를 씁니다. `just setup`은 `HOST`/`PORT`가 비어 있을 때 `config.toml`의 `[web].host`와 `[web].port`를 읽습니다(미설정 시 `0.0.0.0`, `8776`).
 
 ## 환경 변수
 
@@ -163,6 +163,7 @@ trusted_proxy_ips = ["127.0.0.1", "::1"]
 | `HCC_CONFIG_PATH` | `config.toml` 경로 재정의 |
 | `HCC_STATE_DIR` | `state.db`와 `daemon.lock`이 저장되는 상태 디렉토리 재정의 |
 | `HCC_WEB_TOKEN_PATH` | `0600` 웹 쓰기 토큰 파일 경로 재정의 |
+| `HCC_VAPID_PATH` | `0600` VAPID Web Push 키쌍 JSON 경로 재정의 (`~/.config/hc-commander/vapid.json`) |
 | `HC_SESSION` | `--session` 미지정 시 사용할 기본 `herdr-core` 세션 이름 |
 | `HC_SOCKET` | `--socket` 미지정 시 사용할 `herdr-core` 유닉스 소켓 경로 |
 | `HC_TERMINAL_ID` | `hcc handoff write`가 기본 출처(`from_terminal`)로 읽는 터미널 ID |

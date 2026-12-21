@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import socket
@@ -442,6 +443,19 @@ class HcClient:
         if timeout is not None:
             params["timeout"] = timeout
         return self.call("terminal.interrupt", params)
+
+    def put_terminal(self, terminal: str, name: str, data: bytes) -> dict[str, Any]:
+        if not data or len(data) > 8 * 1024 * 1024:
+            raise CommanderError(
+                "INVALID_ARGUMENT",
+                "terminal.put data must be between 1 byte and 8 MiB",
+            )
+        encoded = base64.b64encode(data).decode("ascii")
+        return self.call(
+            "terminal.put",
+            {"terminal": terminal, "name": name, "data": encoded},
+            timeout=max(self.timeout, 60.0),
+        )
 
     def doc_get(self, name: str, *, on: str | None = None) -> tuple[Any, int]:
         params: dict[str, Any] = {"name": name}

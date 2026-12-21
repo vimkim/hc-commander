@@ -25,7 +25,11 @@ from hc_commander.domain.triage import (
 )
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import invoke_script_llm, resolve_script_llm_spec
-from hc_commander.runtime.ops import collect_signals, resolve_send_if_status
+from hc_commander.runtime.ops import (
+    _emit_notifications,
+    collect_signals,
+    resolve_send_if_status,
+)
 from hc_commander.store.repo import StateRepo, utc_now_iso
 from hc_commander.transport.hc_client import HcClient
 
@@ -66,16 +70,6 @@ DECIDE_RESPONSE_SCHEMA: dict[str, Any] = {
 }
 
 _VALID_ACTIONS = {"send", "wait_external", "escalate", "noop"}
-
-
-def _emit_notifications(registry: PluginRegistry, event: NotificationEvent) -> list[str]:
-    warnings: list[str] = []
-    for name, notifier in registry.notifiers.items():
-        try:
-            notifier.send(event)
-        except Exception as exc:
-            warnings.append(f"notifier:{name}: {type(exc).__name__}: {exc}")
-    return warnings
 
 
 def _signals_digest(facts: Mapping[str, Any]) -> str:
@@ -467,6 +461,7 @@ def run_decide_cycle(
                             terminal_key=tkey,
                             group_key=target.group,
                         ),
+                        repo=repo,
                     )
                 )
                 repo.append_audit(
@@ -574,6 +569,7 @@ def run_decide_cycle(
                             terminal_key=tkey,
                             group_key=target.group,
                         ),
+                        repo=repo,
                     )
                 )
             outcomes.append(
@@ -614,6 +610,7 @@ def run_decide_cycle(
                         terminal_key=tkey,
                         group_key=target.group,
                     ),
+                    repo=repo,
                 )
             )
             repo.append_audit(

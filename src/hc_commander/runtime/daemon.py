@@ -28,6 +28,7 @@ from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import resolve_script_llm_spec
 from hc_commander.runtime.decider import run_decide_cycle
 from hc_commander.runtime.ops import (
+    _emit_notifications,
     close_target,
     collect_signals,
     resolve_send_if_status,
@@ -59,16 +60,6 @@ class WatcherContext:
     registry: PluginRegistry
     targets: Sequence[Target]
     signals: dict[str, SignalEntry]
-
-
-def _emit_notifications(registry: PluginRegistry, event: NotificationEvent) -> list[str]:
-    warnings: list[str] = []
-    for name, notifier in registry.notifiers.items():
-        try:
-            notifier.send(event)
-        except Exception as exc:
-            warnings.append(f"notifier:{name}: {type(exc).__name__}: {exc}")
-    return warnings
 
 
 def acquire_daemon_lock(state_dir: Path) -> io.TextIOWrapper:
@@ -155,6 +146,7 @@ def _guarded_dispatch(
                     terminal_key=target.terminal_key,
                     group_key=target.group,
                 ),
+                repo=repo,
             )
         return False, guard.rule_id, f"blocked by guard '{guard.rule_id}': {guard.reason}"
 
@@ -561,6 +553,81 @@ def process_pending_commands(
                 results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
                 continue
 
+            if cmd.action == "put":
+                raw_file = str(payload.get("file_path", "")).strip()
+                if not raw_file:
+                    raise ValueError("put requires file_path")
+                staged_path = Path(raw_file)
+                name = str(payload.get("name", "")).strip() or staged_path.name
+                send_prompt = str(payload.get("send_prompt", "") or "").strip()
+                try:
+                    target = _resolve_command_target(client, cmd.terminal_key)
+                    if cmd.expected_group and target.group != cmd.expected_group:
+                        raise CommanderError(
+                            "GROUP_MISMATCH",
+                            f"expected group '{cmd.expected_group}' but live group is "
+                            f"'{target.group or ''}'",
+                        )
+                    raw_bytes = staged_path.read_bytes()
+                    put_res = client.put_terminal(target.address, name, raw_bytes)
+                    landed_path = str(put_res.get("path", ""))
+                    repo.append_audit(
+                        actor=cmd.actor,
+                        action="command_put",
+                        outcome="ok",
+                        terminal_key=target.terminal_key,
+                        group_key=target.group,
+                        detail={
+                            "name": name,
+                            "path": landed_path,
+                            "bytes": len(raw_bytes),
+                            "command_id": cmd.id,
+                        },
+                    )
+                    if send_prompt:
+                        if "{path}" in send_prompt:
+                            prompt_text = send_prompt.replace("{path}", landed_path)
+                        else:
+                            prompt_text = f"{send_prompt}\n{landed_path}"
+                        ok, rule_id, err = _guarded_dispatch(
+                            client,
+                            repo,
+                            registry,
+                            actor=cmd.actor,
+                            target=target,
+                            text=prompt_text,
+                            if_status=payload.get("if_status"),
+                            force=bool(payload.get("force", False)),
+                        )
+                        if not ok:
+                            repo.mark_command(cmd.id, "failed", error=err)
+                            results.append(
+                                {
+                                    "id": cmd.id,
+                                    "action": cmd.action,
+                                    "status": "failed",
+                                    "rule_id": rule_id,
+                                    "error": err,
+                                    "path": landed_path,
+                                }
+                            )
+                            continue
+                    repo.mark_command(cmd.id, "done")
+                    results.append(
+                        {
+                            "id": cmd.id,
+                            "action": cmd.action,
+                            "status": "done",
+                            "path": landed_path,
+                        }
+                    )
+                    continue
+                finally:
+                    try:
+                        staged_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
             raise ValueError(f"unsupported operator command action: {cmd.action!r}")
         except CommanderError as exc:
             err_msg = f"{exc.code}: {exc.message}"
@@ -710,7 +777,7 @@ def run_watcher_tick(
                         group_key=payload.get("group_key"),
                         metadata=dict(payload.get("metadata", {})),
                     )
-                    _emit_notifications(registry, event)
+                    _emit_notifications(registry, event, repo=repo)
                     outcomes.append(
                         {
                             "plugin_id": watcher.plugin_id,
@@ -731,6 +798,18 @@ def run_watcher_tick(
                         summary=str(payload.get("summary", "")),
                         recommendation=str(payload.get("recommendation", "")),
                         detail=dict(payload.get("detail", {})),
+                    )
+                    _emit_notifications(
+                        registry,
+                        NotificationEvent(
+                            dedupe_key=dec.dedupe_key,
+                            kind="watcher_decision",
+                            title=f"Decision #{dec.id} ({dec.group_key or dec.terminal_key})",
+                            summary=dec.summary,
+                            terminal_key=dec.terminal_key or None,
+                            group_key=dec.group_key,
+                        ),
+                        repo=repo,
                     )
                     outcomes.append(
                         {

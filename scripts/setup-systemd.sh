@@ -16,8 +16,16 @@ else
 fi
 mkdir -p "$unit_dir"
 
-host="${HOST:-0.0.0.0}"
-port="${PORT:-8776}"
+cfg_path="${HCC_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/hc-commander/config.toml}"
+cfg_host=""
+cfg_port=""
+if [ -f "$cfg_path" ] && command -v python3 >/dev/null 2>&1; then
+    cfg_host="$(python3 -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb")); print((d.get("web") or {}).get("host") or "")' "$cfg_path" 2>/dev/null || true)"
+    cfg_port="$(python3 -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb")); p=(d.get("web") or {}).get("port"); print(p if p else "")' "$cfg_path" 2>/dev/null || true)"
+fi
+
+host="${HOST:-${cfg_host:-0.0.0.0}}"
+port="${PORT:-${cfg_port:-8776}}"
 
 cat >"${unit_dir}/hc-commander-daemon.service" <<EOF
 [Unit]

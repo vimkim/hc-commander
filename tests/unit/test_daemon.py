@@ -36,6 +36,7 @@ class _FakeClient:
         self.killed: list[str] = []
         self.removed: list[str] = []
         self.spawned: list[dict[str, Any]] = []
+        self.puts: list[tuple[str, str, bytes]] = []
 
     def list_terminals(self, *, all: bool = False, labels=None) -> list[Target]:
         return [self._target]
@@ -87,6 +88,10 @@ class _FakeClient:
 
     def doc_cas_update(self, name: str, updater, *, on=None, max_retries: int = 5):
         return updater({}), 1
+
+    def put_terminal(self, terminal: str, name: str, data: bytes) -> dict[str, Any]:
+        self.puts.append((terminal, name, data))
+        return {"path": f"/tmp/hc-put/{name}", "bytes": len(data)}
 
 
 class _Guard:
@@ -446,3 +451,30 @@ def test_process_pending_commands_auto_mode_spawn_interrupt_and_close(tmp_path: 
         assert by_id[c_force.id].status == "done"
         assert client.killed == ["t1"]
         assert client.removed == ["t1"]
+
+
+def test_process_pending_commands_put_uploads_cleans_up_and_prompts(tmp_path: Path) -> None:
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    client = _FakeClient(_target())
+    staged = tmp_path / "staged.png"
+    staged.write_bytes(b"png-bytes")
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        cmd = repo.enqueue_command(
+            actor="tailscale:u@example.com",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="put",
+            payload={
+                "file_path": str(staged),
+                "name": "staged.png",
+                "send_prompt": "Please check {path}",
+            },
+        )
+        process_pending_commands(client, repo, cfg, reg)
+        updated = repo.list_commands(status=None)[0]
+        assert updated.id == cmd.id and updated.status == "done"
+        assert not staged.exists()
+        assert client.puts == [("t1", "staged.png", b"png-bytes")]
+        assert client.sent == [("t1", "Please check /tmp/hc-put/staged.png")]

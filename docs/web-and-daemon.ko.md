@@ -39,27 +39,28 @@ just down      # 두 서비스 중지
 
 `hc-commander-daemon.service`는 `~/.config/hc-commander/daemon.env` 파일이 있으면 `EnvironmentFile`로 읽어옵니다. 데몬에만 `HCC_CONFIG_PATH`나 `HC_SESSION`을 넘기고 싶을 때 이 파일을 사용하면 됩니다.
 
-systemd 웹 서비스의 바인드 주소나 포트를 바꾸려면 다음과 같이 등록합니다.
+systemd 웹 서비스의 바인드 주소나 포트를 바꾸려면 다음과 같이 등록합니다(`HOST`/`PORT`를 생략하면 `just setup`이 `config.toml`의 `[web].host`, `[web].port`를 자동으로 읽습니다).
 
 ```sh
-HOST=127.0.0.1 PORT=8780 just setup
+HOST=127.0.0.1,192.168.4.2 PORT=8776 just setup
 just restart
 ```
 
 ## 웹 대시보드 (`hcc-web`)
 
-`just serve`, `hcc web`, 또는 `hcc-web`으로 서버를 직접 실행할 수 있습니다.
+`just serve`, `hcc web`, 또는 `hcc-web`으로 서버를 직접 실행할 수 있습니다(`--host 127.0.0.1,192.168.4.2`처럼 콤마로 여러 주소를 넘기면 하나의 컨텍스트를 공유해 루프백 Tailscale Serve와 사내 LAN을 같은 포트에서 충돌 없이 동시에 열 수 있습니다).
 
 ```sh
 just serve                     # http://0.0.0.0:8776/ (HOST/PORT로 변경)
-hcc web --host 0.0.0.0 --port 8779
+hcc web --host 127.0.0.1,192.168.4.2 --port 8776
 ```
 
 주요 동작 특징:
 
 - **테마**: OS의 `prefers-color-scheme` 설정과 무관하게 기본은 라이트 테마로 열리며, Atom One Dark(`#282c34`, `data-theme="dark"`) 다크 모드를 선택할 수 있습니다.
-- **모바일 퍼스트 PWA 및 알림**: `/manifest.webmanifest`와 `/sw.js`를 통해 iOS/Android 홈 화면에 설치할 수 있으며, 모바일 카드 레이아웃, 하단 고정 내비게이션 바, 새 Decision 및 `blocked` 터미널 발생 시 브라우저 알림을 제공합니다.
-- **실시간 SSE 갱신**: `/api/events`(`text/event-stream`)를 통해 `state.db` WAL 및 `herdr-core` 이벤트를 즉시 수신하며, 연결이 끊길 경우 폴백 폴링으로 전환합니다.
+- **모바일 퍼스트 PWA 및 VAPID 웹 푸시**: `/manifest.webmanifest`와 `/sw.js`를 통해 iOS/Android 홈 화면에 설치할 수 있으며, 모바일 카드 레이아웃, 하단 고정 내비게이션 바, RFC 8291/8292 VAPID 웹 푸시(`~/.config/hc-commander/vapid.json`, `HCC_VAPID_PATH`로 변경)로 화면 잠금 상태에서도 에스컬레이션/정책 차단 알림을 받을 수 있습니다.
+- **실시간 SSE 및 Live PTY**: `/api/events`(`text/event-stream`)를 통해 `state.db` WAL 및 `herdr-core` 이벤트를 즉시 수신하며, 드로어 안의 `Live PTY` 탭에서 `/api/terminals/{key}/ws`(`hc attach` 래퍼) + `xterm.js`로 실시간 터미널 조작이 가능합니다.
+- **파일·이미지 첨부**: `/api/terminals/{key}/put`(`terminal.put`)을 통해 모바일 스크린샷이나 파일을 터미널 옆에 업로드하고 선택적으로 가드 검사를 거친 프롬프트를 함께 전송할 수 있습니다.
 - **읽기 전용 스냅샷**: 상태 요약, 터미널, Decision, 명령 큐, 감사 로그, 플러그인 정보는 모두 `state.db`를 `mode=ro`로 열어 조회합니다.
 - **터미널 제어**: 터미널 화면과 스크롤백(`/api/terminals/{key}/screen`)을 보고, 텍스트·키 입력, 인터럽트, `CloseGate` 기반 종료, 새 터미널 생성(`spawn`), 자동 결정 모드 전환, 일시정지·재개·대기 중인 명령 취소·Sticky Decision 승인을 처리할 수 있습니다.
 - **OpenAPI 및 Scalar UI**: `/api-docs`에서 대화형 API 문서를 보고, `/openapi.json`에서 OpenAPI 3.1.0 스펙을 받을 수 있습니다.
@@ -93,6 +94,11 @@ cat ~/.config/hc-commander/web-token
 | `GET` | `/api/launchers` | 공개 | `spawn` UI용 인터랙티브 런처 목록 |
 | `GET` | `/api/terminals` | 공개 | 상태 오버레이와 플러그인 배지가 포함된 살아있는 터미널 목록 |
 | `GET` | `/api/terminals/{key}/screen` | 공개 | 현재 터미널 화면과 스크롤백 (`?lines=120`) |
+| `GET` | `/api/terminals/{key}/ws` | 인증 (`observe=1` 공개) | `hc attach` 기반 실시간 PTY WebSocket 스트림 |
+| `GET` | `/api/push/vapid-public-key` | 공개 | VAPID 공개 키 및 구독 수 조회 |
+| `POST` | `/api/push/subscribe` | 인증 | 브라우저 Web Push 구독 등록 |
+| `POST` | `/api/push/unsubscribe` | 인증 | 브라우저 Web Push 구독 해지 |
+| `POST` | `/api/push/test` | 인증 | 등록된 브라우저에 테스트 Web Push 전송 |
 | `GET` | `/api/decisions` | 공개 | Sticky Decision 목록 (`?status=open\|resolved\|dismissed\|all`) |
 | `GET` | `/api/commands` | 공개 | `operator_commands` 큐 목록 (`?status=...`) |
 | `GET` | `/api/audit` | 공개 | 최근 감사 로그 목록 |
@@ -105,6 +111,7 @@ cat ~/.config/hc-commander/web-token
 | `POST` | `/api/decisions/{id}/act` | 인증 | `accept_recommended`, `custom_reply`, `resolve_only` 명령 큐 적재 |
 | `POST` | `/api/terminals/{key}/send` | 인증 | 텍스트 전송 큐 적재 (`{ "text": "...", "expected_group": ..., "force": false }`) |
 | `POST` | `/api/terminals/{key}/keys` | 인증 | 1~20개 키 이름 입력 큐 적재 (`{ "keys": ["Enter"] }`) |
+| `POST` | `/api/terminals/{key}/put` | 인증 | `terminal.put` 파일 업로드 및 선택적 프롬프트 전송 큐 적재 |
 | `POST` | `/api/terminals/{key}/pause` | 인증 | 터미널 일시정지 큐 적재 (`{ "reason": "..." }`) |
 | `POST` | `/api/terminals/{key}/resume` | 인증 | 터미널 재개 및 서킷 브레이커 초기화 큐 적재 |
 | `POST` | `/api/terminals/{key}/interrupt` | 인증 | `PolicyGuard` 검증 후 터미널 인터럽트 큐 적재 |

@@ -493,3 +493,53 @@ class StateRepo:
             item["detail"] = json.loads(item["detail_json"]) if item["detail_json"] else {}
             out.append(item)
         return out
+
+    # --- push_subscriptions ---
+
+    def upsert_push_subscription(
+        self,
+        endpoint: str,
+        p256dh: str,
+        auth: str,
+        *,
+        actor: str = "web",
+        user_agent: str = "",
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        self._conn.execute(
+            """
+            INSERT INTO push_subscriptions (
+                endpoint, p256dh, auth, actor, user_agent, created_at, updated_at, last_error
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, '')
+            ON CONFLICT(endpoint) DO UPDATE SET
+                p256dh = excluded.p256dh,
+                auth = excluded.auth,
+                actor = excluded.actor,
+                user_agent = excluded.user_agent,
+                updated_at = excluded.updated_at,
+                last_error = ''
+            """,
+            (endpoint, p256dh, auth, actor, user_agent, now, now),
+        )
+        self._conn.commit()
+        row = self._conn.execute(
+            "SELECT * FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+        ).fetchone()
+        assert row is not None
+        return dict(row)
+
+    def delete_push_subscription(self, endpoint: str) -> bool:
+        cur = self._conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    def list_push_subscriptions(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute("SELECT * FROM push_subscriptions ORDER BY id ASC").fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_push_error(self, endpoint: str, error: str) -> None:
+        self._conn.execute(
+            "UPDATE push_subscriptions SET last_error = ?, updated_at = ? WHERE endpoint = ?",
+            (error[:400], utc_now_iso(), endpoint),
+        )
+        self._conn.commit()

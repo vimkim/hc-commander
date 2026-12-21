@@ -82,6 +82,10 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
         'id="open-spawn-btn"',
         'id="auto-mode-select"',
         'id="mobile-nav"',
+        'id="screen-tab-pty"',
+        'id="screen-attach-btn"',
+        'id="screen-file-input"',
+        "pushManager",
     ):
         assert marker in index
     assert "—" not in index
@@ -829,3 +833,193 @@ def test_web_create_servers_deduplicates_and_shares_context(tmp_path: Path) -> N
     finally:
         for srv in servers:
             srv.server_close()
+
+
+def test_vapid_encryption_jwt_and_push_routes(tmp_path: Path) -> None:
+    import base64
+    import os
+    import socket
+    import struct
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    from hc_commander.web.pty_ws import compute_ws_accept, encode_ws_frame, read_ws_frame
+    from hc_commander.web.push import (
+        build_vapid_auth_header,
+        encrypt_webpush_aes128gcm,
+        ensure_vapid_keys,
+    )
+
+    vapid_path = tmp_path / "vapid.json"
+    vapid = ensure_vapid_keys(vapid_path)
+    assert stat.S_IMODE(vapid_path.stat().st_mode) == 0o600
+    assert ensure_vapid_keys(vapid_path) == vapid
+
+    # Full RFC 8291 / 8188 encrypt -> decrypt round-trip with an ephemeral UA key.
+    ua_priv = ec.generate_private_key(ec.SECP256R1())
+    ua_pub_bytes = ua_priv.public_key().public_bytes(
+        encoding=serialization.Encoding.X962,
+        format=serialization.PublicFormat.UncompressedPoint,
+    )
+    auth_secret = os.urandom(16)
+    p256dh_b64 = base64.urlsafe_b64encode(ua_pub_bytes).rstrip(b"=").decode("ascii")
+    auth_b64 = base64.urlsafe_b64encode(auth_secret).rstrip(b"=").decode("ascii")
+    plaintext = b'{"title":"Alert","body":"Needs input"}'
+    encrypted = encrypt_webpush_aes128gcm(plaintext, p256dh_b64, auth_b64)
+
+    salt = encrypted[:16]
+    _rs, idlen = struct.unpack("!IB", encrypted[16:21])
+    as_pub_bytes = encrypted[21 : 21 + idlen]
+    ct = encrypted[21 + idlen :]
+    as_pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), as_pub_bytes)
+    shared = ua_priv.exchange(ec.ECDH(), as_pub)
+    ikm = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=auth_secret,
+        info=b"WebPush: info\x00" + ua_pub_bytes + as_pub_bytes,
+    ).derive(shared)
+    cek = HKDF(
+        algorithm=hashes.SHA256(),
+        length=16,
+        salt=salt,
+        info=b"Content-Encoding: aes128gcm\x00",
+    ).derive(ikm)
+    nonce = HKDF(
+        algorithm=hashes.SHA256(),
+        length=12,
+        salt=salt,
+        info=b"Content-Encoding: nonce\x00",
+    ).derive(ikm)
+    recovered = AESGCM(cek).decrypt(nonce, ct, None)
+    assert recovered == plaintext + b"\x02"
+
+    # VAPID ES256 JWT signature verification.
+    auth_hdr = build_vapid_auth_header("https://push.example/sub/1", vapid)
+    assert auth_hdr.startswith("vapid t=")
+    jwt_part = auth_hdr.split("t=", 1)[1].split(",", 1)[0]
+    h_b64, c_b64, s_b64 = jwt_part.split(".")
+    pad = "=" * ((4 - len(s_b64) % 4) % 4)
+    raw_sig = base64.urlsafe_b64decode(s_b64 + pad)
+    der_sig = encode_dss_signature(
+        int.from_bytes(raw_sig[:32], "big"),
+        int.from_bytes(raw_sig[32:], "big"),
+    )
+    priv_loaded = serialization.load_pem_private_key(
+        vapid.private_key_pem.encode("utf-8"), password=None
+    )
+    assert isinstance(priv_loaded, ec.EllipticCurvePrivateKey)
+    priv_loaded.public_key().verify(
+        der_sig, f"{h_b64}.{c_b64}".encode("ascii"), ec.ECDSA(hashes.SHA256())
+    )
+
+    # RFC 6455 frame encode/decode round-trip over socketpair.
+    assert compute_ws_accept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    s_a, s_b = socket.socketpair()
+    try:
+        s_a.sendall(encode_ws_frame(0x2, b"hello pty"))
+        assert read_ws_frame(s_b) == (0x2, b"hello pty")
+    finally:
+        s_a.close()
+        s_b.close()
+
+    # Live server routes: /api/push/*, /api/terminals/{key}/put, /api/terminals/{key}/ws.
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    encoded_key = quote("core1:t1", safe="")
+    server = create_server(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+        vapid_path=vapid_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+
+        with urllib.request.urlopen(f"{base}/api/push/vapid-public-key", timeout=5) as resp:
+            key_body = json.loads(resp.read().decode())
+            assert key_body["available"] is True
+            assert key_body["public_key"] == vapid.public_key_b64url
+
+        req_sub = urllib.request.Request(
+            f"{base}/api/push/subscribe",
+            data=json.dumps(
+                {
+                    "endpoint": "https://push.example/1",
+                    "keys": {"p256dh": p256dh_b64, "auth": auth_b64},
+                }
+            ).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_sub, timeout=5) as resp:
+            assert json.loads(resp.read().decode())["subscribed_count"] == 1
+
+        req_unsub = urllib.request.Request(
+            f"{base}/api/push/unsubscribe",
+            data=json.dumps({"endpoint": "https://push.example/1"}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_unsub, timeout=5) as resp:
+            sub_res = json.loads(resp.read().decode())
+            assert sub_res["removed"] is True
+            assert sub_res["subscribed_count"] == 0
+
+        # /put stages file and enqueues put command.
+        req_put = urllib.request.Request(
+            f"{base}/api/terminals/{encoded_key}/put",
+            data=json.dumps(
+                {
+                    "name": "shot.png",
+                    "data_base64": base64.b64encode(b"\x89PNG\r\n\x1a\n").decode("ascii"),
+                    "expected_group": "grp",
+                    "send_prompt": "Inspect {path}",
+                }
+            ).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_put, timeout=5) as resp:
+            put_res = json.loads(resp.read().decode())
+            assert put_res["ok"] is True
+            assert put_res["name"] == "shot.png"
+        with StateRepo(state_dir / "state.db", readonly=True) as ro:
+            cmds = ro.list_commands(status=None)
+            put_cmd = next(c for c in cmds if c.action == "put")
+            staged = Path(json.loads(put_cmd.payload_json)["file_path"])
+            assert staged.exists()
+
+        # Interactive /ws without auth returns 401; with auth and no WS headers returns 400.
+        try:
+            urllib.request.urlopen(f"{base}/api/terminals/{encoded_key}/ws", timeout=5)
+            raise AssertionError("expected HTTP 401")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+
+        req_ws_no_upgrade = urllib.request.Request(
+            f"{base}/api/terminals/{encoded_key}/ws",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        try:
+            urllib.request.urlopen(req_ws_no_upgrade, timeout=5)
+            raise AssertionError("expected HTTP 400")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

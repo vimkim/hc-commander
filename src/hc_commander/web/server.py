@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
 import signal
 import sys
 import threading
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -42,6 +44,13 @@ from hc_commander.web.auth import (
 )
 from hc_commander.web.events import WebEventHub
 from hc_commander.web.openapi import build_openapi_spec
+from hc_commander.web.pty_ws import handle_terminal_ws
+from hc_commander.web.push import (
+    default_vapid_path,
+    ensure_vapid_keys,
+    push_available,
+    send_webpush,
+)
 from hc_commander.web.snapshot import (
     load_web_audit,
     load_web_commands,
@@ -63,8 +72,11 @@ _TERMINAL_PAUSE_RE = re.compile(r"^/api/terminals/([^/]+)/pause$")
 _TERMINAL_RESUME_RE = re.compile(r"^/api/terminals/([^/]+)/resume$")
 _TERMINAL_CLOSE_RE = re.compile(r"^/api/terminals/([^/]+)/close$")
 _TERMINAL_INTERRUPT_RE = re.compile(r"^/api/terminals/([^/]+)/interrupt$")
+_TERMINAL_PUT_RE = re.compile(r"^/api/terminals/([^/]+)/put$")
+_TERMINAL_WS_RE = re.compile(r"^/api/terminals/([^/]+)/ws$")
 _COMMAND_CANCEL_RE = re.compile(r"^/api/commands/(\d+)/cancel$")
 _MAX_BODY_BYTES = 64 * 1024
+_MAX_PUT_BODY_BYTES = 12 * 1024 * 1024
 
 _STATIC_FILES: dict[str, tuple[str, str, str, dict[str, str]]] = {
     "/manifest.webmanifest": (
@@ -97,6 +109,7 @@ class WebServerContext:
     socket_path: str | None
     token: str
     token_path: Path = field(default_factory=default_token_path)
+    vapid_path: Path = field(default_factory=default_vapid_path)
     tailscale_auth: bool = False
     tailscale_allowed_users: tuple[str, ...] = ()
     trusted_proxy_ips: tuple[str, ...] = ("127.0.0.1", "::1")
@@ -190,7 +203,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 trusted_proxy_ips=ctx.trusted_proxy_ips,
             )
 
-        def _read_json_body(self) -> dict[str, Any]:
+        def _read_json_body(self, *, max_bytes: int = _MAX_BODY_BYTES) -> dict[str, Any]:
             raw_len = self.headers.get("Content-Length", "0")
             try:
                 length = int(raw_len)
@@ -198,7 +211,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 return {}
             if length <= 0:
                 return {}
-            if length > _MAX_BODY_BYTES:
+            if length > max_bytes:
                 raise ValueError("request body too large")
             raw = self.rfile.read(length)
             parsed = json.loads(raw.decode("utf-8"))
@@ -276,6 +289,72 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 return
             if path == "/api/events":
                 self._handle_sse()
+                return
+            if path == "/api/push/vapid-public-key":
+                sub_count = 0
+                db_path = ctx.state_dir / "state.db"
+                if db_path.exists():
+                    with StateRepo(db_path, readonly=True) as ro:
+                        sub_count = len(ro.list_push_subscriptions())
+                if not push_available():
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {"available": False, "public_key": None, "subscribed_count": sub_count},
+                    )
+                    return
+                try:
+                    vapid = ensure_vapid_keys(ctx.vapid_path)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "available": True,
+                            "public_key": vapid.public_key_b64url,
+                            "subscribed_count": sub_count,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "available": False,
+                            "public_key": None,
+                            "subscribed_count": sub_count,
+                            "error": str(exc),
+                        },
+                    )
+                return
+            m_ws = _TERMINAL_WS_RE.match(path)
+            if m_ws:
+                tkey = unquote(m_ws.group(1))
+                observe = qs.get("observe", ["0"])[0].lower() in ("1", "true", "yes")
+                if not observe:
+                    auth = self._require_auth()
+                    if auth is None:
+                        return
+                    db_path = ctx.state_dir / "state.db"
+                    if db_path.exists():
+                        with StateRepo(db_path) as repo:
+                            repo.append_audit(
+                                actor=auth.actor,
+                                action="pty_attach",
+                                outcome="ok",
+                                terminal_key=tkey,
+                            )
+                try:
+                    cols = int(qs.get("cols", ["100"])[0])
+                    rows = int(qs.get("rows", ["30"])[0])
+                except ValueError:
+                    cols, rows = 100, 30
+                handle_terminal_ws(
+                    self,
+                    terminal_key=tkey,
+                    session=ctx.session,
+                    socket_path=ctx.socket_path,
+                    cols=cols,
+                    rows=rows,
+                    observe=observe,
+                    shutdown_event=ctx.shutdown_event,
+                )
                 return
             if path == "/api/launchers":
                 names = set(BUILTIN_INTERACTIVE_LAUNCHERS.keys())
@@ -458,8 +537,9 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             if auth is None:
                 return
 
+            max_bytes = _MAX_PUT_BODY_BYTES if _TERMINAL_PUT_RE.match(path) else _MAX_BODY_BYTES
             try:
-                body = self._read_json_body()
+                body = self._read_json_body(max_bytes=max_bytes)
             except Exception as exc:
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
@@ -468,6 +548,117 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             db_path = ctx.state_dir / "state.db"
+
+            if path == "/api/push/subscribe":
+                if not push_available():
+                    self._send_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "PUSH_UNAVAILABLE",
+                                "message": "cryptography is not installed",
+                            },
+                        },
+                    )
+                    return
+                endpoint = str(body.get("endpoint", "")).strip()
+                keys = body.get("keys")
+                p256dh = str(keys.get("p256dh", "")).strip() if isinstance(keys, dict) else ""
+                auth_secret = str(keys.get("auth", "")).strip() if isinstance(keys, dict) else ""
+                valid_ep = endpoint.startswith("https://") or endpoint.startswith(
+                    ("http://localhost", "http://127.0.0.1")
+                )
+                if not valid_ep or not p256dh or not auth_secret:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "INVALID_SUBSCRIPTION",
+                                "message": "valid push endpoint, p256dh, and auth keys required",
+                            },
+                        },
+                    )
+                    return
+                ensure_vapid_keys(ctx.vapid_path)
+                ua = str(self.headers.get("User-Agent", ""))[:200]
+                with StateRepo(db_path) as repo:
+                    repo.upsert_push_subscription(
+                        endpoint, p256dh, auth_secret, actor=auth.actor, user_agent=ua
+                    )
+                    count = len(repo.list_push_subscriptions())
+                self._send_json(HTTPStatus.OK, {"ok": True, "subscribed_count": count})
+                return
+
+            if path == "/api/push/unsubscribe":
+                endpoint = str(body.get("endpoint", "")).strip()
+                if not endpoint:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {"code": "EMPTY_ENDPOINT", "message": "endpoint is required"},
+                        },
+                    )
+                    return
+                with StateRepo(db_path) as repo:
+                    removed = repo.delete_push_subscription(endpoint)
+                    count = len(repo.list_push_subscriptions())
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "removed": removed, "subscribed_count": count},
+                )
+                return
+
+            if path == "/api/push/test":
+                if not push_available():
+                    self._send_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "PUSH_UNAVAILABLE",
+                                "message": "cryptography is not installed",
+                            },
+                        },
+                    )
+                    return
+                vapid = ensure_vapid_keys(ctx.vapid_path)
+                with StateRepo(db_path) as repo:
+                    subs = repo.list_push_subscriptions()
+                    sent = 0
+                    failed = 0
+                    results: list[dict[str, Any]] = []
+                    for sub in subs:
+                        ep = str(sub["endpoint"])
+                        ok, code, err = send_webpush(
+                            ep,
+                            str(sub["p256dh"]),
+                            str(sub["auth"]),
+                            {
+                                "title": "hc-commander test notification",
+                                "body": "Web Push delivery is working.",
+                                "tag": "hcc-test",
+                                "url": "/",
+                            },
+                            vapid,
+                        )
+                        if ok:
+                            sent += 1
+                            results.append({"ok": True, "status": code})
+                        else:
+                            failed += 1
+                            if code in (404, 410):
+                                repo.delete_push_subscription(ep)
+                            else:
+                                repo.mark_push_error(ep, err or f"HTTP {code}")
+                            results.append({"ok": False, "status": code, "error": err})
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "sent": sent, "failed": failed, "results": results},
+                )
+                return
 
             if path == "/api/auto/mode":
                 mode = str(body.get("mode", "")).strip()
@@ -775,6 +966,93 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 )
                 return
 
+            m_put = _TERMINAL_PUT_RE.match(path)
+            if m_put:
+                tkey = unquote(m_put.group(1))
+                raw_name = str(body.get("name", "")).strip()
+                safe_name = Path(raw_name).name if raw_name else ""
+                if (
+                    not safe_name
+                    or safe_name != raw_name
+                    or safe_name in (".", "..")
+                    or "/" in raw_name
+                    or "\\" in raw_name
+                    or len(safe_name) > 128
+                ):
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "INVALID_FILENAME",
+                                "message": "valid base filename is required",
+                            },
+                        },
+                    )
+                    return
+                raw_b64 = str(body.get("data_base64", "")).strip()
+                try:
+                    raw_bytes = base64.b64decode(raw_b64, validate=True)
+                except Exception:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "INVALID_DATA",
+                                "message": "data_base64 must be valid base64",
+                            },
+                        },
+                    )
+                    return
+                if not raw_bytes or len(raw_bytes) > 8 * 1024 * 1024:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "INVALID_SIZE",
+                                "message": "file size must be between 1 byte and 8 MiB",
+                            },
+                        },
+                    )
+                    return
+                uploads_dir = ctx.state_dir / "uploads"
+                uploads_dir.mkdir(parents=True, exist_ok=True)
+                staged_path = uploads_dir / f"{uuid.uuid4().hex}-{safe_name}"
+                fd = os.open(str(staged_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                try:
+                    os.write(fd, raw_bytes)
+                finally:
+                    os.close(fd)
+                raw_group = body.get("expected_group")
+                expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
+                send_prompt = str(body.get("send_prompt", "") or "").strip()
+                with StateRepo(db_path) as repo:
+                    cmd = repo.enqueue_command(
+                        actor=auth.actor,
+                        terminal_key=tkey,
+                        expected_group=expected_group,
+                        action="put",
+                        payload={
+                            "file_path": str(staged_path),
+                            "name": safe_name,
+                            "send_prompt": send_prompt,
+                        },
+                    )
+                self._notify_change("command")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "command_id": cmd.id,
+                        "status": cmd.status,
+                        "name": safe_name,
+                        "bytes": len(raw_bytes),
+                    },
+                )
+                return
+
             m_cancel = _COMMAND_CANCEL_RE.match(path)
             if m_cancel:
                 cmd_id = int(m_cancel.group(1))
@@ -830,6 +1108,7 @@ def create_servers(
     socket_path: str | None = None,
     state_dir: Path | None = None,
     token_path: Path | None = None,
+    vapid_path: Path | None = None,
     tailscale_auth: bool | None = None,
     tailscale_allowed_users: Sequence[str] | None = None,
     trusted_proxy_ips: Sequence[str] | None = None,
@@ -840,6 +1119,7 @@ def create_servers(
     bind_port = port if port is not None else config.web.port
     resolved_state = state_dir if state_dir is not None else default_state_dir()
     resolved_token_path = token_path if token_path is not None else default_token_path()
+    resolved_vapid_path = vapid_path if vapid_path is not None else default_vapid_path()
     token = ensure_web_token(resolved_token_path)
 
     ts_auth = config.web.tailscale_auth if tailscale_auth is None else tailscale_auth
@@ -865,6 +1145,7 @@ def create_servers(
         socket_path=socket_path,
         token=token,
         token_path=resolved_token_path,
+        vapid_path=resolved_vapid_path,
         tailscale_auth=ts_auth,
         tailscale_allowed_users=allowed,
         trusted_proxy_ips=proxies,
@@ -894,6 +1175,7 @@ def create_server(
     socket_path: str | None = None,
     state_dir: Path | None = None,
     token_path: Path | None = None,
+    vapid_path: Path | None = None,
     tailscale_auth: bool | None = None,
     tailscale_allowed_users: Sequence[str] | None = None,
     trusted_proxy_ips: Sequence[str] | None = None,
@@ -908,6 +1190,7 @@ def create_server(
         socket_path=socket_path,
         state_dir=state_dir,
         token_path=token_path,
+        vapid_path=vapid_path,
         tailscale_auth=tailscale_auth,
         tailscale_allowed_users=tailscale_allowed_users,
         trusted_proxy_ips=trusted_proxy_ips,

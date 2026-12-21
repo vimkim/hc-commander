@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "General-purpose orchestration CLI and plugin host for herdr-core (hc)"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["cryptography>=42.0"]
 
 [project.scripts]
 hcc = "hc_commander.cli.main:main"

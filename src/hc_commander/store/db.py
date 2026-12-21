@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 __all__ = ["SCHEMA_VERSION_SQL", "open_db"]
 
-SCHEMA_VERSION_SQL = 1
+SCHEMA_VERSION_SQL = 2
 
 _MIGRATION_V1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -97,12 +97,30 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS idx_audit_log_ts ON audit_log(ts);
 """
 
+_MIGRATION_V2 = """
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    actor TEXT NOT NULL DEFAULT 'web',
+    user_agent TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_error TEXT NOT NULL DEFAULT ''
+);
+"""
+
 
 def _migrate(conn: sqlite3.Connection) -> None:
     version = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if version < 1:
         conn.executescript(_MIGRATION_V1)
         conn.execute("PRAGMA user_version = 1")
+        conn.commit()
+    if version < 2:
+        conn.executescript(_MIGRATION_V2)
+        conn.execute("PRAGMA user_version = 2")
         conn.commit()
 
 

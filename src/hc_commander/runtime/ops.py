@@ -28,6 +28,7 @@ from hc_commander.plugins.builtins import resolve_interactive_launcher
 from hc_commander.store.repo import StateRepo, utc_now_iso
 from hc_commander.transport.hc_client import HcClient
 from hc_commander.transport.herdr_app import parse_herdr_app_doc
+from hc_commander.web.push import dispatch_webpush_notifications
 
 __all__ = [
     "collect_signals",
@@ -42,13 +43,19 @@ __all__ = [
 ]
 
 
-def _emit_notifications(registry: PluginRegistry, event: NotificationEvent) -> list[str]:
+def _emit_notifications(
+    registry: PluginRegistry,
+    event: NotificationEvent,
+    *,
+    repo: StateRepo | None = None,
+) -> list[str]:
     warnings: list[str] = []
     for name, notifier in registry.notifiers.items():
         try:
             notifier.send(event)
         except Exception as exc:
             warnings.append(f"notifier:{name}: {type(exc).__name__}: {exc}")
+    warnings.extend(dispatch_webpush_notifications(repo, event))
     return warnings
 
 
@@ -493,6 +500,7 @@ def send_target(
                     terminal_key=target.terminal_key,
                     group_key=target.group,
                 ),
+                repo=repo,
             )
         raise CommanderError(
             "POLICY_BLOCKED",

@@ -64,6 +64,29 @@ self.addEventListener("fetch", function (event) {
   }
 });
 
+self.addEventListener("push", function (event) {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch (e) {
+      payload = { body: event.data.text() };
+    }
+  }
+  const title = payload.title || "hc-commander";
+  const body = payload.body || "Agent attention needed.";
+  const options = {
+    body: body,
+    icon: "/icon-192.png",
+    tag: payload.tag || "hcc-push",
+    data: {
+      url: payload.url || "/",
+      terminalKey: payload.terminalKey || ""
+    }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
   const data = event.notification.data || {};
