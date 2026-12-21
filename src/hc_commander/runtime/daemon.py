@@ -40,6 +40,7 @@ from hc_commander.transport.hc_client import HcClient
 
 __all__ = [
     "WatcherContext",
+    "PluginActionContext",
     "acquire_daemon_lock",
     "process_pending_commands",
     "reconcile_terminal_activity",
@@ -61,6 +62,17 @@ class WatcherContext:
     registry: PluginRegistry
     targets: Sequence[Target]
     signals: dict[str, SignalEntry]
+
+
+@dataclass(frozen=True)
+class PluginActionContext:
+    """Context passed to a PluginActionHandler invoked via operator_commands."""
+
+    client: HcClient
+    repo: StateRepo
+    config: CommanderConfig
+    registry: PluginRegistry
+    actor: str = "operator"
 
 
 def acquire_daemon_lock(state_dir: Path) -> io.TextIOWrapper:
@@ -637,6 +649,78 @@ def process_pending_commands(
                         staged_path.unlink(missing_ok=True)
                     except OSError:
                         pass
+
+            if cmd.action == "plugin_action":
+                plugin_id = str(payload.get("plugin_id") or "").strip()
+                action_id = str(payload.get("action_id") or "").strip()
+                action_params = payload.get("params")
+                if not plugin_id or not action_id:
+                    raise ValueError("plugin_action requires plugin_id and action_id")
+                if action_params is None:
+                    action_params = {}
+                if not isinstance(action_params, dict):
+                    raise ValueError("plugin_action params must be a JSON object")
+                handler = registry.action_handlers.get((plugin_id, action_id))
+                if handler is None:
+                    raise CommanderError(
+                        "UNKNOWN_PLUGIN_ACTION",
+                        f"no plugin action registered for {plugin_id}:{action_id}",
+                    )
+                ctx = PluginActionContext(
+                    client=client,
+                    repo=repo,
+                    config=config,
+                    registry=registry,
+                    actor=cmd.actor,
+                )
+                act_res = handler.execute(action_id, action_params, ctx)
+                if act_res.ok:
+                    repo.mark_command(cmd.id, "done")
+                    repo.append_audit(
+                        actor=cmd.actor,
+                        action=f"plugin:{plugin_id}:{action_id}",
+                        outcome="ok",
+                        terminal_key=cmd.terminal_key,
+                        group_key=cmd.expected_group,
+                        detail={
+                            "command_id": cmd.id,
+                            "message": act_res.message,
+                            "data": act_res.data,
+                        },
+                    )
+                    results.append(
+                        {
+                            "id": cmd.id,
+                            "action": cmd.action,
+                            "status": "done",
+                            "plugin_id": plugin_id,
+                            "action_id": action_id,
+                            "message": act_res.message,
+                            "data": act_res.data,
+                        }
+                    )
+                else:
+                    err_msg = act_res.message or f"plugin action {plugin_id}:{action_id} failed"
+                    repo.mark_command(cmd.id, "failed", error=err_msg)
+                    repo.append_audit(
+                        actor=cmd.actor,
+                        action=f"plugin:{plugin_id}:{action_id}",
+                        outcome="failed",
+                        terminal_key=cmd.terminal_key,
+                        group_key=cmd.expected_group,
+                        detail={"command_id": cmd.id, "error": err_msg, "data": act_res.data},
+                    )
+                    results.append(
+                        {
+                            "id": cmd.id,
+                            "action": cmd.action,
+                            "status": "failed",
+                            "plugin_id": plugin_id,
+                            "action_id": action_id,
+                            "error": err_msg,
+                        }
+                    )
+                continue
 
             raise ValueError(f"unsupported operator command action: {cmd.action!r}")
         except CommanderError as exc:

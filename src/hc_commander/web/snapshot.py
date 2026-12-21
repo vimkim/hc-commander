@@ -16,6 +16,7 @@ from hc_commander.runtime.daemon import get_auto_status
 from hc_commander.runtime.ops import collect_signals
 from hc_commander.store.repo import StateRepo
 from hc_commander.transport.hc_client import HcClient
+from hc_commander.transport.herdr_app import parse_herdr_app_doc
 
 _SIGNAL_CACHE_TTL = 60.0
 _SIGNAL_CACHE_LOCK = threading.Lock()
@@ -49,6 +50,8 @@ __all__ = [
     "load_web_commands",
     "load_web_audit",
     "load_web_plugins",
+    "load_web_views",
+    "load_web_view_data",
 ]
 
 
@@ -67,26 +70,35 @@ def _fetch_live_terminals(
         with HcClient(session=session, socket_path=socket_path, timeout=5.0) as client:
             targets = client.list_terminals(all=False)
             targets.sort(key=lambda t: (t.attention_rank, t.group or "", t.address))
-            rows = [
-                {
-                    "terminal_key": t.terminal_key,
-                    "address": t.address,
-                    "name": t.name,
-                    "group": t.group,
-                    "role": t.role,
-                    "owner": t.owner,
-                    "launcher": t.launcher,
-                    "managed": t.is_managed,
-                    "state": t.state,
-                    "effective_status": t.effective_status,
-                    "attention_rank": t.attention_rank,
-                    "reported": t.reported,
-                    "turn": t.turn,
-                    "cwd": t.cwd,
-                    "where": t.where,
-                }
-                for t in targets
-            ]
+            hints: dict[str, Any] = {}
+            try:
+                doc_val, _ = client.doc_get("herdr-app")
+                hints = parse_herdr_app_doc(doc_val)
+            except Exception:
+                hints = {}
+            rows = []
+            for t in targets:
+                hint = hints.get(t.address) or hints.get(t.terminal_key)
+                rows.append(
+                    {
+                        "terminal_key": t.terminal_key,
+                        "address": t.address,
+                        "name": t.name,
+                        "group": t.group,
+                        "role": t.role,
+                        "owner": t.owner,
+                        "launcher": t.launcher,
+                        "managed": t.is_managed,
+                        "state": t.state,
+                        "effective_status": t.effective_status,
+                        "attention_rank": t.attention_rank,
+                        "reported": t.reported,
+                        "turn": t.turn,
+                        "cwd": t.cwd,
+                        "where": t.where,
+                        "space_hint": to_jsonable(hint) if hint else None,
+                    }
+                )
             return rows, targets, ""
     except CommanderError as exc:
         return [], [], exc.message
@@ -383,6 +395,8 @@ def load_web_audit(*, state_dir: Path, limit: int = 50) -> dict[str, Any]:
 
 
 def load_web_plugins(registry: PluginRegistry) -> dict[str, Any]:
+    views = load_web_views(registry)
+    actions = sorted(f"{pid}:{aid}" for pid, aid in registry.action_handlers)
     return {
         "api_version": PLUGIN_API_VERSION,
         "plugins": list(registry.loaded_plugins.values()),
@@ -391,4 +405,83 @@ def load_web_plugins(registry: PluginRegistry) -> dict[str, Any]:
         "watchers": [w.plugin_id for w in registry.watchers],
         "notifiers": sorted(registry.notifiers.keys()),
         "provisioners": sorted(registry.provisioners.keys()),
+        "web_views": views,
+        "plugin_actions": actions,
     }
+
+
+def load_web_views(registry: PluginRegistry) -> list[dict[str, Any]]:
+    """Return all registered plugin WebViewSpecs sorted by (order, view_id)."""
+    specs: list[tuple[int, str, dict[str, Any]]] = []
+    seen: set[str] = set()
+    for provider in registry.web_view_providers:
+        try:
+            items = provider.views()
+        except Exception:
+            continue
+        for spec in items:
+            if spec.view_id in seen:
+                continue
+            seen.add(spec.view_id)
+            specs.append((spec.order, spec.view_id, to_jsonable(spec)))
+    specs.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in specs]
+
+
+def load_web_view_data(
+    view_id: str,
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    state_dir: Path,
+    session: str | None = None,
+    socket_path: str | None = None,
+    params: dict[str, str] | None = None,
+) -> dict[str, Any] | None:
+    """Resolve and render a registered plugin WebViewData snapshot."""
+    target_provider = None
+    target_spec = None
+    for provider in registry.web_view_providers:
+        try:
+            for spec in provider.views():
+                if spec.view_id == view_id:
+                    target_provider = provider
+                    target_spec = spec
+                    break
+        except Exception:
+            continue
+        if target_provider is not None:
+            break
+    if target_provider is None or target_spec is None:
+        return None
+
+    term_snapshot = load_web_terminals(
+        config,
+        registry,
+        state_dir=state_dir,
+        session=session,
+        socket_path=socket_path,
+    )
+    context = {
+        "terminals": term_snapshot.get("terminals", []),
+        "banners": term_snapshot.get("banners", []),
+        "warnings": term_snapshot.get("warnings", []),
+        "state_dir": str(state_dir),
+        "session": session,
+    }
+    try:
+        rendered = target_provider.render_view(view_id, context, dict(params or {}))
+        payload = to_jsonable(rendered)
+        if term_snapshot.get("warnings"):
+            existing_warnings = list(payload.get("warnings") or [])
+            payload["warnings"] = [*existing_warnings, *term_snapshot["warnings"]]
+        return payload
+    except Exception as exc:
+        return {
+            "view_id": target_spec.view_id,
+            "kind": target_spec.kind,
+            "title": target_spec.title,
+            "data": {},
+            "warnings": [f"view:{target_provider.plugin_id}: {type(exc).__name__}: {exc}"],
+            "generated_at": "",
+        }

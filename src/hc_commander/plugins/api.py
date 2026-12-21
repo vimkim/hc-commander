@@ -12,11 +12,14 @@ from hc_commander.domain.models import (
     GuardDecision,
     LaunchPlan,
     NotificationEvent,
+    PluginActionResult,
     ProvisionResult,
     SignalBatch,
     Target,
     WatchIntent,
     WebEnrichment,
+    WebViewData,
+    WebViewSpec,
     WorkSpec,
 )
 
@@ -30,6 +33,8 @@ __all__ = [
     "CloseGate",
     "Notifier",
     "WebContributor",
+    "WebViewProvider",
+    "PluginActionHandler",
     "CommanderPlugin",
     "PluginLoadDiagnostic",
     "PluginRegistry",
@@ -109,6 +114,31 @@ class WebContributor(Protocol):
     def enrich(self, snapshot: Mapping[str, Any]) -> WebEnrichment: ...
 
 
+class WebViewProvider(Protocol):
+    plugin_id: str
+
+    def views(self) -> Sequence[WebViewSpec]: ...
+
+    def render_view(
+        self,
+        view_id: str,
+        context: Mapping[str, Any],
+        params: Mapping[str, str],
+    ) -> WebViewData: ...
+
+
+class PluginActionHandler(Protocol):
+    plugin_id: str
+    action_ids: tuple[str, ...]
+
+    def execute(
+        self,
+        action_id: str,
+        payload: Mapping[str, Any],
+        context: Any,
+    ) -> PluginActionResult: ...
+
+
 class CommanderPlugin(Protocol):
     id: str
     api_version: int
@@ -139,6 +169,8 @@ class PluginRegistry:
     close_gates: list[CloseGate] = field(default_factory=list)
     notifiers: dict[str, Notifier] = field(default_factory=dict)
     web_contributors: list[WebContributor] = field(default_factory=list)
+    web_view_providers: list[WebViewProvider] = field(default_factory=list)
+    action_handlers: dict[tuple[str, str], PluginActionHandler] = field(default_factory=dict)
     loaded_plugins: dict[str, dict[str, Any]] = field(default_factory=dict)
     diagnostics: list[PluginLoadDiagnostic] = field(default_factory=list)
     _active_hooks: list[str] | None = field(default=None, repr=False)
@@ -183,3 +215,14 @@ class PluginRegistry:
         self.web_contributors.append(contributor)
         if self._active_hooks is not None:
             self._active_hooks.append(f"web:{contributor.plugin_id}")
+
+    def register_web_view_provider(self, provider: WebViewProvider) -> None:
+        self.web_view_providers.append(provider)
+        if self._active_hooks is not None:
+            self._active_hooks.append(f"web_view:{provider.plugin_id}")
+
+    def register_action_handler(self, handler: PluginActionHandler) -> None:
+        for action_id in handler.action_ids:
+            self.action_handlers[(handler.plugin_id, action_id)] = handler
+        if self._active_hooks is not None:
+            self._active_hooks.append(f"action:{handler.plugin_id}:{','.join(handler.action_ids)}")

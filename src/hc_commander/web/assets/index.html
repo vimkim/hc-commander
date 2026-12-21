@@ -229,6 +229,371 @@
       color: var(--ink-strong);
     }
 
+    /* Top View Switcher */
+    .view-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 8px;
+    }
+    .view-nav-btn {
+      padding: 6px 13px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 3px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .view-nav-btn:hover { background: var(--hover); }
+    .view-nav-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    /* Plugin View Container */
+    .plugin-view-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 12px 0;
+    }
+    .plugin-view-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .plugin-view-title h2 {
+      margin: 0;
+      font-size: 16px;
+      color: var(--ink-strong);
+    }
+
+    /* Generic Kanban Board */
+    .kanban-board {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    .kanban-col {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 220px);
+    }
+    .kanban-col-head {
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 600;
+      font-size: 12.5px;
+      color: var(--ink-strong);
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    .kanban-cards {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+    }
+    .kanban-card {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .kanban-card:hover { border-color: var(--accent-border); }
+    .kcard-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .kcard-key {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      font-size: 12.5px;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .kcard-key:hover { text-decoration: underline; }
+    .kcard-summary {
+      font-size: 12.8px;
+      line-height: 1.4;
+      color: var(--ink-strong);
+      word-break: break-word;
+    }
+    .kcard-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .wf-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .drift-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--warn);
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+    .space-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 7px;
+      background: var(--recessed);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      font-size: 11.5px;
+      flex-wrap: wrap;
+    }
+    .space-row-info {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .space-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      display: inline-block;
+      flex-shrink: 0;
+      background: var(--muted);
+    }
+    .space-dot.st-working, .space-dot.st-idle { background: var(--ok); }
+    .space-dot.st-done { background: var(--done); }
+    .space-dot.st-blocked, .space-dot.st-error, .space-dot.st-first_message_unsent { background: var(--danger); }
+    .kcard-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-top: 2px;
+    }
+
+    /* Generic State Machine Graph View */
+    .graph-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 370px;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) {
+      .graph-split { grid-template-columns: 1fr; }
+    }
+    .graph-canvas-wrap {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      overflow-x: auto;
+      padding: 10px;
+    }
+    .graph-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .graph-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .legend-line {
+      width: 18px;
+      height: 2px;
+      display: inline-block;
+    }
+    .graph-svg {
+      display: block;
+      min-width: 960px;
+      width: 100%;
+      height: auto;
+    }
+    .graph-phase-bg {
+      fill: var(--bg);
+      stroke: var(--line);
+      stroke-width: 1;
+    }
+    .graph-phase-title {
+      fill: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .graph-edge {
+      fill: none;
+      stroke-width: 1.5;
+      opacity: 0.52;
+      transition: opacity 0.15s, stroke-width 0.15s;
+    }
+    .graph-edge.kind-forward { stroke: var(--muted); }
+    .graph-edge.kind-rework { stroke: var(--warn); stroke-dasharray: 5 3; }
+    .graph-edge.kind-escalate { stroke: var(--danger); stroke-dasharray: 3 3; }
+    .graph-edge.kind-reopen { stroke: var(--done); stroke-dasharray: 6 3; }
+    .graph-edge.is-outgoing {
+      stroke: var(--accent);
+      stroke-width: 2.4;
+      opacity: 1;
+    }
+    .graph-edge.is-incoming {
+      opacity: 0.85;
+      stroke-width: 2;
+    }
+    .graph-edge.is-dimmed { opacity: 0.14; }
+    .graph-node-box {
+      fill: var(--surface);
+      stroke: var(--line-strong);
+      stroke-width: 1.3;
+      cursor: pointer;
+    }
+    .graph-node-box.is-selected {
+      stroke: var(--accent);
+      stroke-width: 2.4;
+      fill: var(--accent-soft);
+    }
+    .graph-node-box.is-reachable {
+      stroke: var(--accent-border);
+      stroke-width: 1.8;
+    }
+    .graph-node-box.is-compound { stroke-dasharray: 4 2; }
+    .graph-node-title {
+      fill: var(--ink-strong);
+      font-size: 11.5px;
+      font-weight: 700;
+      pointer-events: none;
+    }
+    .graph-node-sub {
+      fill: var(--muted);
+      font-size: 10px;
+      pointer-events: none;
+    }
+    .graph-item-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      border: 1px solid var(--line-strong);
+      background: var(--bg);
+      color: var(--ink-strong);
+      cursor: pointer;
+    }
+    .graph-item-chip.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .graph-inspector {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: sticky;
+      top: 12px;
+    }
+    .inspector-block {
+      border-top: 1px solid var(--line);
+      padding-top: 9px;
+    }
+    .inspector-block h3 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .transition-row {
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      padding: 7px 9px;
+      margin-bottom: 6px;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .guard-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .guard-pill {
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      border: 1px solid var(--line-strong);
+    }
+    .guard-pill.pass {
+      color: var(--ok);
+      border-color: var(--ok);
+      background: var(--ok-soft);
+    }
+    .guard-pill.fail {
+      color: var(--danger);
+      border-color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .hist-item {
+      font-size: 11.5px;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .hist-item:last-child { border-bottom: none; }
+    .unreg-section {
+      margin-top: 14px;
+    }
+
     .banner {
       padding: 7px 12px;
       background: var(--surface);
@@ -1151,6 +1516,12 @@
 
     <div id="banners"></div>
 
+    <nav class="view-nav" id="view-nav" aria-label="Dashboard views">
+      <button type="button" class="view-nav-btn active" data-main-view="overview">Overview</button>
+    </nav>
+
+    <section id="plugin-view-section" style="display:none" aria-label="Plugin view"></section>
+
     <section id="decisions-section" aria-label="Decisions">
       <div class="section-head" style="margin-top:14px;">
         <div class="section-title">
@@ -1435,6 +1806,15 @@
       let latestDecisions = [];
       let latestCommands = [];
       let latestAudit = [];
+
+      let registeredViews = [];
+      let activeMainView = "overview";
+      let activeViewParams = {};
+      let latestPluginViewData = null;
+      let selectedGraphNode = null;
+      let selectedGraphItemKey = null;
+      let graphShowEmpty = true;
+      let kanbanSearchQuery = "";
 
       function esc(str) {
         return String(str == null ? "" : str)
@@ -2063,7 +2443,7 @@
         }
       }
 
-      function openScreen(terminalKey, group) {
+      function openScreen(terminalKey, group, initialMode) {
         const live = latestTerminalByKey[terminalKey];
         const resolvedGroup = group || (live && live.group) || "";
         selectedTerminalKey = terminalKey;
@@ -2084,7 +2464,7 @@
         renderScreenContext();
         updateScreenAuthControls();
         highlightSelectedRows();
-        setScreenMode("snapshot");
+        setScreenMode(initialMode === "pty" ? "pty" : "snapshot");
       }
 
       function closeScreen() {
@@ -3098,7 +3478,684 @@
             }
           } catch (e) {}
         }
+
+        if (activeMainView !== "overview") {
+          loadActivePluginView(false);
+        }
       }
+
+      function parseHashRoute() {
+        const raw = (window.location.hash || "").replace(/^#/, "");
+        if (!raw || raw === "overview") {
+          return { view: "overview", params: {} };
+        }
+        if (raw.indexOf("view/") === 0) {
+          const rest = raw.slice(5);
+          const qIdx = rest.indexOf("?");
+          const viewId = qIdx >= 0 ? rest.slice(0, qIdx) : rest;
+          const params = {};
+          if (qIdx >= 0) {
+            const sp = new URLSearchParams(rest.slice(qIdx + 1));
+            sp.forEach(function (v, k) { params[k] = v; });
+          }
+          return { view: viewId || "overview", params: params };
+        }
+        return { view: "overview", params: {} };
+      }
+
+      function setHashRoute(viewId, params) {
+        if (!viewId || viewId === "overview") {
+          if (window.location.hash !== "#overview") {
+            window.location.hash = "overview";
+          }
+          return;
+        }
+        const sp = new URLSearchParams();
+        if (params) {
+          Object.keys(params).forEach(function (k) {
+            if (params[k] !== undefined && params[k] !== null && params[k] !== "") {
+              sp.set(k, String(params[k]));
+            }
+          });
+        }
+        const qs = sp.toString();
+        const target = "view/" + viewId + (qs ? "?" + qs : "");
+        if (window.location.hash !== "#" + target) {
+          window.location.hash = target;
+        }
+      }
+
+      function applyMainViewVisibility() {
+        const isOverview = activeMainView === "overview";
+        document.getElementById("decisions-section").style.display = isOverview ? "" : "none";
+        document.getElementById("terminals-section").style.display = isOverview ? "" : "none";
+        document.getElementById("activity-section").style.display = isOverview ? "" : "none";
+        document.getElementById("plugin-view-section").style.display = isOverview ? "none" : "";
+        document.querySelectorAll("[data-main-view]").forEach(function (btn) {
+          btn.classList.toggle("active", btn.getAttribute("data-main-view") === activeMainView);
+        });
+      }
+
+      function renderViewNav() {
+        const nav = document.getElementById("view-nav");
+        if (!nav) return;
+        const buttons = ['<button type="button" class="view-nav-btn' + (activeMainView === "overview" ? " active" : "") + '" data-main-view="overview">Overview</button>'];
+        registeredViews.forEach(function (v) {
+          const isAct = activeMainView === v.view_id;
+          buttons.push(
+            '<button type="button" class="view-nav-btn' + (isAct ? " active" : "") + '" data-main-view="' + esc(v.view_id) + '">' + esc(v.title) + '</button>'
+          );
+        });
+        nav.innerHTML = buttons.join("");
+        nav.querySelectorAll("[data-main-view]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const vid = btn.getAttribute("data-main-view") || "overview";
+            switchMainView(vid, {});
+          });
+        });
+      }
+
+      function switchMainView(viewId, params, skipHash) {
+        activeMainView = viewId || "overview";
+        activeViewParams = params || {};
+        if (activeViewParams.item) {
+          selectedGraphItemKey = activeViewParams.item;
+        }
+        if (!skipHash) {
+          setHashRoute(activeMainView, activeViewParams);
+        }
+        applyMainViewVisibility();
+        if (activeMainView !== "overview") {
+          loadActivePluginView(false);
+        }
+      }
+
+      async function loadPluginViewsMeta() {
+        try {
+          const res = await fetch("/api/views");
+          if (!res.ok) return;
+          const payload = await res.json();
+          registeredViews = payload.views || [];
+          renderViewNav();
+          const route = parseHashRoute();
+          if (route.view !== "overview" && registeredViews.some(function (v) { return v.view_id === route.view; })) {
+            switchMainView(route.view, route.params, true);
+          }
+        } catch (e) {}
+      }
+
+      async function loadActivePluginView(forceRefresh) {
+        if (activeMainView === "overview") return;
+        const container = document.getElementById("plugin-view-section");
+        if (!latestPluginViewData || latestPluginViewData.view_id !== activeMainView) {
+          container.innerHTML = '<div class="empty">Loading ' + esc(activeMainView) + '...</div>';
+        }
+        const sp = new URLSearchParams();
+        Object.keys(activeViewParams || {}).forEach(function (k) {
+          if (activeViewParams[k] !== undefined && activeViewParams[k] !== null && activeViewParams[k] !== "") {
+            sp.set(k, String(activeViewParams[k]));
+          }
+        });
+        if (forceRefresh) sp.set("refresh", "1");
+        const q = sp.toString();
+        try {
+          const res = await fetch("/api/views/" + encodeURIComponent(activeMainView) + (q ? "?" + q : ""));
+          const payload = await res.json().catch(function () { return {}; });
+          if (!res.ok) {
+            container.innerHTML = '<div class="banner">' + esc((payload.error && payload.error.message) || ("View failed: " + res.status)) + '</div>';
+            return;
+          }
+          latestPluginViewData = payload;
+          if (payload.kind === "kanban") {
+            renderKanbanView(payload, container);
+          } else if (payload.kind === "state_graph") {
+            renderStateGraphView(payload, container);
+          } else {
+            container.innerHTML = '<pre class="mono">' + esc(JSON.stringify(payload, null, 2)) + '</pre>';
+          }
+        } catch (err) {
+          container.innerHTML = '<div class="banner">Failed to load view: ' + esc(err) + '</div>';
+        }
+      }
+
+      async function executePluginAction(pluginId, actionId, params, btn) {
+        if (!authenticated) {
+          openAuthPanel();
+          return;
+        }
+        if (btn) btn.disabled = true;
+        try {
+          const res = await postJson(
+            "/api/plugins/" + encodeURIComponent(pluginId) + "/actions/" + encodeURIComponent(actionId),
+            params || {}
+          );
+          if (res && res.ok) {
+            showToast("Queued " + actionId + " (#" + res.command_id + ")", "ok");
+            setTimeout(function () {
+              refresh();
+              loadActivePluginView(true);
+            }, 1200);
+          }
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      function renderSpacesBlock(spaces) {
+        if (!spaces || !spaces.length) {
+          return '<div class="muted" style="font-size:11.5px;">No active Space</div>';
+        }
+        return spaces.map(function (sp) {
+          const st = sp.effective_status || sp.state || "unknown";
+          const label = sp.label || sp.group || sp.address || sp.terminal_key;
+          const tkey = sp.terminal_key;
+          const openDec = sp.open_decisions > 0 ? '<span class="status-pill state-warn">dec:' + esc(sp.open_decisions) + '</span>' : "";
+          const btns = tkey
+            ? '<div style="display:flex;gap:4px;">' +
+                '<button type="button" class="sm primary" data-open-pty="' + esc(tkey) + '">Live PTY</button>' +
+                '<button type="button" class="sm" data-open-screen="' + esc(tkey) + '">Screen</button>' +
+              '</div>'
+            : "";
+          return '<div class="space-row">' +
+            '<div class="space-row-info">' +
+              '<span class="space-dot st-' + esc(st) + '"></span>' +
+              '<span class="mono" title="' + esc(sp.cwd || "") + '">' + esc(label) + '</span>' +
+              '<span class="status-pill ' + stateClass(st) + '">' + esc(st) + '</span>' +
+              openDec +
+            '</div>' +
+            btns +
+          '</div>';
+        }).join("");
+      }
+
+      function wireSpaceAndGraphTriggers(rootEl) {
+        rootEl.querySelectorAll("[data-open-pty]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const tkey = btn.getAttribute("data-open-pty");
+            openScreen(tkey, "", "pty");
+          });
+        });
+        rootEl.querySelectorAll("[data-open-screen]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const tkey = btn.getAttribute("data-open-screen");
+            openScreen(tkey, "", "snapshot");
+          });
+        });
+        rootEl.querySelectorAll("[data-jump-graph]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const gv = btn.getAttribute("data-jump-graph");
+            const item = btn.getAttribute("data-item-key") || "";
+            switchMainView(gv, item ? { item: item } : {});
+          });
+        });
+      }
+
+      function renderKanbanView(viewPayload, container) {
+        const data = viewPayload.data || {};
+        const warnings = viewPayload.warnings || [];
+        const filters = data.filters || [];
+        const columns = data.columns || [];
+        const qLower = kanbanSearchQuery.toLowerCase();
+
+        const warnHtml = warnings.map(function (w) {
+          return '<div class="banner">' + esc(w) + '</div>';
+        }).join("");
+
+        const filterChipsHtml = filters.map(function (f) {
+          return '<button type="button" class="chip-btn' + (f.active ? " active" : "") + '" data-kb-filter="' + esc(f.id) + '">' + esc(f.label) + '</button>';
+        }).join("");
+
+        const colsHtml = columns.map(function (col) {
+          const allCards = col.cards || [];
+          const cards = qLower
+            ? allCards.filter(function (c) {
+                const hay = [c.key, c.summary, c.assignee, (c.workflow && c.workflow.state) || ""]
+                  .concat((c.spaces || []).map(function (s) { return (s.label || "") + " " + (s.cwd || ""); }))
+                  .join(" ")
+                  .toLowerCase();
+                return hay.indexOf(qLower) !== -1;
+              })
+            : allCards;
+
+          const cardsHtml = cards.length
+            ? cards.map(function (c) {
+                const wf = c.workflow || null;
+                const wfHtml = wf
+                  ? '<span class="wf-pill" title="Workflow state">' + esc(wf.state) + '</span>' +
+                    (wf.drift || wf.external_drift ? '<span class="drift-pill" title="External status differs from workflow state">DRIFT</span>' : "")
+                  : "";
+                const prHtml = c.pr_url
+                  ? '<a class="status-pill state-done" href="' + esc(c.pr_url) + '" target="_blank" rel="noopener">PR #' + esc(c.pr_number) + '</a>'
+                  : (c.pr_number ? '<span class="status-pill">PR #' + esc(c.pr_number) + '</span>' : "");
+                const graphBtn = c.graph_view_id
+                  ? '<button type="button" class="sm" data-jump-graph="' + esc(c.graph_view_id) + '" data-item-key="' + esc(c.key) + '">Graph</button>'
+                  : "";
+                const actBtns = (c.actions || []).map(function (act, idx) {
+                  return '<button type="button" class="sm primary" data-kb-act="' + esc(c.key) + ':' + idx + '"' +
+                    (authenticated ? "" : ' disabled title="Sign in to run actions"') + '>' + esc(act.label) + '</button>';
+                }).join("");
+                return '<div class="kanban-card">' +
+                  '<div class="kcard-top">' +
+                    '<div><a class="kcard-key" href="' + esc(c.url || "#") + '" target="_blank" rel="noopener">' + esc(c.key) + '</a>' +
+                    (c.issue_type ? ' <span class="muted" style="font-size:11px;">' + esc(c.issue_type) + '</span>' : "") +
+                    '</div>' +
+                    '<div style="display:flex;gap:4px;flex-wrap:wrap;">' + wfHtml + prHtml + '</div>' +
+                  '</div>' +
+                  '<div class="kcard-summary">' + esc(c.summary) + '</div>' +
+                  '<div class="kcard-meta">' +
+                    '<span>' + esc(c.assignee || "-") + '</span>' +
+                    (c.priority ? '<span>&middot; ' + esc(c.priority) + '</span>' : "") +
+                    ((c.labels || []).slice(0, 3).map(function (lb) {
+                      return '<span class="status-pill">' + esc(lb) + '</span>';
+                    }).join("")) +
+                  '</div>' +
+                  renderSpacesBlock(c.spaces || []) +
+                  ((graphBtn || actBtns) ? '<div class="kcard-actions">' + graphBtn + actBtns + '</div>' : "") +
+                '</div>';
+              }).join("")
+            : '<div class="empty">No issues</div>';
+
+          return '<div class="kanban-col">' +
+            '<div class="kanban-col-head"><span>' + esc(col.title) + '</span><span class="count-pill">' + esc(cards.length) + '</span></div>' +
+            '<div class="kanban-cards">' + cardsHtml + '</div>' +
+          '</div>';
+        }).join("");
+
+        const extLink = data.external_url
+          ? '<a href="' + esc(data.external_url) + '" target="_blank" rel="noopener" style="font-size:12.5px;color:var(--accent);">' + esc(data.external_label || "Open external") + '</a>'
+          : "";
+
+        container.innerHTML = warnHtml +
+          '<div class="plugin-view-toolbar">' +
+            '<div class="plugin-view-title">' +
+              '<h2>' + esc(data.board_name || viewPayload.title) + '</h2>' +
+              extLink +
+            '</div>' +
+            '<div class="filter-bar">' +
+              (filterChipsHtml ? '<div class="chip-group" role="group">' + filterChipsHtml + '</div>' : "") +
+              '<input type="search" id="kb-search-input" class="search-input" placeholder="Search issues or spaces..." value="' + esc(kanbanSearchQuery) + '">' +
+              '<button type="button" id="kb-refresh-btn">' + esc(data.refresh_label || "Refresh") + '</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="kanban-board">' + colsHtml + '</div>';
+
+        document.getElementById("kb-search-input").addEventListener("input", function (ev) {
+          kanbanSearchQuery = ev.target.value.trim();
+          renderKanbanView(viewPayload, container);
+          const inp = document.getElementById("kb-search-input");
+          if (inp) {
+            inp.focus();
+            inp.setSelectionRange(inp.value.length, inp.value.length);
+          }
+        });
+        document.getElementById("kb-refresh-btn").addEventListener("click", function () {
+          loadActivePluginView(true);
+        });
+        container.querySelectorAll("[data-kb-filter]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const fid = btn.getAttribute("data-kb-filter");
+            const nextIds = [];
+            filters.forEach(function (f) {
+              const active = f.id === fid ? !f.active : Boolean(f.active);
+              if (active) nextIds.push(f.id);
+            });
+            activeViewParams = Object.assign({}, activeViewParams, {
+              filters: nextIds.length ? nextIds.join(",") : "none"
+            });
+            setHashRoute(activeMainView, activeViewParams);
+            loadActivePluginView(false);
+          });
+        });
+
+        const cardActionMap = {};
+        columns.forEach(function (col) {
+          (col.cards || []).forEach(function (c) {
+            (c.actions || []).forEach(function (act, idx) {
+              cardActionMap[c.key + ":" + idx] = act;
+            });
+          });
+        });
+        container.querySelectorAll("[data-kb-act]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const act = cardActionMap[btn.getAttribute("data-kb-act")];
+            if (!act) return;
+            if (act.confirm && !window.confirm(act.confirm)) return;
+            executePluginAction(act.plugin_id, act.action_id, act.payload || {}, btn);
+          });
+        });
+        wireSpaceAndGraphTriggers(container);
+      }
+
+      function computeGraphLayout(phases, nodes) {
+        const colW = 205;
+        const colGap = 24;
+        const rowH = 88;
+        const rowGap = 22;
+        const padX = 16;
+        const padY = 44;
+
+        const phaseOrder = {};
+        phases.forEach(function (p, i) { phaseOrder[p.id] = p.order != null ? p.order : i; });
+        const maxRowsByPhase = {};
+        nodes.forEach(function (n) {
+          const r = Number(n.row || 0) + 1;
+          maxRowsByPhase[n.phase] = Math.max(maxRowsByPhase[n.phase] || 1, r);
+        });
+        const maxRows = Math.max(1, Math.max.apply(null, Object.values(maxRowsByPhase)));
+
+        const pos = {};
+        nodes.forEach(function (n) {
+          const col = phaseOrder[n.phase] != null ? phaseOrder[n.phase] : 0;
+          const row = Number(n.row || 0);
+          const x = padX + col * (colW + colGap) + 10;
+          const y = padY + row * (rowH + rowGap);
+          pos[n.id] = { x: x, y: y, w: colW - 20, h: rowH, col: col, row: row };
+        });
+
+        const totalW = padX * 2 + Math.max(1, phases.length) * colW + Math.max(0, phases.length - 1) * colGap;
+        const totalH = padY + maxRows * rowH + Math.max(0, maxRows - 1) * rowGap + 48;
+        return { pos: pos, width: totalW, height: totalH, colW: colW, colGap: colGap, padX: padX };
+      }
+
+      function edgePathD(srcBox, dstBox, edge, idx) {
+        const x1 = srcBox.x + srcBox.w;
+        const y1 = srcBox.y + srcBox.h / 2;
+        const x2 = dstBox.x;
+        const y2 = dstBox.y + dstBox.h / 2;
+        if (srcBox.col === dstBox.col) {
+          const side = edge.kind === "forward" ? srcBox.x + srcBox.w : srcBox.x;
+          const dir = edge.kind === "forward" ? 1 : -1;
+          const bulge = 28 + (idx % 3) * 10;
+          return "M " + side + " " + (srcBox.y + srcBox.h / 2) +
+            " C " + (side + dir * bulge) + " " + (srcBox.y + srcBox.h / 2) +
+            ", " + (side + dir * bulge) + " " + (dstBox.y + dstBox.h / 2) +
+            ", " + side + " " + (dstBox.y + dstBox.h / 2);
+        }
+        if (edge.kind === "forward" && dstBox.col > srcBox.col) {
+          const dx = Math.max(36, (x2 - x1) * 0.5);
+          return "M " + x1 + " " + y1 + " C " + (x1 + dx) + " " + y1 + ", " + (x2 - dx) + " " + y2 + ", " + x2 + " " + y2;
+        }
+        const sx = srcBox.x + srcBox.w / 2;
+        const dxCenter = dstBox.x + dstBox.w / 2;
+        const arcOffset = edge.kind === "reopen" ? 130 : (55 + (idx % 4) * 14);
+        const topY = Math.min(srcBox.y, dstBox.y) - arcOffset;
+        return "M " + sx + " " + srcBox.y + " C " + sx + " " + topY + ", " + dxCenter + " " + topY + ", " + dxCenter + " " + dstBox.y;
+      }
+
+      function renderStateGraphView(viewPayload, container) {
+        const data = viewPayload.data || {};
+        const warnings = viewPayload.warnings || [];
+        const phases = data.phases || [];
+        const nodes = data.nodes || [];
+        const edges = data.edges || [];
+        const items = data.items || [];
+        const unregistered = data.unregistered_items || [];
+        const transitionAction = data.transition_action || null;
+        const initAction = data.init_action || null;
+
+        if (!selectedGraphItemKey && items.length) {
+          selectedGraphItemKey = items[0].key;
+        }
+        const itemByKey = {};
+        const itemsByState = {};
+        items.forEach(function (it) {
+          itemByKey[it.key] = it;
+          if (!itemsByState[it.state]) itemsByState[it.state] = [];
+          itemsByState[it.state].push(it);
+        });
+        const selectedItem = selectedGraphItemKey ? itemByKey[selectedGraphItemKey] : null;
+        const activeFocusNode = selectedGraphNode || (selectedItem ? selectedItem.state : null);
+
+        const layout = computeGraphLayout(phases, nodes);
+        const phaseRects = phases.map(function (p, idx) {
+          const px = layout.padX + idx * (layout.colW + layout.colGap);
+          return '<rect class="graph-phase-bg" x="' + px + '" y="8" width="' + layout.colW + '" height="' + (layout.height - 16) + '" rx="4" />' +
+            '<text class="graph-phase-title" x="' + (px + 10) + '" y="26">' + esc(p.label) + '</text>';
+        }).join("");
+
+        const outgoingTargets = {};
+        if (activeFocusNode) {
+          edges.forEach(function (e) {
+            if (e.src === activeFocusNode) outgoingTargets[e.dst] = true;
+          });
+        }
+
+        const edgesSvg = edges.map(function (e, idx) {
+          const sb = layout.pos[e.src];
+          const db = layout.pos[e.dst];
+          if (!sb || !db) return "";
+          const isOut = activeFocusNode && e.src === activeFocusNode;
+          const isIn = activeFocusNode && e.dst === activeFocusNode;
+          const isDim = activeFocusNode && !isOut && !isIn;
+          const cls = "graph-edge kind-" + esc(e.kind) +
+            (isOut ? " is-outgoing" : (isIn ? " is-incoming" : (isDim ? " is-dimmed" : "")));
+          const marker = isOut ? "url(#arrow-accent)" : (e.kind === "rework" ? "url(#arrow-warn)" : (e.kind === "escalate" ? "url(#arrow-danger)" : "url(#arrow-muted)"));
+          return '<path class="' + cls + '" d="' + edgePathD(sb, db, e, idx) + '" marker-end="' + marker + '">' +
+            '<title>' + esc(e.src + " -> " + e.dst + " (" + e.label + ")") + '</title></path>';
+        }).join("");
+
+        const nodesSvg = nodes.map(function (n) {
+          const box = layout.pos[n.id];
+          if (!box) return "";
+          const stateItems = itemsByState[n.id] || [];
+          const isSel = activeFocusNode === n.id;
+          const isReach = Boolean(activeFocusNode && outgoingTargets[n.id]);
+          const cls = "graph-node-box" +
+            (n.compound ? " is-compound" : "") +
+            (isSel ? " is-selected" : (isReach ? " is-reachable" : ""));
+          const chipsHtml = stateItems.slice(0, 3).map(function (it) {
+            const sp = (it.spaces && it.spaces[0]) || null;
+            const st = sp ? (sp.effective_status || sp.state || "") : "";
+            const dot = st ? '<span class="space-dot st-' + esc(st) + '"></span>' : "";
+            const actCls = it.key === selectedGraphItemKey ? " selected" : "";
+            return '<button type="button" class="graph-item-chip' + actCls + '" data-graph-item="' + esc(it.key) + '">' + dot + esc(it.key) + '</button>';
+          }).join("") + (stateItems.length > 3 ? '<span class="muted" style="font-size:10px;">+' + (stateItems.length - 3) + '</span>' : "");
+
+          return '<g data-graph-node="' + esc(n.id) + '">' +
+            '<rect class="' + cls + '" x="' + box.x + '" y="' + box.y + '" width="' + box.w + '" height="' + box.h + '" rx="4" />' +
+            '<text class="graph-node-title" x="' + (box.x + 8) + '" y="' + (box.y + 16) + '">' + esc(n.id) + '</text>' +
+            '<text class="graph-node-sub" x="' + (box.x + box.w - 8) + '" y="' + (box.y + 16) + '" text-anchor="end">' + esc(stateItems.length) + '</text>' +
+            '<text class="graph-node-sub" x="' + (box.x + 8) + '" y="' + (box.y + 30) + '">' + esc(n.label) + (n.compound ? " [parallel]" : "") + '</text>' +
+            '<foreignObject x="' + (box.x + 6) + '" y="' + (box.y + 36) + '" width="' + (box.w - 12) + '" height="' + (box.h - 40) + '">' +
+              '<div xmlns="http://www.w3.org/1999/xhtml" style="display:flex;flex-wrap:wrap;gap:3px;">' + chipsHtml + '</div>' +
+            '</foreignObject>' +
+          '</g>';
+        }).join("");
+
+        let inspectorHtml = "";
+        if (selectedItem) {
+          const sub = selectedItem.substates || {};
+          const subRows = [];
+          ["review", "ci", "analyze", "greptile"].forEach(function (k) {
+            if (sub[k] && sub[k] !== "none") {
+              subRows.push('<span class="status-pill ' + stateClass(sub[k]) + '">' + esc(k + ": " + sub[k]) + '</span>');
+            }
+          });
+          const transitionsHtml = (selectedItem.allowed_transitions || []).map(function (tr, idx) {
+            const guardsHtml = (tr.guards || []).map(function (g) {
+              return '<span class="guard-pill ' + (g.passed ? "pass" : "fail") + '" title="' + esc(g.detail) + '">' +
+                esc(g.guard_id + (g.passed ? " ok" : " fail")) + '</span>';
+            }).join("");
+            const canClick = authenticated && tr.can_transition && transitionAction;
+            const disabledReason = !authenticated ? "Sign in required" : (!tr.can_transition ? "Deterministic guard failed" : "");
+            return '<div class="transition-row">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+                '<span class="mono" style="font-size:12px;">' + esc(tr.label) + ' &rarr; <strong>' + esc(tr.dst) + '</strong></span>' +
+                '<button type="button" class="sm primary" data-wf-trans="' + idx + '"' +
+                  (canClick ? "" : (' disabled title="' + esc(disabledReason) + '"')) + '>Move</button>' +
+              '</div>' +
+              (guardsHtml ? '<div class="guard-list">' + guardsHtml + '</div>' : "") +
+            '</div>';
+          }).join("") || '<div class="muted" style="font-size:12px;">No outgoing transitions.</div>';
+
+          const histHtml = (selectedItem.history || []).map(function (h) {
+            return '<div class="hist-item">' +
+              '<span class="mono">' + esc((h.from_state || "INIT") + " -> " + h.to_state) + '</span> ' +
+              '<span class="muted">(' + esc(h.actor) + ', ' + esc(formatRelTime(h.created_at)) + ')</span>' +
+              (h.reason ? '<div class="muted">' + esc(h.reason) + '</div>' : "") +
+            '</div>';
+          }).join("") || '<div class="muted" style="font-size:12px;">No recorded transitions.</div>';
+
+          inspectorHtml =
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+              '<a class="kcard-key" style="font-size:15px;" href="' + esc(selectedItem.url || "#") + '" target="_blank" rel="noopener">' + esc(selectedItem.key) + '</a>' +
+              '<div style="display:flex;gap:4px;">' +
+                '<span class="wf-pill">' + esc(selectedItem.state) + '</span>' +
+                (selectedItem.drift || selectedItem.external_drift ? '<span class="drift-pill">' + esc((selectedItem.external_status_label || "External") + ": " + (selectedItem.external_status || "?")) + '</span>' : "") +
+              '</div>' +
+            '</div>' +
+            '<div style="font-size:12.5px;color:var(--ink-strong);">' + esc(selectedItem.summary || selectedItem.key) + '</div>' +
+            (selectedItem.pr_url ? '<div style="font-size:12px;"><a href="' + esc(selectedItem.pr_url) + '" target="_blank" rel="noopener">PR #' + esc(selectedItem.pr_number) + '</a> <span class="mono muted">' + esc((selectedItem.head_sha || "").slice(0, 10)) + '</span></div>' : "") +
+            (subRows.length ? '<div class="inspector-block"><h3>Compound PR Gate Substates</h3><div style="display:flex;flex-wrap:wrap;gap:5px;">' + subRows.join("") + '</div></div>' : "") +
+            '<div class="inspector-block"><h3>Assigned Space / Terminal</h3>' + renderSpacesBlock(selectedItem.spaces || []) +
+              (selectedItem.worktree_path ? '<div class="mono muted" style="font-size:11px;margin-top:4px;word-break:break-all;">' + esc(selectedItem.worktree_path) + '</div>' : "") +
+            '</div>' +
+            '<div class="inspector-block"><h3>Allowed Transitions (Strict CLI)</h3>' + transitionsHtml + '</div>' +
+            '<div class="inspector-block"><h3>Audit History</h3>' + histHtml + '</div>';
+        } else {
+          inspectorHtml = '<div class="empty">Select a tracked ticket chip or initialize an unregistered Space below.</div>';
+        }
+
+        const stateOpts = nodes.map(function (n) {
+          return '<option value="' + esc(n.id) + '">' + esc(n.id) + '</option>';
+        }).join("");
+        const unregTitle = data.unregistered_title || "Unregistered Spaces";
+        const unregHtml = unregistered.length
+          ? '<div class="unreg-section"><div class="section-head"><div class="section-title"><h2>' + esc(unregTitle) + '</h2><span class="count-pill">' + esc(unregistered.length) + '</span></div></div>' +
+            '<div class="table-wrap"><table><thead><tr><th>Ticket</th><th>Space / Terminal</th><th>Status</th><th>Initial State</th><th>Action</th></tr></thead><tbody>' +
+            unregistered.map(function (u, idx) {
+              const st = u.effective_status || u.state || "-";
+              const tkey = u.terminal_key || "";
+              const defState = u.suggested_state || "IMPLEMENTING";
+              return '<tr>' +
+                '<td class="mono"><strong>' + esc(u.ticket) + '</strong></td>' +
+                '<td><span class="mono">' + esc(u.group || u.address) + '</span>' + (u.cwd ? '<div class="mono muted" style="font-size:11px;">' + esc(u.cwd) + '</div>' : "") + '</td>' +
+                '<td><span class="status-pill ' + stateClass(st) + '">' + esc(st) + '</span></td>' +
+                '<td><select data-unreg-state="' + idx + '">' + stateOpts.replace('value="' + esc(defState) + '"', 'value="' + esc(defState) + '" selected') + '</select></td>' +
+                '<td><div style="display:flex;gap:5px;">' +
+                  (tkey ? '<button type="button" class="sm" data-open-pty="' + esc(tkey) + '">Live PTY</button>' : "") +
+                  (initAction ? '<button type="button" class="sm primary" data-unreg-init="' + idx + '"' + (authenticated ? "" : ' disabled title="Sign in required"') + '>Track</button>' : "") +
+                '</div></td>' +
+              '</tr>';
+            }).join("") +
+            '</tbody></table></div></div>'
+          : "";
+
+        const itemSelectorHtml = items.length
+          ? '<select id="graph-item-select" aria-label="Select tracked item">' +
+              items.map(function (it) {
+                return '<option value="' + esc(it.key) + '"' + (it.key === selectedGraphItemKey ? " selected" : "") + '>' + esc(it.key + " [" + it.state + "]") + '</option>';
+              }).join("") +
+            '</select>'
+          : "";
+
+        container.innerHTML = warnings.map(function (w) { return '<div class="banner">' + esc(w) + '</div>'; }).join("") +
+          '<div class="plugin-view-toolbar">' +
+            '<div class="plugin-view-title"><h2>' + esc(viewPayload.title || "Workflow State Machine") + '</h2><span class="count-pill">' + esc(items.length) + ' tracked</span></div>' +
+            '<div class="filter-bar">' +
+              itemSelectorHtml +
+              '<button type="button" id="graph-clear-focus-btn">Reset Focus</button>' +
+              '<button type="button" id="graph-refresh-btn">Refresh</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="graph-split">' +
+            '<div class="graph-canvas-wrap">' +
+              '<div class="graph-legend">' +
+                '<span class="graph-legend-item"><span class="legend-line" style="background:var(--accent)"></span> Allowed outgoing</span>' +
+                '<span class="graph-legend-item"><span class="legend-line" style="background:var(--muted)"></span> Forward</span>' +
+                '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--warn)"></span> Rework</span>' +
+                '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--danger)"></span> Escalate</span>' +
+                '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--done)"></span> Reopen</span>' +
+              '</div>' +
+              '<svg class="graph-svg" viewBox="0 0 ' + layout.width + ' ' + layout.height + '" role="img" aria-label="Workflow state machine graph">' +
+                '<defs>' +
+                  '<marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/></marker>' +
+                  '<marker id="arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/></marker>' +
+                  '<marker id="arrow-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warn)"/></marker>' +
+                  '<marker id="arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--danger)"/></marker>' +
+                '</defs>' +
+                phaseRects + edgesSvg + nodesSvg +
+              '</svg>' +
+            '</div>' +
+            '<aside class="graph-inspector">' + inspectorHtml + '</aside>' +
+          '</div>' +
+          unregHtml;
+
+        const selEl = document.getElementById("graph-item-select");
+        if (selEl) {
+          selEl.addEventListener("change", function () {
+            selectedGraphItemKey = selEl.value;
+            selectedGraphNode = null;
+            activeViewParams = Object.assign({}, activeViewParams, { item: selectedGraphItemKey });
+            setHashRoute(activeMainView, activeViewParams);
+            renderStateGraphView(viewPayload, container);
+          });
+        }
+        document.getElementById("graph-clear-focus-btn").addEventListener("click", function () {
+          selectedGraphNode = null;
+          renderStateGraphView(viewPayload, container);
+        });
+        document.getElementById("graph-refresh-btn").addEventListener("click", function () {
+          loadActivePluginView(true);
+        });
+        container.querySelectorAll("[data-graph-item]").forEach(function (btn) {
+          btn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            selectedGraphItemKey = btn.getAttribute("data-graph-item");
+            selectedGraphNode = null;
+            activeViewParams = Object.assign({}, activeViewParams, { item: selectedGraphItemKey });
+            setHashRoute(activeMainView, activeViewParams);
+            renderStateGraphView(viewPayload, container);
+          });
+        });
+        container.querySelectorAll("[data-graph-node]").forEach(function (g) {
+          g.addEventListener("click", function () {
+            const nid = g.getAttribute("data-graph-node");
+            selectedGraphNode = selectedGraphNode === nid ? null : nid;
+            renderStateGraphView(viewPayload, container);
+          });
+        });
+        if (selectedItem && transitionAction) {
+          container.querySelectorAll("[data-wf-trans]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              const idx = Number(btn.getAttribute("data-wf-trans"));
+              const tr = (selectedItem.allowed_transitions || [])[idx];
+              if (!tr) return;
+              executePluginAction(transitionAction.plugin_id, transitionAction.action_id, {
+                ticket: selectedItem.key,
+                to_state: tr.dst,
+                reason: "Web transition: " + tr.label
+              }, btn);
+            });
+          });
+        }
+        if (initAction) {
+          container.querySelectorAll("[data-unreg-init]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              const idx = Number(btn.getAttribute("data-unreg-init"));
+              const item = unregistered[idx];
+              const sel = container.querySelector('[data-unreg-state="' + idx + '"]');
+              if (!item || !sel) return;
+              executePluginAction(initAction.plugin_id, initAction.action_id, {
+                ticket: item.ticket,
+                state: sel.value,
+                worktree: item.cwd || "",
+                group: item.group || "",
+                terminal_key: item.terminal_key || "",
+                space_id: (item.space_hint && item.space_hint.space_id) || ""
+              }, btn);
+            });
+          });
+        }
+        wireSpaceAndGraphTriggers(container);
+      }
+
+      window.addEventListener("hashchange", function () {
+        const route = parseHashRoute();
+        if (route.view !== activeMainView || JSON.stringify(route.params) !== JSON.stringify(activeViewParams)) {
+          switchMainView(route.view, route.params, true);
+        }
+      });
 
       function updateLiveBadge(live) {
         sseLive = live;
@@ -3154,6 +4211,7 @@
         }
       });
 
+      loadPluginViewsMeta();
       refresh();
       connectSse();
       setInterval(function () {

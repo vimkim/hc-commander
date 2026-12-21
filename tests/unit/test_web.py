@@ -1124,3 +1124,122 @@ def test_decision_act_rejects_terminal_less_accept_and_reply(
     assert kind == "decision_act"
     assert payload["queued"] is True
     assert payload["command"]["action"] == "decision_resolve"
+
+
+def test_web_plugin_views_and_plugin_action_routes(tmp_path: Path) -> None:
+    from hc_commander.domain.models import PluginActionResult, WebViewData, WebViewSpec
+
+    class _Provider:
+        plugin_id = "demo"
+
+        def views(self):
+            return (
+                WebViewSpec("board", "demo", "Board", "kanban", order=10),
+                WebViewSpec("broken", "demo", "Broken", "state_graph", order=20),
+            )
+
+        def render_view(self, view_id, context, params):
+            if view_id == "broken":
+                raise RuntimeError("boom")
+            return WebViewData(
+                view_id=view_id,
+                kind="kanban",
+                title="Demo Board",
+                data={"columns": [], "filter": params.get("filters", "")},
+            )
+
+    class _Action:
+        plugin_id = "demo"
+        action_ids = ("do_work",)
+
+        def execute(self, action_id, payload, context):
+            return PluginActionResult(ok=True)
+
+    reg = PluginRegistry()
+    reg.register_web_view_provider(_Provider())
+    reg.register_action_handler(_Action())
+
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    server = create_server(
+        CommanderConfig(),
+        reg,
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        with urllib.request.urlopen(f"{base}/api/views", timeout=5) as resp:
+            views = json.loads(resp.read().decode())["views"]
+            assert [v["view_id"] for v in views] == ["board", "broken"]
+
+        with urllib.request.urlopen(f"{base}/api/views/board?filters=a,b", timeout=5) as resp:
+            vdata = json.loads(resp.read().decode())
+            assert vdata["data"]["filter"] == "a,b"
+
+        # Fail-open plugin view error still returns HTTP 200 with warnings.
+        with urllib.request.urlopen(f"{base}/api/views/broken", timeout=5) as resp:
+            bdata = json.loads(resp.read().decode())
+            assert any("boom" in w for w in bdata["warnings"])
+
+        # Unknown view returns 404.
+        with pytest.raises(urllib.error.HTTPError) as exc_404:
+            urllib.request.urlopen(f"{base}/api/views/nope", timeout=5)
+        assert exc_404.value.code == 404
+
+        # Unauthenticated plugin action returns 401.
+        req_unauth = urllib.request.Request(
+            f"{base}/api/plugins/demo/actions/do_work",
+            data=b'{"ticket":"T-1"}',
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_401:
+            urllib.request.urlopen(req_unauth, timeout=5)
+        assert exc_401.value.code == 401
+
+        # Authenticated plugin action queues operator_command.
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+        req_ok = urllib.request.Request(
+            f"{base}/api/plugins/demo/actions/do_work",
+            data=b'{"ticket":"T-1"}',
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_ok, timeout=5) as resp:
+            res = json.loads(resp.read().decode())
+            assert res["ok"] is True
+            assert res["command_id"] > 0
+
+        # Unknown plugin action returns 404.
+        req_unk = urllib.request.Request(
+            f"{base}/api/plugins/demo/actions/nope",
+            data=b"{}",
+            headers=headers,
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_act_404:
+            urllib.request.urlopen(req_unk, timeout=5)
+        assert exc_act_404.value.code == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+    for marker in (
+        'id="view-nav"',
+        'id="plugin-view-section"',
+        "renderKanbanView",
+        "renderStateGraphView",
+    ):
+        assert marker in index_html

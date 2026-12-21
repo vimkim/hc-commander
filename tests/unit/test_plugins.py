@@ -107,3 +107,29 @@ paths = [
     assert len(loaded) == 1
     assert len(skipped) == 1
     assert skipped[0].error == "already loaded"
+
+
+def test_register_web_view_provider_and_action_handler() -> None:
+    from hc_commander.domain.models import PluginActionResult, WebViewData, WebViewSpec
+
+    class _ViewProvider:
+        plugin_id = "demo"
+
+        def views(self):
+            return (WebViewSpec("board", "demo", "Board", "kanban", order=10),)
+
+        def render_view(self, view_id, context, params):
+            return WebViewData(view_id=view_id, kind="kanban", title="Board", data={"columns": []})
+
+    class _ActionHandler:
+        plugin_id = "demo"
+        action_ids = ("sync",)
+
+        def execute(self, action_id, payload, context):
+            return PluginActionResult(ok=True, message="synced", data={"action": action_id})
+
+    reg = PluginRegistry()
+    reg.register_web_view_provider(_ViewProvider())
+    reg.register_action_handler(_ActionHandler())
+    assert len(reg.web_view_providers) == 1
+    assert ("demo", "sync") in reg.action_handlers

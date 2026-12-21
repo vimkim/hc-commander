@@ -24,6 +24,13 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/commands", "Brokered operator command queue"),
     ("GET", "/api/audit", "Recent audit log entries"),
     ("GET", "/api/plugins", "Loaded plugins and diagnostics"),
+    ("GET", "/api/views", "Registered plugin web views"),
+    ("GET", "/api/views/{view_id}", "Render data for a registered plugin web view"),
+    (
+        "POST",
+        "/api/plugins/{plugin_id}/actions/{action_id}",
+        "Queue a registered plugin action into operator_commands",
+    ),
     ("GET", "/api/push/vapid-public-key", "Get VAPID public key for Web Push subscription"),
     ("POST", "/api/push/subscribe", "Register a browser Web Push subscription"),
     ("POST", "/api/push/unsubscribe", "Remove a browser Web Push subscription"),
@@ -49,6 +56,7 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
         "/api/push/test",
         "/api/terminals/spawn",
         "/api/decisions/{id}/act",
+        "/api/plugins/{plugin_id}/actions/{action_id}",
         "/api/terminals/{key}/send",
         "/api/terminals/{key}/keys",
         "/api/terminals/{key}/put",
@@ -90,6 +98,34 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                     "schema": {"type": "string"},
                 }
             ]
+        elif "{view_id}" in route:
+            op["parameters"] = [
+                {
+                    "name": "view_id",
+                    "in": "path",
+                    "required": True,
+                    "schema": {"type": "string"},
+                }
+            ]
+        elif "{plugin_id}" in route and "{action_id}" in route:
+            op["parameters"] = [
+                {
+                    "name": "plugin_id",
+                    "in": "path",
+                    "required": True,
+                    "schema": {"type": "string"},
+                },
+                {
+                    "name": "action_id",
+                    "in": "path",
+                    "required": True,
+                    "schema": {"type": "string"},
+                },
+            ]
+            op["requestBody"] = {
+                "required": False,
+                "content": {"application/json": {"schema": {"type": "object"}}},
+            }
 
         if route == "/api/events":
             op["responses"]["200"] = {

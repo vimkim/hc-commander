@@ -394,6 +394,39 @@ class WebEnrichment:
 
 
 @dataclass(frozen=True)
+class WebViewSpec:
+    """Metadata describing a custom top-level view contributed by a plugin."""
+
+    view_id: str
+    plugin_id: str
+    title: str
+    kind: str  # e.g. "kanban" | "state_graph" | "custom"
+    order: int = 100
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class WebViewData:
+    """Rendered payload returned by a WebViewProvider plugin."""
+
+    view_id: str
+    kind: str
+    title: str
+    data: dict[str, Any] = field(default_factory=dict)
+    warnings: tuple[str, ...] = ()
+    generated_at: str = ""
+
+
+@dataclass(frozen=True)
+class PluginActionResult:
+    """Outcome returned by a PluginActionHandler executed in the daemon."""
+
+    ok: bool
+    message: str = ""
+    data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class WatchIntent:
     """Action intent emitted by a background Watcher plugin."""
 

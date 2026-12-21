@@ -59,12 +59,18 @@ from hc_commander.web.snapshot import (
     load_web_status,
     load_web_terminal_screen,
     load_web_terminals,
+    load_web_view_data,
+    load_web_views,
 )
 
 __all__ = ["WebServerContext", "create_server", "create_servers", "main"]
 
 _ASSETS_DIR = Path(__file__).parent / "assets"
 _DECISION_ACT_RE = re.compile(r"^/api/decisions/(\d+)/act$")
+_VIEW_DATA_RE = re.compile(r"^/api/views/([a-z0-9][a-z0-9-]*)$")
+_PLUGIN_ACTION_RE = re.compile(
+    r"^/api/plugins/([a-z0-9][a-z0-9_-]*)/actions/([a-z0-9][a-z0-9_-]*)$"
+)
 _TERMINAL_SCREEN_RE = re.compile(r"^/api/terminals/([^/]+)/screen$")
 _TERMINAL_SEND_RE = re.compile(r"^/api/terminals/([^/]+)/send$")
 _TERMINAL_KEYS_RE = re.compile(r"^/api/terminals/([^/]+)/keys$")
@@ -476,6 +482,33 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             if path == "/api/plugins":
                 self._send_json(HTTPStatus.OK, load_web_plugins(ctx.registry))
                 return
+            if path == "/api/views":
+                self._send_json(HTTPStatus.OK, {"views": load_web_views(ctx.registry)})
+                return
+            m_view = _VIEW_DATA_RE.match(path)
+            if m_view:
+                view_id = m_view.group(1)
+                params = {k: vals[0] for k, vals in qs.items() if vals}
+                payload = load_web_view_data(
+                    view_id,
+                    ctx.config,
+                    ctx.registry,
+                    state_dir=ctx.state_dir,
+                    session=ctx.session,
+                    socket_path=ctx.socket_path,
+                    params=params,
+                )
+                if payload is None:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {
+                            "ok": False,
+                            "error": {"code": "NOT_FOUND", "message": f"unknown view: {view_id}"},
+                        },
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, payload)
+                return
 
             self._send_json(
                 HTTPStatus.NOT_FOUND,
@@ -731,6 +764,40 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         expected_group=group,
                         action="spawn",
                         payload=spawn_payload,
+                    )
+                self._notify_change("command")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "command_id": cmd.id, "status": cmd.status},
+                )
+                return
+
+            m_plugin_act = _PLUGIN_ACTION_RE.match(path)
+            if m_plugin_act:
+                plugin_id = m_plugin_act.group(1)
+                action_id = m_plugin_act.group(2)
+                if (plugin_id, action_id) not in ctx.registry.action_handlers:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "UNKNOWN_PLUGIN_ACTION",
+                                "message": f"unknown plugin action: {plugin_id}:{action_id}",
+                            },
+                        },
+                    )
+                    return
+                with StateRepo(db_path) as repo:
+                    cmd = repo.enqueue_command(
+                        actor=auth.actor,
+                        terminal_key=f"plugin:{plugin_id}:{action_id}",
+                        action="plugin_action",
+                        payload={
+                            "plugin_id": plugin_id,
+                            "action_id": action_id,
+                            "params": body,
+                        },
                     )
                 self._notify_change("command")
                 self._send_json(

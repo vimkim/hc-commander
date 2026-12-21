@@ -527,3 +527,60 @@ def test_run_daemon_once_reconciles_direct_terminal_reply(tmp_path: Path) -> Non
         assert repo.list_decisions(status="open") == []
         trow = repo.get_terminal("core1:t1")
         assert trow is not None and trow["paused"] == 0
+
+
+def test_process_pending_commands_plugin_action_success_failure_and_unknown(tmp_path: Path) -> None:
+    from hc_commander.domain.models import PluginActionResult
+
+    class _Handler:
+        plugin_id = "demo"
+        action_ids = ("ok_act", "fail_act")
+
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, Any], str]] = []
+
+        def execute(
+            self, action_id: str, payload: dict[str, Any], context: Any
+        ) -> PluginActionResult:
+            self.calls.append((action_id, dict(payload), context.actor))
+            if action_id == "fail_act":
+                return PluginActionResult(ok=False, message="bad input")
+            return PluginActionResult(ok=True, message="completed", data={"echo": payload.get("x")})
+
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    handler = _Handler()
+    reg.register_action_handler(handler)
+    client = _FakeClient(_target())
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        c_ok = repo.enqueue_command(
+            actor="web",
+            terminal_key="plugin:demo:ok_act",
+            action="plugin_action",
+            payload={"plugin_id": "demo", "action_id": "ok_act", "params": {"x": 42}},
+        )
+        c_fail = repo.enqueue_command(
+            actor="web",
+            terminal_key="plugin:demo:fail_act",
+            action="plugin_action",
+            payload={"plugin_id": "demo", "action_id": "fail_act", "params": {}},
+        )
+        c_unk = repo.enqueue_command(
+            actor="web",
+            terminal_key="plugin:demo:missing",
+            action="plugin_action",
+            payload={"plugin_id": "demo", "action_id": "missing", "params": {}},
+        )
+
+        results = process_pending_commands(client, repo, cfg, reg)
+        by_id = {c.id: c for c in repo.list_commands(status=None)}
+        assert by_id[c_ok.id].status == "done"
+        assert by_id[c_fail.id].status == "failed"
+        assert "bad input" in by_id[c_fail.id].error
+        assert by_id[c_unk.id].status == "failed"
+        assert "UNKNOWN_PLUGIN_ACTION" in by_id[c_unk.id].error
+        assert handler.calls == [("ok_act", {"x": 42}, "web"), ("fail_act", {}, "web")]
+        assert any(r["id"] == c_ok.id and r["status"] == "done" for r in results)
+        audit = repo.list_audit(limit=10)
+        assert any(a["action"] == "plugin:demo:ok_act" and a["outcome"] == "ok" for a in audit)
