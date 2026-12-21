@@ -187,6 +187,8 @@ def test_cli_full_phase1_lifecycle(isolated_hc: dict) -> None:
         "it.hold=1",
     )
     assert rc == 0 and spawned["data"]["reused"] is False
+    assert spawned["data"]["target"]["labels"]["herdr.space"] == "demo-grp"
+    assert spawned["data"]["target"]["labels"]["herdr.tab"] == "lead"
 
     # Dedup: fail mode rejects duplicate group+cwd.
     rc, dup = _run_cli(

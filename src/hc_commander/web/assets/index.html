@@ -145,6 +145,74 @@
     }
     tr:last-child td { border-bottom: none; }
     tbody tr:hover { background: var(--hover); }
+    tbody tr.selected { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
+    .screen-panel {
+      margin-top: 12px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+    }
+    .screen-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .screen-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .screen-pre {
+      margin: 0;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.4;
+      background: var(--bg);
+      color: var(--ink);
+      max-height: 480px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      border-bottom: 1px solid var(--line);
+    }
+    .screen-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+    }
+    .screen-keys {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .screen-send-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .screen-send-row input[type="text"] {
+      flex: 1 1 260px;
+      min-width: 180px;
+    }
+    button:disabled, input:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .screen-feedback {
+      font-size: 12px;
+      color: var(--muted);
+    }
     .mono { font-family: var(--font-mono); font-size: 12px; }
     .muted { color: var(--muted); }
     .state-ok { color: var(--ok); }
@@ -234,6 +302,47 @@
       <div class="empty" id="terminals-empty" style="display:none">No live terminals.</div>
     </div>
 
+    <section class="screen-panel" id="screen-panel" style="display:none" aria-label="Terminal screen viewer">
+      <div class="screen-header">
+        <div class="screen-meta">
+          <strong class="mono" id="screen-addr">-</strong>
+          <span id="screen-group" class="muted">-</span>
+          <span id="screen-status">-</span>
+          <span id="screen-cwd" class="mono muted"></span>
+          <span id="screen-read-meta" class="muted"></span>
+        </div>
+        <div class="controls">
+          <select id="screen-lines" aria-label="History lines">
+            <option value="0">Screen only</option>
+            <option value="120" selected>120 lines</option>
+            <option value="400">400 lines</option>
+          </select>
+          <label class="muted" style="font-size:12px;display:flex;align-items:center;gap:4px;">
+            <input type="checkbox" id="screen-auto" checked> Auto (3s)
+          </label>
+          <button id="screen-refresh-btn" type="button">Refresh</button>
+          <button id="screen-close-btn" type="button">Close</button>
+        </div>
+      </div>
+      <pre id="screen-pre" class="screen-pre"></pre>
+      <div class="screen-controls">
+        <div class="screen-keys">
+          <button type="button" data-send-key="enter">Enter</button>
+          <button type="button" data-send-key="up">Up</button>
+          <button type="button" data-send-key="down">Down</button>
+          <button type="button" data-send-key="esc">Esc</button>
+          <button type="button" data-send-key="tab">Tab</button>
+          <button type="button" data-send-key="ctrl+c">Ctrl+C</button>
+          <span id="screen-auth-note" class="muted" style="font-size:12px;margin-left:4px;"></span>
+        </div>
+        <div class="screen-send-row">
+          <input type="text" id="screen-send-input" placeholder="Send text to terminal...">
+          <button type="button" id="screen-send-btn" class="primary">Send</button>
+        </div>
+        <div id="screen-feedback" class="screen-feedback"></div>
+      </div>
+    </section>
+
     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:24px;margin-bottom:8px;">
       <h2 style="margin:0;">Decisions</h2>
       <select id="decision-filter" aria-label="Decision filter">
@@ -301,6 +410,12 @@
   <script>
     (function () {
       let authenticated = false;
+      let selectedTerminalKey = null;
+      let selectedTerminalGroup = null;
+      let screenTimer = null;
+      let screenInFlight = false;
+      let screenFollowBottom = true;
+      let followUpTimer = null;
 
       function esc(str) {
         return String(str == null ? "" : str)
@@ -354,7 +469,193 @@
         document.getElementById("token-input").style.display = authenticated ? "none" : "";
         document.getElementById("login-btn").style.display = authenticated ? "none" : "";
         document.getElementById("logout-btn").style.display = authenticated ? "" : "none";
+        updateScreenAuthControls();
       }
+
+      function updateScreenAuthControls() {
+        const disabled = !authenticated || !selectedTerminalKey;
+        document.getElementById("screen-send-input").disabled = disabled;
+        document.getElementById("screen-send-btn").disabled = disabled;
+        document.querySelectorAll("[data-send-key]").forEach(function (btn) {
+          btn.disabled = disabled;
+        });
+        document.getElementById("screen-auth-note").textContent = authenticated
+          ? ""
+          : "Sign in to send input";
+      }
+
+      function setScreenFeedback(msg, cls) {
+        const el = document.getElementById("screen-feedback");
+        el.textContent = msg || "";
+        el.className = "screen-feedback" + (cls ? " " + cls : "");
+      }
+
+      function stopScreenTimer() {
+        if (screenTimer !== null) {
+          clearInterval(screenTimer);
+          screenTimer = null;
+        }
+      }
+
+      function startScreenTimerIfNeeded() {
+        stopScreenTimer();
+        if (!selectedTerminalKey) return;
+        if (!document.getElementById("screen-auto").checked) return;
+        screenTimer = setInterval(function () {
+          loadScreen(false);
+        }, 3000);
+      }
+
+      async function loadScreen(isInitial) {
+        if (!selectedTerminalKey || screenInFlight) return;
+        const targetKey = selectedTerminalKey;
+        const lines = document.getElementById("screen-lines").value || "120";
+        const pre = document.getElementById("screen-pre");
+        const nearBottom = isInitial || screenFollowBottom || (pre.scrollHeight - pre.scrollTop - pre.clientHeight < 48);
+        screenInFlight = true;
+        try {
+          const res = await fetch(
+            "/api/terminals/" + encodeURIComponent(targetKey) + "/screen?lines=" + encodeURIComponent(lines)
+          );
+          const data = await res.json().catch(function () { return {}; });
+          if (selectedTerminalKey !== targetKey) return;
+          if (!res.ok || !data.ok) {
+            setScreenFeedback(
+              (data.error && data.error.message) || ("Screen read failed: " + res.status),
+              "state-danger"
+            );
+            return;
+          }
+          selectedTerminalGroup = data.group || null;
+          document.getElementById("screen-addr").textContent = data.address || targetKey;
+          document.getElementById("screen-group").textContent = data.group || "-";
+          const stEl = document.getElementById("screen-status");
+          stEl.textContent = data.effective_status || data.state || "-";
+          stEl.className = stateClass(data.effective_status || data.state);
+          document.getElementById("screen-cwd").textContent = data.cwd || "";
+          const metaParts = [data.how || "screen"];
+          if (data.complete === false) {
+            metaParts.push("incomplete" + (data.why ? ": " + data.why : ""));
+          }
+          document.getElementById("screen-read-meta").textContent = "(" + metaParts.join(", ") + ")";
+          pre.textContent = data.text || "";
+          if (nearBottom) {
+            pre.scrollTop = pre.scrollHeight;
+            screenFollowBottom = true;
+          }
+        } catch (err) {
+          if (selectedTerminalKey === targetKey) {
+            setScreenFeedback("Screen read error: " + err, "state-danger");
+          }
+        } finally {
+          screenInFlight = false;
+        }
+      }
+
+      function openScreen(terminalKey, group) {
+        selectedTerminalKey = terminalKey;
+        selectedTerminalGroup = group || null;
+        screenFollowBottom = true;
+        document.getElementById("screen-panel").style.display = "block";
+        document.getElementById("screen-addr").textContent = terminalKey;
+        document.getElementById("screen-group").textContent = group || "-";
+        document.getElementById("screen-pre").textContent = "Loading screen...";
+        setScreenFeedback("");
+        updateScreenAuthControls();
+        highlightSelectedRow();
+        loadScreen(true);
+        startScreenTimerIfNeeded();
+      }
+
+      function closeScreen() {
+        selectedTerminalKey = null;
+        selectedTerminalGroup = null;
+        stopScreenTimer();
+        if (followUpTimer !== null) {
+          clearTimeout(followUpTimer);
+          followUpTimer = null;
+        }
+        document.getElementById("screen-panel").style.display = "none";
+        setScreenFeedback("");
+        updateScreenAuthControls();
+        highlightSelectedRow();
+      }
+
+      function highlightSelectedRow() {
+        document.querySelectorAll("#terminals-body tr[data-term-key]").forEach(function (tr) {
+          if (selectedTerminalKey && tr.getAttribute("data-term-key") === selectedTerminalKey) {
+            tr.classList.add("selected");
+          } else {
+            tr.classList.remove("selected");
+          }
+        });
+      }
+
+      function scheduleFollowUpRefresh() {
+        if (followUpTimer !== null) clearTimeout(followUpTimer);
+        followUpTimer = setTimeout(function () {
+          followUpTimer = null;
+          loadScreen(false);
+          refresh();
+        }, 2000);
+      }
+
+      async function queueTerminalSend() {
+        if (!authenticated || !selectedTerminalKey) return;
+        const input = document.getElementById("screen-send-input");
+        const text = input.value.trim();
+        if (!text) return;
+        const payload = { text: text };
+        if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
+        const res = await postJson(
+          "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/send",
+          payload
+        );
+        if (res && res.ok) {
+          input.value = "";
+          setScreenFeedback("Queued command #" + res.command_id, "state-ok");
+          scheduleFollowUpRefresh();
+        }
+      }
+
+      async function queueTerminalKey(keyName) {
+        if (!authenticated || !selectedTerminalKey) return;
+        const payload = { keys: [keyName] };
+        if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
+        const res = await postJson(
+          "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/keys",
+          payload
+        );
+        if (res && res.ok) {
+          setScreenFeedback("Queued command #" + res.command_id + " (" + keyName + ")", "state-ok");
+          scheduleFollowUpRefresh();
+        }
+      }
+
+      document.getElementById("screen-pre").addEventListener("scroll", function (ev) {
+        const el = ev.target;
+        screenFollowBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 48;
+      });
+      document.getElementById("screen-lines").addEventListener("change", function () {
+        loadScreen(false);
+      });
+      document.getElementById("screen-auto").addEventListener("change", startScreenTimerIfNeeded);
+      document.getElementById("screen-refresh-btn").addEventListener("click", function () {
+        loadScreen(false);
+      });
+      document.getElementById("screen-close-btn").addEventListener("click", closeScreen);
+      document.getElementById("screen-send-btn").addEventListener("click", queueTerminalSend);
+      document.getElementById("screen-send-input").addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          queueTerminalSend();
+        }
+      });
+      document.querySelectorAll("[data-send-key]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          queueTerminalKey(btn.getAttribute("data-send-key"));
+        });
+      });
 
       document.getElementById("login-btn").addEventListener("click", async function () {
         const token = document.getElementById("token-input").value.trim();
@@ -424,12 +725,14 @@
             return ' <a href="' + esc(l.url || "#") + '" target="_blank" rel="noreferrer">' + esc(l.label || "link") + '</a>';
           }).join("");
           const pauseNote = t.paused ? '<span class="state-warn">[paused: ' + esc(t.pause_reason || "manual") + ']</span> ' : "";
-          const actionBtn = authenticated
+          const viewBtn = '<button data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '">View</button> ';
+          const actionBtn = viewBtn + (authenticated
             ? (t.paused
                 ? '<button data-resume="' + esc(t.terminal_key) + '">Resume</button>'
                 : '<button data-pause="' + esc(t.terminal_key) + '">Pause</button>')
-            : '<span class="muted">Sign in</span>';
-          return '<tr>' +
+            : '<span class="muted">Sign in</span>');
+          const rowCls = (selectedTerminalKey && t.terminal_key === selectedTerminalKey) ? ' class="selected"' : "";
+          return '<tr data-term-key="' + esc(t.terminal_key) + '"' + rowCls + '>' +
             '<td class="mono">' + esc(t.address) + '</td>' +
             '<td>' + esc(t.group || "-") + '</td>' +
             '<td>' + esc(t.name || "-") + '</td>' +
@@ -486,6 +789,11 @@
             '</tr>';
         }).join("");
 
+        document.querySelectorAll("[data-view]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            openScreen(el.getAttribute("data-view"), el.getAttribute("data-group") || "");
+          });
+        });
         document.querySelectorAll("[data-pause]").forEach(function (el) {
           el.addEventListener("click", async function () {
             await postJson("/api/terminals/" + encodeURIComponent(el.getAttribute("data-pause")) + "/pause", {});

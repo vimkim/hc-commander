@@ -14,6 +14,7 @@ from hc_commander.config import CommanderConfig
 from hc_commander.domain.models import AgentStatus, SignalBatch, Target
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
+from hc_commander.web import server as web_server
 from hc_commander.web import snapshot as web_snapshot
 from hc_commander.web.auth import ensure_web_token, is_authorized, sign_session_cookie
 from hc_commander.web.openapi import PUBLIC_API_ROUTES, build_openapi_spec
@@ -211,3 +212,152 @@ def test_web_signals_cached_across_status_and_terminals(tmp_path: Path, monkeypa
     assert status["banners"] == [{"label": "ok"}]
     assert terms["banners"] == [{"label": "ok"}]
     assert provider.calls == 1
+
+
+def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    encoded_key = quote("core1:t1", safe="")
+
+    server = create_server(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+        }
+
+        # OpenAPI includes screen/send/keys routes.
+        route_set = {(m, r) for m, r, _ in PUBLIC_API_ROUTES}
+        assert ("GET", "/api/terminals/{key}/screen") in route_set
+        assert ("POST", "/api/terminals/{key}/send") in route_set
+        assert ("POST", "/api/terminals/{key}/keys") in route_set
+        spec = build_openapi_spec("0.1.0")
+        screen_params = spec["paths"]["/api/terminals/{key}/screen"]["get"]["parameters"]
+        assert {p["name"] for p in screen_params} == {"key", "lines"}
+
+        # Missing socket returns 503 HC_UNAVAILABLE.
+        try:
+            urllib.request.urlopen(f"{base}/api/terminals/{encoded_key}/screen", timeout=5)
+            raise AssertionError("expected HTTP 503")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 503
+            body = json.loads(exc.read().decode())
+            assert body["error"]["code"] == "HC_UNAVAILABLE"
+
+        # Invalid lines returns 400.
+        try:
+            urllib.request.urlopen(
+                f"{base}/api/terminals/{encoded_key}/screen?lines=abc", timeout=5
+            )
+            raise AssertionError("expected HTTP 400")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+
+        # Valid screen read delegates to load_web_terminal_screen with parsed lines.
+        seen: dict[str, object] = {}
+
+        def _fake_screen(tkey: str, *, session=None, socket_path=None, lines: int = 120):
+            seen["tkey"] = tkey
+            seen["lines"] = lines
+            return {
+                "ok": True,
+                "terminal_key": tkey,
+                "address": "t1",
+                "text": "hello screen",
+                "complete": True,
+                "how": "screen",
+                "why": None,
+                "lines": lines,
+            }
+
+        monkeypatch.setattr(web_server, "load_web_terminal_screen", _fake_screen)
+        with urllib.request.urlopen(
+            f"{base}/api/terminals/{encoded_key}/screen?lines=42", timeout=5
+        ) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode())
+            assert data["text"] == "hello screen"
+            assert data["how"] == "screen"
+            assert data["complete"] is True
+        assert seen == {"tkey": "core1:t1", "lines": 42}
+
+        # Unauthenticated send/keys return 401.
+        for path, payload in (
+            (f"{base}/api/terminals/{encoded_key}/send", {"text": "hi"}),
+            (f"{base}/api/terminals/{encoded_key}/keys", {"keys": ["enter"]}),
+        ):
+            req = urllib.request.Request(
+                path,
+                data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(req, timeout=5)
+                raise AssertionError("expected HTTP 401")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 401
+
+        # Authenticated empty payloads return 400.
+        for path, payload in (
+            (f"{base}/api/terminals/{encoded_key}/send", {"text": "   "}),
+            (f"{base}/api/terminals/{encoded_key}/keys", {"keys": []}),
+            (f"{base}/api/terminals/{encoded_key}/keys", {"keys": ["bad key"]}),
+        ):
+            req = urllib.request.Request(
+                path,
+                data=json.dumps(payload).encode(),
+                headers=headers,
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(req, timeout=5)
+                raise AssertionError("expected HTTP 400")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+
+        # Valid authenticated send and keys enqueue operator_commands rows.
+        req_send = urllib.request.Request(
+            f"{base}/api/terminals/{encoded_key}/send",
+            data=json.dumps({"text": "echo hi", "expected_group": "grp"}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_send, timeout=5) as resp:
+            send_res = json.loads(resp.read().decode())
+            assert send_res["ok"] is True
+
+        req_keys = urllib.request.Request(
+            f"{base}/api/terminals/{encoded_key}/keys",
+            data=json.dumps({"keys": ["enter", "esc"], "expected_group": "grp"}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_keys, timeout=5) as resp:
+            keys_res = json.loads(resp.read().decode())
+            assert keys_res["ok"] is True
+
+        with StateRepo(state_dir / "state.db", readonly=True) as ro:
+            cmds = {c.id: c for c in ro.list_commands(status=None)}
+        assert cmds[send_res["command_id"]].action == "send"
+        assert cmds[send_res["command_id"]].expected_group == "grp"
+        assert json.loads(cmds[send_res["command_id"]].payload_json)["text"] == "echo hi"
+        assert cmds[keys_res["command_id"]].action == "keys"
+        assert json.loads(cmds[keys_res["command_id"]].payload_json)["keys"] == ["enter", "esc"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

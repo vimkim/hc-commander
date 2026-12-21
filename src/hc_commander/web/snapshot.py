@@ -44,6 +44,7 @@ def _cached_collect_signals(
 __all__ = [
     "load_web_status",
     "load_web_terminals",
+    "load_web_terminal_screen",
     "load_web_decisions",
     "load_web_commands",
     "load_web_audit",
@@ -257,6 +258,39 @@ def load_web_terminals(
         "banners": banners,
         "warnings": warnings,
     }
+
+
+def load_web_terminal_screen(
+    terminal_key: str,
+    *,
+    session: str | None = None,
+    socket_path: str | None = None,
+    lines: int = 120,
+) -> dict[str, Any]:
+    clamped = max(0, min(int(lines), 1000))
+    with HcClient(session=session, socket_path=socket_path, timeout=5.0) as client:
+        addr = terminal_key
+        if ":" in terminal_key:
+            core_part, tail = terminal_key.split(":", 1)
+            if not client.core_id or core_part == client.core_id:
+                addr = tail
+        target = client.get_terminal(addr)
+        read_res = client.read_terminal(target.address, lines=clamped)
+        return {
+            "ok": True,
+            "terminal_key": target.terminal_key,
+            "address": target.address,
+            "name": target.name,
+            "group": target.group,
+            "state": target.state,
+            "effective_status": target.effective_status,
+            "cwd": target.cwd,
+            "text": str(read_res.get("text", "")),
+            "complete": bool(read_res.get("complete", True)),
+            "how": str(read_res.get("how", "screen")),
+            "why": read_res.get("why"),
+            "lines": clamped,
+        }
 
 
 def load_web_decisions(

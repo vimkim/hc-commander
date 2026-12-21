@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from hc_commander import __version__
 from hc_commander.config import CommanderConfig, default_state_dir, load_config
-from hc_commander.domain.models import EXIT_OK, EXIT_SIGINT
+from hc_commander.domain.models import EXIT_OK, EXIT_SIGINT, CommanderError
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.loader import load_plugins
 from hc_commander.store.repo import StateRepo
@@ -36,6 +36,7 @@ from hc_commander.web.snapshot import (
     load_web_decisions,
     load_web_plugins,
     load_web_status,
+    load_web_terminal_screen,
     load_web_terminals,
 )
 
@@ -43,6 +44,9 @@ __all__ = ["WebServerContext", "create_server", "main"]
 
 _ASSETS_DIR = Path(__file__).parent / "assets"
 _DECISION_ACT_RE = re.compile(r"^/api/decisions/(\d+)/act$")
+_TERMINAL_SCREEN_RE = re.compile(r"^/api/terminals/([^/]+)/screen$")
+_TERMINAL_SEND_RE = re.compile(r"^/api/terminals/([^/]+)/send$")
+_TERMINAL_KEYS_RE = re.compile(r"^/api/terminals/([^/]+)/keys$")
 _TERMINAL_PAUSE_RE = re.compile(r"^/api/terminals/([^/]+)/pause$")
 _TERMINAL_RESUME_RE = re.compile(r"^/api/terminals/([^/]+)/resume$")
 _COMMAND_CANCEL_RE = re.compile(r"^/api/commands/(\d+)/cancel$")
@@ -154,6 +158,45 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         socket_path=ctx.socket_path,
                     ),
                 )
+                return
+            m_screen = _TERMINAL_SCREEN_RE.match(path)
+            if m_screen:
+                tkey = unquote(m_screen.group(1))
+                raw_lines = qs.get("lines", ["120"])[0]
+                try:
+                    lines = int(raw_lines)
+                except ValueError:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "BAD_REQUEST",
+                                "message": "lines must be an integer",
+                            },
+                        },
+                    )
+                    return
+                try:
+                    payload = load_web_terminal_screen(
+                        tkey,
+                        session=ctx.session,
+                        socket_path=ctx.socket_path,
+                        lines=lines,
+                    )
+                except CommanderError as exc:
+                    if exc.code == "HC_NOT_FOUND":
+                        status = HTTPStatus.NOT_FOUND
+                    elif exc.transient:
+                        status = HTTPStatus.SERVICE_UNAVAILABLE
+                    else:
+                        status = HTTPStatus.BAD_REQUEST
+                    self._send_json(
+                        status,
+                        {"ok": False, "error": {"code": exc.code, "message": exc.message}},
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, payload)
                 return
             if path == "/api/terminals":
                 self._send_json(
@@ -309,6 +352,85 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                             action=queue_action,
                             payload={"decision_id": dec_id, "text": text},
                         )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "command_id": cmd.id, "status": cmd.status},
+                )
+                return
+
+            m_send = _TERMINAL_SEND_RE.match(path)
+            if m_send:
+                tkey = unquote(m_send.group(1))
+                text = str(body.get("text", "")).strip()
+                if not text:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "EMPTY_MESSAGE",
+                                "message": "text is required",
+                            },
+                        },
+                    )
+                    return
+                raw_group = body.get("expected_group")
+                expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
+                force = bool(body.get("force", False))
+                with StateRepo(db_path) as repo:
+                    cmd = repo.enqueue_command(
+                        actor="web",
+                        terminal_key=tkey,
+                        expected_group=expected_group,
+                        action="send",
+                        payload={"text": text, "force": force},
+                    )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "command_id": cmd.id, "status": cmd.status},
+                )
+                return
+
+            m_keys = _TERMINAL_KEYS_RE.match(path)
+            if m_keys:
+                tkey = unquote(m_keys.group(1))
+                raw_keys = body.get("keys")
+                cleaned_keys: list[str] = []
+                valid_keys = isinstance(raw_keys, list) and (1 <= len(raw_keys) <= 20)
+                if valid_keys:
+                    for item in raw_keys:
+                        if not isinstance(item, str):
+                            valid_keys = False
+                            break
+                        cleaned = item.strip()
+                        if not cleaned or len(cleaned) > 32 or any(ch.isspace() for ch in cleaned):
+                            valid_keys = False
+                            break
+                        cleaned_keys.append(cleaned)
+                if not valid_keys:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "INVALID_KEYS",
+                                "message": (
+                                    "keys must be a list of 1 to 20 non-whitespace key names"
+                                ),
+                            },
+                        },
+                    )
+                    return
+                raw_group = body.get("expected_group")
+                expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
+                with StateRepo(db_path) as repo:
+                    cmd = repo.enqueue_command(
+                        actor="web",
+                        terminal_key=tkey,
+                        expected_group=expected_group,
+                        action="keys",
+                        payload={"keys": cleaned_keys},
+                    )
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},

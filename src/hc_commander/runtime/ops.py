@@ -330,7 +330,13 @@ def spawn_target(
                 fix="Close finished agents before spawning a new one.",
             )
 
+    placement_labels: dict[str, str] = {}
+    if group:
+        placement_labels["herdr.space"] = group
+    if role:
+        placement_labels["herdr.tab"] = role
     all_labels = {
+        **placement_labels,
         **extra_labels,
         "hcc.managed": "1",
         "hcc.group": group,

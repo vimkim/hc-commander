@@ -31,6 +31,7 @@ class _FakeClient:
     def __init__(self, target: Target) -> None:
         self._target = target
         self.sent: list[tuple[str, str]] = []
+        self.keys_sent: list[tuple[str, list[str]]] = []
 
     def list_terminals(self, *, all: bool = False, labels=None) -> list[Target]:
         return [self._target]
@@ -50,6 +51,10 @@ class _FakeClient:
     ) -> dict[str, Any]:
         self.sent.append((terminal, text))
         return {"turn": 2, "started": True}
+
+    def keys_terminal(self, terminal: str, keys) -> dict[str, Any]:
+        self.keys_sent.append((terminal, list(keys)))
+        return {"turn": 2}
 
 
 class _Guard:
@@ -230,3 +235,58 @@ def test_watcher_tick_skips_signals_when_no_watcher_due(tmp_path: Path) -> None:
         # Once interval expires, collect() runs again.
         run_watcher_tick(client, repo, cfg, reg, last_runs=last_runs, now_epoch=160.0)
         assert signals.calls == 2
+
+
+def test_process_pending_commands_keys_action(tmp_path: Path) -> None:
+    cfg = CommanderConfig()
+    guard = _Guard()
+    reg = PluginRegistry()
+    reg.register_policy_guard(guard)
+    client = _FakeClient(_target())
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        c_ok = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="keys",
+            payload={"keys": ["enter", "ctrl+c"]},
+        )
+        c_denied = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="keys",
+            payload={"keys": ["FORBID"]},
+        )
+        c_mismatch = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="other-grp",
+            action="keys",
+            payload={"keys": ["enter"]},
+        )
+        c_empty = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            action="keys",
+            payload={"keys": []},
+        )
+        c_ws = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            action="keys",
+            payload={"keys": ["bad key"]},
+        )
+
+        process_pending_commands(client, repo, cfg, reg)
+        by_id = {c.id: c for c in repo.list_commands(status=None)}
+        assert by_id[c_ok.id].status == "done"
+        assert by_id[c_denied.id].status == "failed"
+        assert "forbidden text" in by_id[c_denied.id].error
+        assert by_id[c_mismatch.id].status == "failed"
+        assert "GROUP_MISMATCH" in by_id[c_mismatch.id].error
+        assert by_id[c_empty.id].status == "failed"
+        assert by_id[c_ws.id].status == "failed"
+        assert client.keys_sent == [("t1", ["enter", "ctrl+c"])]
+        assert "web" in guard.seen_actors

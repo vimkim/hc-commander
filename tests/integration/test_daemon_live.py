@@ -8,9 +8,11 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.request
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -204,30 +206,82 @@ def test_daemon_once_watcher_and_web_integration(isolated_daemon_env: dict) -> N
             assert tdata["terminals"][0]["badges"][0]["label"] == "P2"
             assert tdata["banners"][0]["label"] == "P2 active"
 
+        encoded_key = quote(tkey, safe="")
+        screen_text = ""
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            with urllib.request.urlopen(
+                f"{base}/api/terminals/{encoded_key}/screen?lines=50", timeout=5
+            ) as resp:
+                sdata = json.loads(resp.read().decode())
+                assert sdata["ok"] is True
+                screen_text = sdata["text"]
+                if "p2_allowed" in screen_text:
+                    break
+            time.sleep(0.2)
+        assert "p2_allowed" in screen_text
+
         with urllib.request.urlopen(f"{base}/api/decisions?status=open", timeout=5) as resp:
             decs = json.loads(resp.read().decode())["decisions"]
             assert len(decs) == 1
             dec_id = decs[0]["id"]
 
+        auth_headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+        }
         req = urllib.request.Request(
             f"{base}/api/decisions/{dec_id}/act",
             data=json.dumps({"action": "accept_recommended"}).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {token}",
-            },
+            headers=auth_headers,
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=5) as resp:
             assert json.loads(resp.read().decode())["ok"] is True
+
+        req_send = urllib.request.Request(
+            f"{base}/api/terminals/{encoded_key}/send",
+            data=json.dumps({"text": "echo web_send_ok", "expected_group": "p2-grp"}).encode(),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_send, timeout=5) as resp:
+            send_cmd_id = json.loads(resp.read().decode())["command_id"]
+
+        req_keys = urllib.request.Request(
+            f"{base}/api/terminals/{encoded_key}/keys",
+            data=json.dumps({"keys": ["enter"], "expected_group": "p2-grp"}).encode(),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_keys, timeout=5) as resp:
+            keys_cmd_id = json.loads(resp.read().decode())["command_id"]
+
+        # Drain queued commands while server is still up so we can verify screen output.
+        rc, run_res2 = _run_hcc(env, "daemon", "run", "--once")
+        assert rc == 0
+        cmd_res2 = {r["id"]: r for r in run_res2["data"]["commands"]}
+        assert cmd_res2[send_cmd_id]["status"] == "done"
+        assert cmd_res2[keys_cmd_id]["status"] == "done"
+
+        screen_text2 = ""
+        deadline2 = time.monotonic() + 3.0
+        while time.monotonic() < deadline2:
+            with urllib.request.urlopen(
+                f"{base}/api/terminals/{encoded_key}/screen?lines=50", timeout=5
+            ) as resp:
+                sdata2 = json.loads(resp.read().decode())
+                assert sdata2["ok"] is True
+                screen_text2 = sdata2["text"]
+                if "web_send_ok" in screen_text2:
+                    break
+            time.sleep(0.2)
+        assert "web_send_ok" in screen_text2
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
 
-    # Drain the accepted decision command and confirm decision is resolved.
-    rc, run_res2 = _run_hcc(env, "daemon", "run", "--once")
-    assert rc == 0
     rc, list_res = _run_hcc(env, "decision", "list", "--status", "resolved")
     assert rc == 0 and any(d["id"] == dec_id for d in list_res["data"]["decisions"])
 

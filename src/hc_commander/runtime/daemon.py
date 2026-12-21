@@ -290,6 +290,93 @@ def process_pending_commands(
                 results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
                 continue
 
+            if cmd.action == "keys":
+                target = _resolve_command_target(client, cmd.terminal_key)
+                if cmd.expected_group and target.group != cmd.expected_group:
+                    raise CommanderError(
+                        "GROUP_MISMATCH",
+                        f"expected group '{cmd.expected_group}' but live group is "
+                        f"'{target.group or ''}'",
+                    )
+                raw_keys = payload.get("keys")
+                if not isinstance(raw_keys, list) or not (1 <= len(raw_keys) <= 20):
+                    raise ValueError("keys requires a non-empty list of key names")
+                keys: list[str] = []
+                for item in raw_keys:
+                    if not isinstance(item, str):
+                        raise ValueError("keys requires a non-empty list of key names")
+                    cleaned = item.strip()
+                    if not cleaned or len(cleaned) > 32 or any(ch.isspace() for ch in cleaned):
+                        raise ValueError("keys requires a non-empty list of key names")
+                    keys.append(cleaned)
+                signals_map, _, _ = (
+                    collect_signals(registry, [target]) if registry.signals else ({}, [], [])
+                )
+                entry = signals_map.get(target.terminal_key)
+                ctx_signals = {**(entry.facts if entry is not None else {}), "actor": cmd.actor}
+                guard = evaluate_guards(
+                    registry.guards,
+                    target,
+                    text=f"[keys] {' '.join(keys)}",
+                    action="broker_keys",
+                    signals=ctx_signals,
+                )
+                if guard.verdict in ("deny", "escalate"):
+                    repo.append_audit(
+                        actor=cmd.actor,
+                        action="command_keys",
+                        outcome=guard.verdict,
+                        terminal_key=target.terminal_key,
+                        group_key=target.group,
+                        rule_id=guard.rule_id,
+                        detail={"reason": guard.reason, "keys": keys},
+                    )
+                    if guard.verdict == "escalate":
+                        repo.upsert_decision(
+                            dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
+                            terminal_key=target.terminal_key,
+                            group_key=target.group,
+                            category="policy",
+                            summary=guard.reason,
+                            detail={"rule_id": guard.rule_id, "actor": cmd.actor, "keys": keys},
+                        )
+                        _emit_notifications(
+                            registry,
+                            NotificationEvent(
+                                dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
+                                kind="policy_escalate",
+                                title=f"Policy escalation on {target.name or target.address}",
+                                summary=guard.reason,
+                                terminal_key=target.terminal_key,
+                                group_key=target.group,
+                            ),
+                        )
+                    err = f"blocked by guard '{guard.rule_id}': {guard.reason}"
+                    repo.mark_command(cmd.id, "failed", error=err)
+                    results.append(
+                        {
+                            "id": cmd.id,
+                            "action": cmd.action,
+                            "status": "failed",
+                            "rule_id": guard.rule_id,
+                            "error": err,
+                        }
+                    )
+                    continue
+                client.keys_terminal(target.address, keys)
+                repo.append_audit(
+                    actor=cmd.actor,
+                    action="command_keys",
+                    outcome="ok",
+                    terminal_key=target.terminal_key,
+                    group_key=target.group,
+                    rule_id=guard.rule_id,
+                    detail={"keys": keys, "command_id": cmd.id},
+                )
+                repo.mark_command(cmd.id, "done")
+                results.append({"id": cmd.id, "action": cmd.action, "status": "done"})
+                continue
+
             raise ValueError(f"unsupported operator command action: {cmd.action!r}")
         except CommanderError as exc:
             err_msg = f"{exc.code}: {exc.message}"

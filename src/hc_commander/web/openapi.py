@@ -10,6 +10,9 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/healthz", "Health check"),
     ("GET", "/api/status", "Daemon and core status summary"),
     ("GET", "/api/terminals", "Live terminals with state overlays and plugin badges"),
+    ("GET", "/api/terminals/{key}/screen", "Read current screen and scrollback for a terminal"),
+    ("POST", "/api/terminals/{key}/send", "Queue text input for a terminal"),
+    ("POST", "/api/terminals/{key}/keys", "Queue named key presses for a terminal"),
     ("GET", "/api/decisions", "Sticky decisions list"),
     ("GET", "/api/commands", "Brokered operator command queue"),
     ("GET", "/api/audit", "Recent audit log entries"),
@@ -29,6 +32,8 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
     paths: dict[str, dict[str, Any]] = {}
     auth_required_paths = {
         "/api/decisions/{id}/act",
+        "/api/terminals/{key}/send",
+        "/api/terminals/{key}/keys",
         "/api/terminals/{key}/pause",
         "/api/terminals/{key}/resume",
         "/api/commands/{id}/cancel",
@@ -109,6 +114,58 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                                     ],
                                 },
                                 "message": {"type": "string"},
+                            },
+                        }
+                    }
+                },
+            }
+        elif route == "/api/terminals/{key}/screen":
+            op.setdefault("parameters", []).append(
+                {
+                    "name": "lines",
+                    "in": "query",
+                    "required": False,
+                    "schema": {
+                        "type": "integer",
+                        "default": 120,
+                        "minimum": 0,
+                        "maximum": 1000,
+                    },
+                }
+            )
+        elif route == "/api/terminals/{key}/send":
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["text"],
+                            "properties": {
+                                "text": {"type": "string"},
+                                "expected_group": {"type": "string"},
+                                "force": {"type": "boolean"},
+                            },
+                        }
+                    }
+                },
+            }
+        elif route == "/api/terminals/{key}/keys":
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["keys"],
+                            "properties": {
+                                "keys": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                },
+                                "expected_group": {"type": "string"},
                             },
                         }
                     }

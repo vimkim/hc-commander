@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import socket
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -400,6 +400,9 @@ class HcClient:
 
     def read_terminal(self, terminal: str, *, lines: int = 0) -> dict[str, Any]:
         return self.call("terminal.read", {"terminal": terminal, "lines": lines})
+
+    def keys_terminal(self, terminal: str, keys: Sequence[str]) -> dict[str, Any]:
+        return self.call("terminal.keys", {"terminal": terminal, "keys": list(keys)})
 
     def wait_terminal(
         self,
