@@ -499,6 +499,326 @@
     .space-dot.st-working, .space-dot.st-idle { background: var(--ok); }
     .space-dot.st-done { background: var(--done); }
     .space-dot.st-blocked, .space-dot.st-error, .space-dot.st-first_message_unsent { background: var(--danger); }
+
+    /* Cute Animated Agent Mascots (working / waiting_external / needs_decision) */
+    @keyframes hcc-agent-roam {
+      0% { transform: translateX(0px); }
+      50% { transform: translateX(var(--roam-dx, 56px)); }
+      100% { transform: translateX(0px); }
+    }
+    @keyframes hcc-agent-flip {
+      0%, 47% { transform: scaleX(1); }
+      50%, 97% { transform: scaleX(-1); }
+      100% { transform: scaleX(1); }
+    }
+    @keyframes hcc-agent-hop {
+      0%, 100% { transform: translateY(0) scale(1.07, 0.92); }
+      20% { transform: translateY(-2px) scale(0.95, 1.07); }
+      48% { transform: translateY(-8px) scale(0.98, 1.03); }
+      82% { transform: translateY(-1px) scale(1.03, 0.96); }
+    }
+    @keyframes hcc-agent-hop-sm {
+      0%, 100% { transform: translateY(0) scale(1.05, 0.94); }
+      50% { transform: translateY(-4px) scale(0.97, 1.04); }
+    }
+    @keyframes hcc-agent-shadow {
+      0%, 100% { transform: scaleX(1.05); opacity: 0.28; }
+      48% { transform: scaleX(0.55); opacity: 0.12; }
+    }
+    @keyframes hcc-agent-sleep {
+      0%, 100% { transform: scale(1, 1); }
+      50% { transform: scale(1.04, 0.94); }
+    }
+    @keyframes hcc-zzz-float {
+      0% { transform: translate(0px, 0px) scale(0.65); opacity: 0; }
+      22% { transform: translate(2px, -3px) scale(0.85); opacity: 0.95; }
+      72% { transform: translate(6px, -11px) scale(1.04); opacity: 0.85; }
+      100% { transform: translate(9px, -15px) scale(1.1); opacity: 0; }
+    }
+    @keyframes hcc-agent-alert {
+      0%, 55%, 100% { transform: translateY(0) rotate(0deg); }
+      65% { transform: translateY(-3px) rotate(-6deg); }
+      75% { transform: translateY(-3px) rotate(6deg); }
+      85% { transform: translateY(-1px) rotate(-3deg); }
+    }
+    @keyframes hcc-bang-pop {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 var(--danger-soft);
+      }
+      50% {
+        transform: scale(1.14);
+        box-shadow: 0 0 0 4px var(--danger-soft);
+      }
+    }
+
+    .kcard-agent-stage {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px 4px;
+      border-radius: 4px;
+      background: var(--recessed);
+      border: 1px solid var(--line);
+      min-height: 36px;
+      overflow: hidden;
+    }
+    .kcard-agent-track {
+      position: relative;
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 28px;
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      overflow: visible;
+    }
+    .kcard-agent-lane {
+      position: relative;
+      height: 26px;
+      display: inline-flex;
+      align-items: flex-end;
+      flex-shrink: 0;
+    }
+    .kcard-agent-summary {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .kanban-card.mood-needs-decision {
+      border-left: 3px solid var(--danger);
+    }
+    .kanban-card.mood-needs-decision .kcard-agent-stage {
+      background: var(--danger-soft);
+      border-color: var(--danger);
+    }
+    .kanban-card.mood-working {
+      border-left: 3px solid var(--ok);
+    }
+    .kanban-card.mood-waiting-external {
+      border-left: 3px solid var(--accent-border);
+    }
+
+    .graph-node-agent-fo {
+      overflow: visible;
+      pointer-events: none;
+    }
+    .graph-node-agent-stage {
+      position: relative;
+      width: 100%;
+      height: 32px;
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      padding: 0 6px;
+      pointer-events: none;
+    }
+    .graph-node-agent-slot {
+      position: relative;
+      height: 28px;
+      display: inline-flex;
+      align-items: flex-end;
+      pointer-events: auto;
+    }
+    .graph-node-agent-more {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 5px;
+      margin-bottom: 3px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      color: var(--muted);
+      pointer-events: auto;
+    }
+
+    .agent-mascot {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      width: 24px;
+      height: 26px;
+      padding: 0;
+      margin: 0;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      vertical-align: middle;
+      flex-shrink: 0;
+      overflow: visible;
+    }
+    .agent-mascot:hover {
+      background: transparent;
+    }
+    .agent-mascot:hover .agent-bot-svg {
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.18));
+    }
+    .agent-roam {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      animation: hcc-agent-roam var(--roam-dur, 3.2s) ease-in-out var(--roam-delay, 0s) infinite;
+      will-change: transform;
+    }
+    .agent-flip {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      animation: hcc-agent-flip var(--roam-dur, 3.2s) steps(1, end) var(--roam-delay, 0s) infinite;
+    }
+    .agent-hop {
+      display: inline-flex;
+      align-items: flex-end;
+      transform-origin: center bottom;
+      animation: hcc-agent-hop 0.58s ease-in-out var(--hop-delay, 0s) infinite;
+    }
+    .agent-shadow {
+      width: 14px;
+      height: 3px;
+      margin-top: -1px;
+      border-radius: 999px;
+      background: var(--ink-strong);
+      opacity: 0.24;
+      transform-origin: center center;
+      animation: hcc-agent-shadow 0.58s ease-in-out var(--hop-delay, 0s) infinite;
+    }
+    .agent-sleep {
+      display: inline-flex;
+      align-items: flex-end;
+      transform-origin: center bottom;
+      animation: hcc-agent-sleep 2.5s ease-in-out var(--hop-delay, 0s) infinite;
+    }
+    .agent-alert {
+      display: inline-flex;
+      align-items: flex-end;
+      transform-origin: center bottom;
+      animation: hcc-agent-alert 1.7s ease-in-out var(--hop-delay, 0s) infinite;
+    }
+    .agent-bot-svg {
+      display: block;
+      overflow: visible;
+    }
+    .agent-zzz-cloud {
+      position: absolute;
+      top: -6px;
+      right: -10px;
+      width: 18px;
+      height: 18px;
+      pointer-events: none;
+    }
+    .agent-zzz-char {
+      position: absolute;
+      left: 2px;
+      bottom: 1px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 800;
+      line-height: 1;
+      color: var(--accent);
+      opacity: 0;
+      animation: hcc-zzz-float 2.2s linear infinite;
+    }
+    .agent-zzz-char.z1 { animation-delay: 0s; font-size: 8.5px; }
+    .agent-zzz-char.z2 { animation-delay: 0.73s; font-size: 10.5px; }
+    .agent-zzz-char.z3 { animation-delay: 1.46s; font-size: 9px; }
+    .agent-bang-badge {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      min-width: 14px;
+      height: 14px;
+      padding: 0 3px;
+      border-radius: 999px;
+      background: var(--danger);
+      color: #ffffff;
+      border: 1.5px solid var(--surface);
+      font-size: 10px;
+      font-weight: 900;
+      line-height: 11px;
+      text-align: center;
+      pointer-events: none;
+      animation: hcc-bang-pop 1.3s ease-in-out infinite;
+    }
+
+    .agent-mini {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      flex-shrink: 0;
+      vertical-align: middle;
+      line-height: 1;
+    }
+    .agent-mini.mood-working .agent-mini-bot {
+      display: inline-flex;
+      transform-origin: center bottom;
+      animation: hcc-agent-hop-sm 0.65s ease-in-out infinite;
+    }
+    .agent-mini.mood-waiting-external .agent-mini-bot {
+      display: inline-flex;
+      transform-origin: center bottom;
+      animation: hcc-agent-sleep 2.6s ease-in-out infinite;
+    }
+    .agent-mini.mood-needs-decision .agent-mini-bot {
+      display: inline-flex;
+      transform-origin: center bottom;
+      animation: hcc-agent-alert 1.8s ease-in-out infinite;
+    }
+    .agent-mini-zzz {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 800;
+      color: var(--accent);
+      letter-spacing: -0.05em;
+      line-height: 1;
+    }
+    .agent-bang-inline {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 13px;
+      height: 13px;
+      padding: 0 3px;
+      border-radius: 999px;
+      background: var(--danger);
+      color: #ffffff;
+      font-size: 9.5px;
+      font-weight: 900;
+      line-height: 1;
+      animation: hcc-bang-pop 1.3s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .agent-roam,
+      .agent-flip,
+      .agent-hop,
+      .agent-shadow,
+      .agent-sleep,
+      .agent-alert,
+      .agent-bang-badge,
+      .agent-bang-inline,
+      .agent-mini.mood-working .agent-mini-bot,
+      .agent-mini.mood-waiting-external .agent-mini-bot,
+      .agent-mini.mood-needs-decision .agent-mini-bot {
+        animation: none !important;
+      }
+      .agent-zzz-char {
+        animation: none !important;
+        opacity: 0 !important;
+      }
+      .agent-zzz-char.z2 {
+        opacity: 0.95 !important;
+        transform: translate(3px, -5px) scale(1);
+      }
+    }
+
     .kcard-actions {
       display: flex;
       flex-wrap: wrap;
@@ -644,6 +964,7 @@
       display: block;
       flex-shrink: 0;
       margin: 0 auto;
+      overflow: visible;
     }
     .graph-phase-bg {
       fill: var(--bg);
@@ -725,6 +1046,15 @@
       stroke: var(--line-strong);
       stroke-width: 1.3;
       cursor: pointer;
+    }
+    .graph-node-box.has-working {
+      stroke: var(--ok);
+      stroke-width: 1.8;
+    }
+    .graph-node-box.has-needs-decision {
+      stroke: var(--danger);
+      stroke-width: 2.1;
+      fill: var(--danger-soft);
     }
     .graph-node-box.is-selected,
     .graph-node-box.is-edge-endpoint {
@@ -814,6 +1144,16 @@
       background: var(--bg);
       color: var(--ink-strong);
       cursor: pointer;
+    }
+    .graph-item-chip.mood-needs-decision {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .graph-item-chip.mood-working {
+      border-color: var(--ok);
+    }
+    .graph-item-chip.mood-waiting-external {
+      border-color: var(--accent-border);
     }
     .graph-item-chip.selected {
       border-color: var(--accent);
@@ -2814,6 +3154,7 @@
       let lastPluginAutoRefreshMs = 0;
       let pluginViewReqSeq = 0;
       let renderedPluginView = null;
+      let lastRenderedPluginTermSig = "";
       let pluginViewInFlight = false;
       let unregInitAllInFlight = false;
 
@@ -2882,6 +3223,267 @@
         if (status === "working" || status === "idle" || status === "ok") return "state-ok";
         if (status === "open" || status === "pending") return "state-warn";
         return "muted";
+      }
+
+      function terminalAttentionSignature() {
+        if (!latestTerminals || !latestTerminals.length) return "";
+        return latestTerminals.map(function (t) {
+          const ws = t.wait_state || {};
+          return [
+            t.terminal_key || "",
+            t.attention_state || "",
+            t.effective_status || "",
+            String(t.open_decisions || 0),
+            t.paused ? "1" : "0",
+            t.breaker_tripped ? "1" : "0",
+            ws.kind || "",
+            ws.label || ""
+          ].join("|");
+        }).sort().join(";");
+      }
+
+      function resolveSpaceAgentState(sp) {
+        const base = sp || {};
+        const tkey = base.terminal_key || "";
+        const live = (tkey && latestTerminalByKey[tkey]) ? latestTerminalByKey[tkey] : null;
+        const merged = live ? Object.assign({}, base, live) : base;
+
+        const state = String(merged.state || "live");
+        const eff = String(merged.effective_status || state || "");
+        const openDec = Number(merged.open_decisions || 0);
+        const paused = Boolean(merged.paused);
+        const pauseReason = String(merged.pause_reason || "");
+        const breakerTripped = Boolean(merged.breaker_tripped);
+        const waitState = merged.wait_state || null;
+        const attnRaw = String(merged.attention_state || "");
+        const spaceLabel = String(
+          merged.label || merged.group || merged.address || stripCorePrefix(tkey) || "agent"
+        );
+
+        let mood = "other";
+        let prio = 6;
+        if (
+          attnRaw === "needs_decision" ||
+          openDec > 0 ||
+          breakerTripped ||
+          eff === "blocked" ||
+          eff === "error" ||
+          eff === "first_message_unsent"
+        ) {
+          mood = "needs_decision";
+          prio = 0;
+        } else if (attnRaw === "working" || eff === "working") {
+          mood = "working";
+          prio = 1;
+        } else if (attnRaw === "waiting_external" || Boolean(waitState)) {
+          mood = "waiting_external";
+          prio = 2;
+        } else if (attnRaw === "paused" || paused) {
+          mood = "paused";
+          prio = 3;
+        } else if (attnRaw === "done" || eff === "done") {
+          mood = "done";
+          prio = 4;
+        } else if (attnRaw === "idle" || eff === "idle") {
+          mood = "idle";
+          prio = 5;
+        }
+
+        const waitElapsed = (waitState && waitState.since) ? formatElapsed(waitState.since) : "";
+        const waitLabel = waitState
+          ? ((waitState.label || waitState.kind || "external") + (waitElapsed ? " · " + waitElapsed : ""))
+          : "";
+
+        let statusText = eff || state || "unknown";
+        const tipParts = [spaceLabel];
+        if (mood === "needs_decision") {
+          statusText = "needs decision";
+          tipParts.push("Needs your decision");
+          if (openDec > 0) tipParts.push(openDec + " open decision" + (openDec > 1 ? "s" : ""));
+          if (eff && eff !== "live") tipParts.push("status: " + eff);
+          if (pauseReason) tipParts.push(pauseReason);
+        } else if (mood === "working") {
+          statusText = "working";
+          tipParts.push("Agent actively working");
+        } else if (mood === "waiting_external") {
+          statusText = waitLabel ? ("wait: " + waitLabel) : "waiting external";
+          tipParts.push("Sleeping · waiting for external decision" + (waitLabel ? " (" + waitLabel + ")" : ""));
+          if (waitState && waitState.detail) tipParts.push(waitState.detail);
+        } else if (mood === "paused") {
+          statusText = "paused";
+          tipParts.push("Paused" + (pauseReason ? ": " + pauseReason : ""));
+        } else {
+          tipParts.push("Status: " + statusText);
+        }
+
+        return {
+          terminalKey: tkey,
+          spaceLabel: spaceLabel,
+          effectiveStatus: eff,
+          attentionState: attnRaw || mood,
+          mood: mood,
+          prio: prio,
+          openDecisions: openDec,
+          waitState: waitState,
+          waitLabel: waitLabel,
+          statusText: statusText,
+          tooltip: tipParts.join(" · ")
+        };
+      }
+
+      function summarizeSpacesMood(spaces) {
+        const list = (spaces || []).map(resolveSpaceAgentState);
+        list.sort(function (a, b) {
+          if (a.prio !== b.prio) return a.prio - b.prio;
+          return a.spaceLabel.localeCompare(b.spaceLabel);
+        });
+        const counts = { needs_decision: 0, working: 0, waiting_external: 0 };
+        const activeAgents = [];
+        list.forEach(function (item) {
+          if (item.mood === "needs_decision" || item.mood === "working" || item.mood === "waiting_external") {
+            counts[item.mood] += 1;
+            activeAgents.push(item);
+          }
+        });
+        const primary = list.length ? list[0] : null;
+        return {
+          mood: primary ? primary.mood : "none",
+          prio: primary ? primary.prio : 9,
+          primary: primary,
+          activeAgents: activeAgents,
+          allResolved: list,
+          counts: counts
+        };
+      }
+
+      function buildBotSvg(mood, size) {
+        const sz = size || 22;
+        let bodyFill = "var(--muted)";
+        let antennaFill = "var(--muted)";
+        let faceSvg = "";
+        if (mood === "working") {
+          bodyFill = "var(--ok)";
+          antennaFill = "var(--ok)";
+          faceSvg =
+            '<path d="M8.4 12.1 Q9.6 10.6 10.8 12.1" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>' +
+            '<path d="M13.2 12.1 Q14.4 10.6 15.6 12.1" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>' +
+            '<circle cx="7.9" cy="13.5" r="0.9" fill="#ff9eb5" opacity="0.9"/>' +
+            '<circle cx="16.1" cy="13.5" r="0.9" fill="#ff9eb5" opacity="0.9"/>' +
+            '<path d="M10.3 14.1 Q12 15.4 13.7 14.1" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>';
+        } else if (mood === "waiting_external") {
+          bodyFill = "var(--accent)";
+          antennaFill = "var(--accent)";
+          faceSvg =
+            '<path d="M8.3 12.1 Q9.6 13.4 10.9 12.1" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>' +
+            '<path d="M13.1 12.1 Q14.4 13.4 15.7 12.1" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>' +
+            '<circle cx="12" cy="14.3" r="0.8" fill="#ffffff" opacity="0.85"/>';
+        } else if (mood === "needs_decision") {
+          bodyFill = "var(--danger)";
+          antennaFill = "var(--danger)";
+          faceSvg =
+            '<circle cx="9.6" cy="11.7" r="1.3" fill="#ffffff"/>' +
+            '<circle cx="14.4" cy="11.7" r="1.3" fill="#ffffff"/>' +
+            '<path d="M10.6 14.6 Q12 13.4 13.4 14.6" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>';
+        } else {
+          bodyFill = mood === "done" ? "var(--done)" : (mood === "paused" ? "var(--warn)" : "var(--muted)");
+          antennaFill = bodyFill;
+          faceSvg =
+            '<circle cx="9.6" cy="12" r="1.1" fill="#ffffff"/>' +
+            '<circle cx="14.4" cy="12" r="1.1" fill="#ffffff"/>' +
+            '<line x1="10.4" y1="14.2" x2="13.6" y2="14.2" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>';
+        }
+
+        return '<svg class="agent-bot-svg" viewBox="0 0 24 24" width="' + sz + '" height="' + sz + '" aria-hidden="true">' +
+          '<line x1="12" y1="3.4" x2="12" y2="6.3" stroke="' + antennaFill + '" stroke-width="1.8" stroke-linecap="round"/>' +
+          '<circle cx="12" cy="2.9" r="1.8" fill="' + antennaFill + '"/>' +
+          '<rect x="2.2" y="10.2" width="2.1" height="4.4" rx="1" fill="' + bodyFill + '"/>' +
+          '<rect x="19.7" y="10.2" width="2.1" height="4.4" rx="1" fill="' + bodyFill + '"/>' +
+          '<rect x="7.3" y="18.6" width="3.1" height="2.8" rx="1.4" fill="' + bodyFill + '"/>' +
+          '<rect x="13.6" y="18.6" width="3.1" height="2.8" rx="1.4" fill="' + bodyFill + '"/>' +
+          '<rect x="4" y="6" width="16" height="13.2" rx="6" fill="' + bodyFill + '"/>' +
+          '<rect x="6.4" y="8.6" width="11.2" height="7.6" rx="3.4" fill="#1b2230"/>' +
+          faceSvg +
+        '</svg>';
+      }
+
+      function renderAgentMascot(agentInfo, opts) {
+        const options = opts || {};
+        const mood = agentInfo.mood || "other";
+        const size = options.size || 22;
+        const roamDx = options.roamDx != null ? options.roamDx : 56;
+        const roamDur = options.roamDur || "3.2s";
+        const roamDelay = options.roamDelay || "0s";
+        const hopDelay = options.hopDelay || "0s";
+        const tip = options.tooltip || agentInfo.tooltip || "";
+        const aria = tip || (agentInfo.spaceLabel + " (" + mood + ")");
+        const tag = options.tag === "span" ? "span" : "button";
+
+        let actionAttrs = "";
+        if (options.clickAction === "item" && options.itemKey) {
+          actionAttrs = ' data-graph-item="' + esc(options.itemKey) + '"';
+        } else if (agentInfo.terminalKey) {
+          actionAttrs = ' data-open-terminal="' + esc(agentInfo.terminalKey) + '"';
+        }
+
+        const svgHtml = buildBotSvg(mood, size);
+        let innerHtml = "";
+        if (mood === "working") {
+          const styleVars = "--roam-dx:" + roamDx + "px;--roam-dur:" + roamDur + ";--roam-delay:" + roamDelay + ";--hop-delay:" + hopDelay + ";";
+          innerHtml =
+            '<span class="agent-roam" style="' + styleVars + '">' +
+              '<span class="agent-flip" style="' + styleVars + '">' +
+                '<span class="agent-hop" style="' + styleVars + '">' + svgHtml + '</span>' +
+              '</span>' +
+              '<span class="agent-shadow" style="' + styleVars + '"></span>' +
+            '</span>';
+        } else if (mood === "waiting_external") {
+          innerHtml =
+            '<span class="agent-sleep" style="--hop-delay:' + hopDelay + ';">' + svgHtml + '</span>' +
+            '<span class="agent-shadow"></span>' +
+            '<span class="agent-zzz-cloud" aria-hidden="true">' +
+              '<span class="agent-zzz-char z1">z</span>' +
+              '<span class="agent-zzz-char z2">Z</span>' +
+              '<span class="agent-zzz-char z3">z</span>' +
+            '</span>';
+        } else if (mood === "needs_decision") {
+          innerHtml =
+            '<span class="agent-alert" style="--hop-delay:' + hopDelay + ';">' + svgHtml + '</span>' +
+            '<span class="agent-shadow"></span>' +
+            '<span class="agent-bang-badge" aria-hidden="true">!</span>';
+        } else {
+          innerHtml = svgHtml;
+        }
+
+        const cls = "agent-mascot mood-" + esc(mood.replace(/_/g, "-"));
+        if (tag === "span") {
+          return '<span class="' + cls + '" title="' + esc(tip) + '" aria-label="' + esc(aria) + '">' + innerHtml + '</span>';
+        }
+        return '<button type="button" class="' + cls + '"' + actionAttrs + ' title="' + esc(tip) + '" aria-label="' + esc(aria) + '">' + innerHtml + '</button>';
+      }
+
+      function renderAgentMini(agentInfo) {
+        if (!agentInfo) return "";
+        const mood = agentInfo.mood || "other";
+        const tip = agentInfo.tooltip || agentInfo.statusText || "";
+        if (mood === "working") {
+          return '<span class="agent-mini mood-working" title="' + esc(tip) + '">' +
+            '<span class="agent-mini-bot">' + buildBotSvg("working", 16) + '</span>' +
+          '</span>';
+        }
+        if (mood === "waiting_external") {
+          return '<span class="agent-mini mood-waiting-external" title="' + esc(tip) + '">' +
+            '<span class="agent-mini-bot">' + buildBotSvg("waiting_external", 16) + '</span>' +
+            '<span class="agent-mini-zzz" aria-hidden="true">zZ</span>' +
+          '</span>';
+        }
+        if (mood === "needs_decision") {
+          return '<span class="agent-mini mood-needs-decision" title="' + esc(tip) + '">' +
+            '<span class="agent-mini-bot">' + buildBotSvg("needs_decision", 16) + '</span>' +
+            '<span class="agent-bang-inline" aria-hidden="true">!</span>' +
+          '</span>';
+        }
+        const st = agentInfo.effectiveStatus || mood;
+        return '<span class="space-dot st-' + esc(st) + '" title="' + esc(tip) + '"></span>';
       }
 
       function stripCorePrefix(key) {
@@ -3259,10 +3861,13 @@
         }
         const container = document.getElementById("plugin-view-section");
         if (!container) return;
+        const termSig = terminalAttentionSignature();
+        lastRenderedPluginTermSig = termSig;
         renderedPluginView = JSON.stringify([
           authenticated,
           activeViewParams,
           pluginPendingSignature(),
+          termSig,
           Object.assign({}, latestPluginViewData, { generated_at: "" })
         ]);
         if (latestPluginViewData.kind === "kanban") {
@@ -4778,17 +5383,35 @@
             ? '<div class="status-sub state-warn">paused: ' + esc(t.pause_reason || "manual") + '</div>'
             : (t.breaker_tripped ? '<div class="status-sub state-danger">breaker tripped</div>' : "");
 
+          const termAgent = resolveSpaceAgentState(t);
+          const miniHtml = (termAgent.mood === "needs_decision" || termAgent.mood === "working" || termAgent.mood === "waiting_external")
+            ? renderAgentMini(termAgent)
+            : "";
+
           let statusCellHtml = "";
           if (t.attention_state === "needs_decision") {
             statusCellHtml =
-              '<span class="status-pill state-danger">needs decision</span>' +
+              '<div style="display:inline-flex;align-items:center;gap:6px;">' +
+                miniHtml +
+                '<span class="status-pill state-danger">needs decision</span>' +
+              '</div>' +
               '<div class="status-sub muted">' + esc(t.effective_status) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</div>';
           } else if (t.attention_state === "waiting_external" && t.wait_state) {
             const elapsed = formatElapsed(t.wait_state.since);
             const waitLabel = (t.wait_state.label || t.wait_state.kind || "external") + (elapsed ? " · " + elapsed : "");
             statusCellHtml =
-              '<span class="status-pill state-wait" title="' + esc(t.wait_state.detail || "") + '">wait: ' + esc(waitLabel) + '</span>' +
+              '<div style="display:inline-flex;align-items:center;gap:6px;">' +
+                miniHtml +
+                '<span class="status-pill state-wait" title="' + esc(t.wait_state.detail || "") + '">wait: ' + esc(waitLabel) + '</span>' +
+              '</div>' +
               (t.wait_state.detail ? '<div class="status-sub muted" style="white-space:normal;max-width:220px;">' + esc(t.wait_state.detail) + '</div>' : "");
+          } else if (miniHtml) {
+            statusCellHtml =
+              '<div style="display:inline-flex;align-items:center;gap:6px;">' +
+                miniHtml +
+                '<span class="status-pill ' + stateClass(t.effective_status) + '">' + esc(t.effective_status) + '</span>' +
+              '</div>' +
+              pauseSub;
           } else {
             statusCellHtml =
               '<span class="status-pill ' + stateClass(t.effective_status) + '">' + esc(t.effective_status) + '</span>' +
@@ -6133,6 +6756,17 @@
           }
 
           if (activeMainView !== "overview") {
+            const curTermSig = terminalAttentionSignature();
+            const kbSearchEl = document.getElementById("kb-search-input");
+            const typingKbSearch = Boolean(kbSearchEl && document.activeElement === kbSearchEl);
+            if (
+              latestPluginViewData &&
+              latestPluginViewData.view_id === activeMainView &&
+              curTermSig !== lastRenderedPluginTermSig &&
+              !typingKbSearch
+            ) {
+              rerenderActivePluginView();
+            }
             if (!fromSse || (!pluginViewInFlight && (Date.now() - lastPluginAutoRefreshMs) >= 5000)) {
               loadActivePluginView(false);
             }
@@ -6277,10 +6911,12 @@
             return;
           }
           latestPluginViewData = payload;
+          const termSig = terminalAttentionSignature();
           const viewState = JSON.stringify(
-            [authenticated, activeViewParams, pluginPendingSignature(), Object.assign({}, payload, { generated_at: "" })]
+            [authenticated, activeViewParams, pluginPendingSignature(), termSig, Object.assign({}, payload, { generated_at: "" })]
           );
           if (viewState === renderedPluginView) return;
+          lastRenderedPluginTermSig = termSig;
           renderedPluginView = viewState;
           if (payload.kind === "kanban") {
             renderKanbanView(payload, container);
@@ -6333,10 +6969,11 @@
           return '<div class="muted" style="font-size:11.5px;">No active Space</div>';
         }
         return spaces.map(function (sp) {
-          const st = sp.effective_status || sp.state || "unknown";
-          const label = sp.label || sp.group || sp.address || sp.terminal_key;
+          const agent = resolveSpaceAgentState(sp);
+          const label = agent.spaceLabel;
           const tkey = sp.terminal_key;
-          const openDec = sp.open_decisions > 0 ? '<span class="status-pill state-warn">dec:' + esc(sp.open_decisions) + '</span>' : "";
+          const openDec = agent.openDecisions > 0 ? '<span class="status-pill state-warn">dec:' + esc(agent.openDecisions) + '</span>' : "";
+          const pillCls = stateClass(agent.mood === "needs_decision" ? "needs_decision" : (agent.mood === "waiting_external" ? "waiting_external" : agent.effectiveStatus));
           const btns = tkey
             ? '<div style="display:flex;gap:4px;">' +
                 '<button type="button" class="sm primary" data-open-terminal="' + esc(tkey) + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>' +
@@ -6344,9 +6981,9 @@
             : "";
           return '<div class="space-row">' +
             '<div class="space-row-info">' +
-              '<span class="space-dot st-' + esc(st) + '"></span>' +
+              renderAgentMini(agent) +
               '<span class="mono" title="' + esc(sp.cwd || "") + '">' + esc(label) + '</span>' +
-              '<span class="status-pill ' + stateClass(st) + '">' + esc(st) + '</span>' +
+              '<span class="status-pill ' + pillCls + '" title="' + esc(agent.tooltip) + '">' + esc(agent.statusText) + '</span>' +
               openDec +
             '</div>' +
             btns +
@@ -6356,25 +6993,29 @@
 
       function wireSpaceAndGraphTriggers(rootEl) {
         rootEl.querySelectorAll("[data-open-terminal]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
+          btn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
             const tkey = btn.getAttribute("data-open-terminal");
             openScreen(tkey, "");
           });
         });
         rootEl.querySelectorAll("[data-open-pty]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
+          btn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
             const tkey = btn.getAttribute("data-open-pty");
             openScreen(tkey, "", "pty");
           });
         });
         rootEl.querySelectorAll("[data-open-screen]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
+          btn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
             const tkey = btn.getAttribute("data-open-screen");
             openScreen(tkey, "", "snapshot");
           });
         });
         rootEl.querySelectorAll("[data-jump-graph]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
+          btn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
             const gv = btn.getAttribute("data-jump-graph");
             const item = btn.getAttribute("data-item-key") || "";
             switchMainView(gv, item ? { item: item } : {});
@@ -6437,7 +7078,52 @@
                       return '<button type="button" class="sm primary" data-kb-act="' + esc(c.key) + ':' + idx + '"' +
                         (authenticated ? "" : ' disabled title="Sign in to run actions"') + '>' + esc(act.label) + '</button>';
                     }).join("");
-                return '<div class="kanban-card' + (isQueued ? " is-queued" : "") + '">' +
+                const cardSummary = summarizeSpacesMood(c.spaces || []);
+                const cardMoodCls = (
+                  cardSummary.mood === "needs_decision" ||
+                  cardSummary.mood === "working" ||
+                  cardSummary.mood === "waiting_external"
+                ) ? (" mood-" + cardSummary.mood.replace(/_/g, "-")) : "";
+                let agentStageHtml = "";
+                if (cardSummary.activeAgents.length > 0) {
+                  const shownAgents = cardSummary.activeAgents.slice(0, 4);
+                  const extraAgents = cardSummary.activeAgents.length - shownAgents.length;
+                  const workCount = shownAgents.filter(function (a) { return a.mood === "working"; }).length;
+                  const roamDx = workCount === 1 && shownAgents.length === 1
+                    ? 96
+                    : (workCount === 1 ? 54 : (workCount === 2 ? 32 : 20));
+                  const durs = ["3.1s", "3.6s", "2.8s", "3.4s"];
+                  const lanesHtml = shownAgents.map(function (ag, idx) {
+                    const isWork = ag.mood === "working";
+                    const laneW = isWork ? (24 + roamDx) : 28;
+                    return '<div class="kcard-agent-lane" style="width:' + laneW + 'px;">' +
+                      renderAgentMascot(ag, {
+                        size: 22,
+                        roamDx: roamDx,
+                        roamDur: durs[idx % durs.length],
+                        roamDelay: (-0.55 * idx).toFixed(2) + "s",
+                        hopDelay: (-0.18 * idx).toFixed(2) + "s"
+                      }) +
+                    '</div>';
+                  }).join("") + (extraAgents > 0 ? '<span class="muted" style="font-size:11px;font-weight:600;">+' + extraAgents + '</span>' : "");
+
+                  let sumBadge = "";
+                  if (cardSummary.counts.needs_decision > 0) {
+                    const n = cardSummary.counts.needs_decision;
+                    sumBadge = '<span class="status-pill state-danger">! ' + (n > 1 ? (n + " need decision") : "Needs decision") + '</span>';
+                  } else if (cardSummary.counts.working > 0) {
+                    const n = cardSummary.counts.working;
+                    sumBadge = '<span class="status-pill state-ok">' + (n > 1 ? (n + " working") : "Working") + '</span>';
+                  } else if (cardSummary.counts.waiting_external > 0) {
+                    const wLbl = (cardSummary.primary && cardSummary.primary.waitLabel) || "Waiting";
+                    sumBadge = '<span class="status-pill state-wait">zzz ' + esc(wLbl) + '</span>';
+                  }
+                  agentStageHtml = '<div class="kcard-agent-stage">' +
+                    '<div class="kcard-agent-track">' + lanesHtml + '</div>' +
+                    '<div class="kcard-agent-summary">' + sumBadge + '</div>' +
+                  '</div>';
+                }
+                return '<div class="kanban-card' + cardMoodCls + (isQueued ? " is-queued" : "") + '">' +
                   '<div class="kcard-top">' +
                     '<div><a class="kcard-key" href="' + esc(c.url || "#") + '" target="_blank" rel="noopener">' + esc(c.key) + '</a>' +
                     (c.issue_type ? ' <span class="muted" style="font-size:11px;">' + esc(c.issue_type) + '</span>' : "") +
@@ -6452,6 +7138,7 @@
                       return '<span class="status-pill">' + esc(lb) + '</span>';
                     }).join("")) +
                   '</div>' +
+                  agentStageHtml +
                   renderSpacesBlock(c.spaces || []) +
                   renderInlineError(cardPending) +
                   ((graphBtn || actBtns) ? '<div class="kcard-actions">' + graphBtn + actBtns + '</div>' : "") +
@@ -6536,10 +7223,10 @@
       function computeGraphLayout(phases, nodes, edges) {
         const nodeW = 196;
         const rowH = 92;
-        const rowGap = 64;
+        const rowGap = 76;
         const colGap = 88;
         const padX = 24;
-        const padY = 56;
+        const padY = 68;
         const bottomPad = 48;
         const laneBase = 22;
         const laneStep = 22;
@@ -7032,6 +7719,12 @@
         let boundMaxX = layout.width;
         let boundMinY = 0;
         let boundMaxY = layout.height;
+        nodes.forEach(function (n) {
+          const b = layout.pos[n.id];
+          if (b) {
+            boundMinY = Math.min(boundMinY, b.y - 34);
+          }
+        });
         routedEdges.forEach(function (r) {
           boundMinX = Math.min(boundMinX, r.bounds.minX);
           boundMaxX = Math.max(boundMaxX, r.bounds.maxX);
@@ -7121,16 +7814,68 @@
           const stateItems = itemsByState[n.id] || [];
           const isSel = activeFocusNode === n.id;
           const isReach = Boolean(activeFocusNode && outgoingTargets[n.id]);
+
+          const nodeAgents = [];
+          const itemSummaries = {};
+          stateItems.forEach(function (it) {
+            const summary = summarizeSpacesMood(it.spaces || []);
+            itemSummaries[it.key] = summary;
+            summary.activeAgents.forEach(function (ag) {
+              nodeAgents.push(Object.assign({}, ag, { itemKey: it.key }));
+            });
+          });
+          nodeAgents.sort(function (a, b) {
+            if (a.prio !== b.prio) return a.prio - b.prio;
+            return a.spaceLabel.localeCompare(b.spaceLabel);
+          });
+          const hasDecNode = nodeAgents.some(function (a) { return a.mood === "needs_decision"; });
+          const hasWorkNode = nodeAgents.some(function (a) { return a.mood === "working"; });
+
           const cls = "graph-node-box" +
             (n.compound ? " is-compound" : "") +
+            (hasDecNode ? " has-needs-decision" : (hasWorkNode ? " has-working" : "")) +
             (isSel ? " is-selected" : (isReach ? " is-reachable" : ""));
+
           const chipsHtml = stateItems.slice(0, 3).map(function (it) {
-            const sp = (it.spaces && it.spaces[0]) || null;
-            const st = sp ? (sp.effective_status || sp.state || "") : "";
-            const dot = st ? '<span class="space-dot st-' + esc(st) + '"></span>' : "";
+            const summary = itemSummaries[it.key] || summarizeSpacesMood(it.spaces || []);
+            const primary = summary.primary;
+            const mini = primary ? renderAgentMini(primary) : "";
+            const moodCls = (summary.mood === "needs_decision" || summary.mood === "working" || summary.mood === "waiting_external")
+              ? (" mood-" + summary.mood.replace(/_/g, "-"))
+              : "";
             const actCls = it.key === selectedGraphItemKey ? " selected" : "";
-            return '<button type="button" class="graph-item-chip' + actCls + '" data-graph-item="' + esc(it.key) + '">' + dot + esc(it.key) + '</button>';
+            const tip = primary ? (it.key + ": " + primary.tooltip) : it.key;
+            return '<button type="button" class="graph-item-chip' + moodCls + actCls + '" data-graph-item="' + esc(it.key) + '" title="' + esc(tip) + '">' + mini + esc(it.key) + '</button>';
           }).join("") + (stateItems.length > 3 ? '<span class="muted" style="font-size:10px;">+' + (stateItems.length - 3) + '</span>' : "");
+
+          let perchedFo = "";
+          if (nodeAgents.length > 0) {
+            const shown = nodeAgents.slice(0, 4);
+            const extra = nodeAgents.length - shown.length;
+            const workCount = shown.filter(function (a) { return a.mood === "working"; }).length;
+            const availRoam = Math.max(20, (box.w - 16) - (shown.length * 26) - (extra > 0 ? 24 : 0));
+            const perWorkDx = workCount > 0 ? Math.max(18, Math.min(130, Math.floor(availRoam / workCount))) : 0;
+            const durs = ["3.0s", "3.5s", "2.7s", "3.3s"];
+            const slotsHtml = shown.map(function (ag, idx) {
+              const isWork = ag.mood === "working";
+              const slotW = isWork ? (24 + perWorkDx) : 26;
+              return '<div class="graph-node-agent-slot" style="width:' + slotW + 'px;">' +
+                renderAgentMascot(ag, {
+                  size: 22,
+                  roamDx: perWorkDx,
+                  roamDur: durs[idx % durs.length],
+                  roamDelay: (-0.5 * idx).toFixed(2) + "s",
+                  hopDelay: (-0.17 * idx).toFixed(2) + "s",
+                  clickAction: "item",
+                  itemKey: ag.itemKey,
+                  tooltip: ag.itemKey + " · " + ag.tooltip + " (click to inspect)"
+                }) +
+              '</div>';
+            }).join("") + (extra > 0 ? '<span class="graph-node-agent-more">+' + extra + '</span>' : "");
+            perchedFo = '<foreignObject class="graph-node-agent-fo" x="' + box.x + '" y="' + (box.y - 30) + '" width="' + box.w + '" height="32">' +
+              '<div xmlns="http://www.w3.org/1999/xhtml" class="graph-node-agent-stage">' + slotsHtml + '</div>' +
+            '</foreignObject>';
+          }
 
           const nodeTipParts = [n.id + " (" + (n.label || n.id) + ")"];
           if (n.description) nodeTipParts.push(n.description);
@@ -7139,6 +7884,7 @@
 
           return '<g data-graph-node="' + esc(n.id) + '" data-graph-node-id="' + esc(n.id) + '">' +
             '<title>' + esc(nodeTipParts.join("\n")) + '</title>' +
+            perchedFo +
             '<rect class="' + cls + '" x="' + box.x + '" y="' + box.y + '" width="' + box.w + '" height="' + box.h + '" rx="4" />' +
             '<text class="graph-node-title" x="' + (box.x + 8) + '" y="' + (box.y + 16) + '">' + esc(n.id) + '</text>' +
             '<text class="graph-node-sub" x="' + (box.x + box.w - 8) + '" y="' + (box.y + 16) + '" text-anchor="end">' + esc(stateItems.length) + '</text>' +
@@ -7224,8 +7970,15 @@
           const itemsHtml = stateItems.length
             ? '<div style="display:flex;flex-wrap:wrap;gap:5px;">' +
                 stateItems.map(function (it) {
+                  const summary = summarizeSpacesMood(it.spaces || []);
+                  const primary = summary.primary;
+                  const mini = primary ? renderAgentMini(primary) : "";
+                  const moodCls = (summary.mood === "needs_decision" || summary.mood === "working" || summary.mood === "waiting_external")
+                    ? (" mood-" + summary.mood.replace(/_/g, "-"))
+                    : "";
                   const actCls = it.key === selectedGraphItemKey ? " selected" : "";
-                  return '<button type="button" class="graph-item-chip' + actCls + '" data-graph-item="' + esc(it.key) + '">' + esc(it.key) + '</button>';
+                  const tip = primary ? (it.key + ": " + primary.tooltip) : it.key;
+                  return '<button type="button" class="graph-item-chip' + moodCls + actCls + '" data-graph-item="' + esc(it.key) + '" title="' + esc(tip) + '">' + mini + esc(it.key) + '</button>';
                 }).join("") +
               '</div>'
             : '<div class="muted" style="font-size:12px;">No tracked items currently in this state.</div>';

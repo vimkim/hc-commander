@@ -658,6 +658,85 @@ def load_web_views(registry: PluginRegistry) -> list[dict[str, Any]]:
     return [item[2] for item in specs]
 
 
+def _enrich_space_entry(
+    entry: dict[str, Any],
+    term_by_key: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """Backfill attention_state, wait_state, and runtime fields on a plugin space entry."""
+    tkey = str(entry.get("terminal_key") or "").strip()
+    live = term_by_key.get(tkey) if tkey else None
+    if live is not None:
+        for field_name in (
+            "attention_state",
+            "attention_priority",
+            "wait_state",
+            "paused",
+            "pause_reason",
+            "breaker_tripped",
+            "triage",
+        ):
+            val = entry.get(field_name)
+            if val is None or val == "":
+                if live.get(field_name) is not None:
+                    entry[field_name] = live[field_name]
+        if not entry.get("effective_status") and live.get("effective_status"):
+            entry["effective_status"] = live["effective_status"]
+        if entry.get("open_decisions") is None and live.get("open_decisions") is not None:
+            entry["open_decisions"] = live["open_decisions"]
+
+    if not entry.get("attention_state"):
+        triage_val = entry.get("triage")
+        wait_val = entry.get("wait_state")
+        attn_state, attn_prio = classify_attention_state(
+            state=str(entry.get("state") or "live"),
+            effective_status=str(entry.get("effective_status") or ""),
+            open_decisions=int(entry.get("open_decisions") or 0),
+            paused=bool(entry.get("paused", False)),
+            pause_reason=str(entry.get("pause_reason") or ""),
+            breaker_tripped=bool(entry.get("breaker_tripped", False)),
+            wait_state=wait_val if isinstance(wait_val, Mapping) else None,
+            triage=triage_val if isinstance(triage_val, Mapping) else None,
+        )
+        entry["attention_state"] = attn_state
+        entry.setdefault("attention_priority", attn_prio)
+
+
+def _enrich_view_spaces(
+    payload: dict[str, Any],
+    terminals: Sequence[Mapping[str, Any]],
+) -> None:
+    """Enrich spaces inside kanban cards, state_graph items, and unregistered_items."""
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        return
+    term_by_key = {
+        str(row.get("terminal_key") or ""): row for row in terminals if row.get("terminal_key")
+    }
+
+    def _enrich_list(entries: Any) -> None:
+        if not isinstance(entries, list):
+            return
+        for sp in entries:
+            if isinstance(sp, dict):
+                _enrich_space_entry(sp, term_by_key)
+
+    columns = data.get("columns")
+    if isinstance(columns, list):
+        for col in columns:
+            if isinstance(col, dict) and isinstance(col.get("cards"), list):
+                for card in col["cards"]:
+                    if isinstance(card, dict):
+                        _enrich_list(card.get("spaces"))
+
+    items = data.get("items")
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict):
+                _enrich_list(item.get("spaces"))
+
+    _enrich_list(data.get("unregistered_items"))
+
+
 def load_web_view_data(
     view_id: str,
     config: CommanderConfig,
@@ -702,6 +781,7 @@ def load_web_view_data(
     try:
         rendered = target_provider.render_view(view_id, context, dict(params or {}))
         payload = to_jsonable(rendered)
+        _enrich_view_spaces(payload, term_snapshot.get("terminals", []))
         if term_snapshot.get("warnings"):
             existing_warnings = list(payload.get("warnings") or [])
             payload["warnings"] = [*existing_warnings, *term_snapshot["warnings"]]

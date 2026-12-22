@@ -1924,3 +1924,212 @@ def test_web_snapshot_orders_needs_decision_and_exposes_wait_state(
     assert terms[1]["attention_state"] == "waiting_external"
     assert terms[1]["wait_state"]["label"] == "CI #2"
     assert terms[2]["attention_state"] == "done"
+
+
+def test_web_view_data_enriches_spaces_with_attention_and_wait_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hc_commander.domain.models import (
+        AgentStatus,
+        SignalBatch,
+        SignalEntry,
+        Target,
+        WaitState,
+        WebViewData,
+        WebViewSpec,
+    )
+    from hc_commander.store.repo import StateRepo
+    from hc_commander.web import snapshot as web_snapshot
+
+    t_work = Target(
+        core_id="core1",
+        address="t_work",
+        name="work",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "g-work"},
+        status=AgentStatus(state="working"),
+        reported=True,
+    )
+    t_wait = Target(
+        core_id="core1",
+        address="t_wait",
+        name="wait",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "g-wait"},
+        status=AgentStatus(state="done"),
+        reported=True,
+    )
+    t_dec = Target(
+        core_id="core1",
+        address="t_dec",
+        name="dec",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "g-dec"},
+        status=AgentStatus(state="done"),
+        reported=True,
+    )
+    rows = [
+        {
+            "terminal_key": t.terminal_key,
+            "address": t.address,
+            "name": t.name,
+            "group": t.group,
+            "role": t.role,
+            "owner": t.owner,
+            "launcher": t.launcher,
+            "managed": t.is_managed,
+            "state": t.state,
+            "effective_status": t.effective_status,
+            "attention_rank": t.attention_rank,
+            "reported": t.reported,
+            "turn": t.turn,
+            "cwd": t.cwd,
+            "where": t.where,
+        }
+        for t in (t_work, t_wait, t_dec)
+    ]
+    monkeypatch.setattr(
+        web_snapshot,
+        "_fetch_live_terminals",
+        lambda _s, _sock: (rows, [t_work, t_wait, t_dec], ""),
+    )
+    web_snapshot._SIGNAL_CACHE.clear()
+
+    class _Signals:
+        plugin_id = "sig"
+
+        def collect(self, targets):
+            return SignalBatch(
+                plugin_id=self.plugin_id,
+                entries={
+                    "core1:t_wait": SignalEntry(
+                        target_key="core1:t_wait",
+                        wait_state=WaitState(
+                            kind="ci_wait",
+                            label="CI #77",
+                            detail="2 checks running",
+                            since="2026-12-22T05:00:00Z",
+                        ),
+                    )
+                },
+            )
+
+    class _Views:
+        plugin_id = "demo"
+
+        def views(self):
+            return (
+                WebViewSpec("issues", "demo", "Issues", "kanban", order=10),
+                WebViewSpec("workflow", "demo", "Workflow", "state_graph", order=20),
+            )
+
+        def render_view(self, view_id, context, params):
+            if view_id == "issues":
+                return WebViewData(
+                    view_id="issues",
+                    kind="kanban",
+                    title="Issues",
+                    data={
+                        "columns": [
+                            {
+                                "id": "col1",
+                                "title": "Active",
+                                "cards": [
+                                    {
+                                        "key": "T-1",
+                                        "spaces": [
+                                            {
+                                                "terminal_key": "core1:t_work",
+                                                "effective_status": "working",
+                                            },
+                                            {
+                                                "terminal_key": "core1:t_wait",
+                                                "effective_status": "done",
+                                            },
+                                            {
+                                                "terminal_key": "core1:offline",
+                                                "effective_status": "blocked",
+                                            },
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                )
+            return WebViewData(
+                view_id="workflow",
+                kind="state_graph",
+                title="Workflow",
+                data={
+                    "items": [
+                        {
+                            "key": "T-2",
+                            "state": "IMPLEMENTING",
+                            "spaces": [{"terminal_key": "core1:t_dec"}],
+                        }
+                    ],
+                    "unregistered_items": [
+                        {"ticket": "T-3", "terminal_key": "core1:t_wait"},
+                    ],
+                },
+            )
+
+    state_dir = tmp_path / "state"
+    with StateRepo(state_dir / "state.db") as repo:
+        repo.upsert_decision(
+            dedupe_key="d-1",
+            terminal_key="core1:t_dec",
+            group_key="g-dec",
+            summary="Need decision",
+        )
+
+    reg = PluginRegistry()
+    reg.register_signal_provider(_Signals())
+    reg.register_web_view_provider(_Views())
+    cfg = CommanderConfig()
+
+    issues_data = web_snapshot.load_web_view_data("issues", cfg, reg, state_dir=state_dir)
+    assert issues_data is not None
+    spaces = issues_data["data"]["columns"][0]["cards"][0]["spaces"]
+    assert spaces[0]["attention_state"] == "working"
+    assert spaces[1]["attention_state"] == "waiting_external"
+    assert spaces[1]["wait_state"]["label"] == "CI #77"
+    assert spaces[2]["attention_state"] == "needs_decision"
+
+    wf_data = web_snapshot.load_web_view_data("workflow", cfg, reg, state_dir=state_dir)
+    assert wf_data is not None
+    item_space = wf_data["data"]["items"][0]["spaces"][0]
+    assert item_space["attention_state"] == "needs_decision"
+    assert item_space["open_decisions"] == 1
+    unreg = wf_data["data"]["unregistered_items"][0]
+    assert unreg["attention_state"] == "waiting_external"
+    assert unreg["wait_state"]["label"] == "CI #77"
+
+
+def test_index_html_cute_agent_state_animations() -> None:
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    for marker in (
+        "@keyframes hcc-agent-roam",
+        "@keyframes hcc-agent-hop",
+        "@keyframes hcc-zzz-float",
+        "@keyframes hcc-bang-pop",
+        "prefers-reduced-motion: reduce",
+        "function resolveSpaceAgentState",
+        "function summarizeSpacesMood",
+        "function renderAgentMascot",
+        "function renderAgentMini",
+        "function terminalAttentionSignature",
+        "kcard-agent-stage",
+        "graph-node-agent-fo",
+        "agent-zzz-cloud",
+        "agent-bang-badge",
+    ):
+        assert marker in index_html
