@@ -119,10 +119,15 @@ def _guarded_dispatch(
     text: str,
     if_status: str | None = None,
     force: bool = False,
+    operator_direct: bool = False,
 ) -> tuple[bool, str, str]:
     signals_map, _, _ = collect_signals(registry, [target]) if registry.signals else ({}, [], [])
     entry = signals_map.get(target.terminal_key)
-    ctx_signals = {**(entry.facts if entry is not None else {}), "actor": actor}
+    ctx_signals = {
+        **(entry.facts if entry is not None else {}),
+        "actor": actor,
+        "operator_direct": operator_direct,
+    }
     guard = evaluate_guards(
         registry.guards,
         target,
@@ -272,6 +277,9 @@ def process_pending_commands(
                     text=text,
                     if_status=payload.get("if_status"),
                     force=bool(payload.get("force", False)),
+                    operator_direct=(
+                        cmd.action == "send" and payload.get("operator_direct") is True
+                    ),
                 )
                 if not ok:
                     repo.mark_command(cmd.id, "failed", error=err)

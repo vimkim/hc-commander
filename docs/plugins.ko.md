@@ -61,6 +61,7 @@ class CommanderPlugin(Protocol):
 3. **`registry.register_policy_guard(guard)`** (`PolicyGuard`)
    - 속성: `guard_id: str`
    - 메서드: `prompt_fragments(target, signals) -> list[str]`, `evaluate_action(target, *, text, action, signals) -> GuardDecision`
+   - 큐에 쌓인 명령에서는 `signals`에 `actor`가 함께 들어오고, `operator_direct`는 사용자가 웹 View에서 직접 입력한 글일 때만 `True`입니다.
    - 여러 가드의 우선순위는 `deny > escalate > rewrite > allow`이며, `rewrite` 결과는 다음 가드로 전달됩니다.
 4. **`registry.register_watcher(watcher)`** (`Watcher`)
    - 속성: `plugin_id: str`, `interval_seconds: int`

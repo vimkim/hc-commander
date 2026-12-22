@@ -100,12 +100,14 @@ class _Guard:
 
     def __init__(self) -> None:
         self.seen_actors: list[str | None] = []
+        self.seen_operator_direct: list[bool] = []
 
     def prompt_fragments(self, target, signals) -> list[str]:
         return []
 
     def evaluate_action(self, target, *, text: str, action: str, signals) -> GuardDecision:
         self.seen_actors.append(signals.get("actor"))
+        self.seen_operator_direct.append(signals.get("operator_direct"))
         if "FORBID" in text:
             return GuardDecision("deny", self.guard_id, "forbidden text")
         return GuardDecision("allow", self.guard_id, "")
@@ -221,6 +223,24 @@ def test_process_pending_commands_covers_all_actions(tmp_path: Path) -> None:
         assert client.sent == [("t1", "go ahead")]
         assert repo.list_decisions(status="open") == []
         assert "web" in guard.seen_actors
+
+
+def test_guards_see_operator_direct_only_for_sends_typed_on_the_web(tmp_path: Path) -> None:
+    guard = _Guard()
+    reg = PluginRegistry()
+    reg.register_policy_guard(guard)
+    target = _target()
+    with StateRepo(tmp_path / "state.db") as repo:
+        for action, payload in (
+            ("send", {"text": "typed", "operator_direct": True}),
+            ("send", {"text": "queued by an agent"}),
+            ("decision_accept", {"text": "recommendation", "operator_direct": True}),
+        ):
+            repo.enqueue_command(
+                actor="web", terminal_key=target.terminal_key, action=action, payload=payload
+            )
+        process_pending_commands(_FakeClient(target), repo, CommanderConfig(), reg)
+    assert sorted(guard.seen_operator_direct) == [False, False, True]
 
 
 def test_watcher_tick_isolates_errors_and_honors_interval(tmp_path: Path) -> None:
