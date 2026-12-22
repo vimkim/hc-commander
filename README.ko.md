@@ -8,6 +8,8 @@
 
 <p align="center"><a href="./README.md">English</a> · <strong>한국어</strong></p>
 
+<p align="center"><a href="https://vimkim.github.io/hc-commander/">라이브 데모 구경하기</a>: 알록달록한 봇들이 가짜 데이터로 뛰어놉니다. 설치는 필요 없습니다.</p>
+
 `hc-commander`(`hcc`, `hcc-web`)는 `herdr-core`(`hc`) 위에서 동작하는 오케스트레이션 CLI, 백그라운드 감독 데몬, 읽기 전용 웹 상태 UI, 플러그인 호스트입니다. `hc`가 유닉스 소켓으로 개별 에이전트 터미널(`claude`, `codex`, `pi`, `agy`, `shell`)을 띄우고 입출력을 다룬다면, `hc-commander`는 그룹 중복 실행 방지, fail-closed 안전 가드, 0-토큰 변화량 점검, 백그라운드 자동 결정, 사람 개입용 Decision 큐를 제공합니다.
 
 ## 동작 구조

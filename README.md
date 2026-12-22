@@ -8,6 +8,8 @@
 
 <p align="center"><strong>English</strong> · <a href="./README.ko.md">한국어</a></p>
 
+<p align="center"><a href="https://vimkim.github.io/hc-commander/">Play with the live demo</a>: colorful bots, made-up data, nothing to install.</p>
+
 `hc-commander` (`hcc`, `hcc-web`) is an orchestration CLI, background supervision daemon, read-only status web UI, and plugin host built on top of `herdr-core` (`hc`). While `hc` runs individual agent terminals (`claude`, `codex`, `pi`, `agy`, `shell`) over a Unix socket, `hc-commander` adds group deduplication, fail-closed safety guards, zero-token delta checks, background auto-decisions, and human escalation queues.
 
 ## How it works
