@@ -45,6 +45,11 @@
       --danger-soft: rgba(201, 42, 42, 0.1);
       --done: #6741d9;
       --done-soft: rgba(103, 65, 217, 0.1);
+      --review-wait: #0f8b8d;
+      --review-wait-soft: rgba(15, 139, 141, 0.11);
+      --review-wait-border: rgba(15, 139, 141, 0.42);
+      --desk-wood: #b97a45;
+      --desk-wood-top: #d49a63;
       --shadow-drawer: -8px 0 28px rgba(17, 20, 24, 0.12);
       --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Pretendard", "Noto Sans KR", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -70,6 +75,11 @@
       --danger-soft: rgba(224, 108, 117, 0.14);
       --done: #c678dd;
       --done-soft: rgba(198, 120, 221, 0.14);
+      --review-wait: #56b6c2;
+      --review-wait-soft: rgba(86, 182, 194, 0.14);
+      --review-wait-border: rgba(86, 182, 194, 0.42);
+      --desk-wood: #a97142;
+      --desk-wood-top: #d19a66;
       --shadow-drawer: -10px 0 32px rgba(0, 0, 0, 0.42);
     }
     * { box-sizing: border-box; }
@@ -212,6 +222,11 @@
       color: var(--accent);
       border-color: var(--accent-border);
       background: var(--accent-soft);
+    }
+    .status-pill.state-review-wait {
+      color: var(--review-wait);
+      border-color: var(--review-wait-border);
+      background: var(--review-wait-soft);
     }
 
     /* Prominent Action Required Hero */
@@ -551,6 +566,19 @@
         box-shadow: 0 0 0 4px var(--danger-soft);
       }
     }
+    @keyframes hcc-agent-desk-bob {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-1.5px); }
+    }
+    @keyframes hcc-desk-eyes {
+      0%, 22%, 100% { transform: translateX(0px); }
+      34%, 48% { transform: translateX(-1px); }
+      68%, 82% { transform: translateX(1px); }
+    }
+    @keyframes hcc-desk-dot {
+      0%, 100% { opacity: 0.25; transform: translateY(0); }
+      50% { opacity: 1; transform: translateY(-2px); }
+    }
 
     .kcard-agent-stage {
       display: flex;
@@ -599,6 +627,9 @@
     }
     .kanban-card.mood-waiting-external {
       border-left: 3px solid var(--accent-border);
+    }
+    .kanban-card.mood-waiting-review {
+      border-left: 3px solid var(--review-wait);
     }
 
     .graph-node-agent-fo {
@@ -653,6 +684,9 @@
       flex-shrink: 0;
       overflow: visible;
     }
+    .agent-mascot.mood-waiting-review {
+      width: 28px;
+    }
     .agent-mascot:hover {
       background: transparent;
     }
@@ -700,6 +734,33 @@
       transform-origin: center bottom;
       animation: hcc-agent-alert 1.7s ease-in-out var(--hop-delay, 0s) infinite;
     }
+    .agent-desk {
+      display: inline-flex;
+      align-items: flex-end;
+      transform-origin: center bottom;
+      animation: hcc-agent-desk-bob 2.2s ease-in-out var(--hop-delay, 0s) infinite;
+    }
+    .agent-desk-eyes {
+      animation: hcc-desk-eyes 3.6s ease-in-out infinite;
+    }
+    .agent-desk-dots {
+      position: absolute;
+      top: -6px;
+      right: -4px;
+      display: inline-flex;
+      gap: 2px;
+      pointer-events: none;
+    }
+    .agent-desk-dot {
+      width: 3px;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--review-wait);
+      animation: hcc-desk-dot 1.5s ease-in-out infinite;
+    }
+    .agent-desk-dot.d1 { animation-delay: 0s; }
+    .agent-desk-dot.d2 { animation-delay: 0.25s; }
+    .agent-desk-dot.d3 { animation-delay: 0.5s; }
     .agent-bot-svg {
       display: block;
       overflow: visible;
@@ -771,6 +832,11 @@
       transform-origin: center bottom;
       animation: hcc-agent-alert 1.8s ease-in-out infinite;
     }
+    .agent-mini.mood-waiting-review .agent-mini-bot {
+      display: inline-flex;
+      transform-origin: center bottom;
+      animation: hcc-agent-desk-bob 2.3s ease-in-out infinite;
+    }
     .agent-mini-zzz {
       font-family: var(--font-mono);
       font-size: 9px;
@@ -802,12 +868,19 @@
       .agent-shadow,
       .agent-sleep,
       .agent-alert,
+      .agent-desk,
+      .agent-desk-eyes,
+      .agent-desk-dot,
       .agent-bang-badge,
       .agent-bang-inline,
       .agent-mini.mood-working .agent-mini-bot,
       .agent-mini.mood-waiting-external .agent-mini-bot,
+      .agent-mini.mood-waiting-review .agent-mini-bot,
       .agent-mini.mood-needs-decision .agent-mini-bot {
         animation: none !important;
+      }
+      .agent-desk-dot {
+        opacity: 0.75 !important;
       }
       .agent-zzz-char {
         animation: none !important;
@@ -1154,6 +1227,9 @@
     }
     .graph-item-chip.mood-waiting-external {
       border-color: var(--accent-border);
+    }
+    .graph-item-chip.mood-waiting-review {
+      border-color: var(--review-wait-border);
     }
     .graph-item-chip.selected {
       border-color: var(--accent);
@@ -3219,6 +3295,7 @@
         ) {
           return "state-danger";
         }
+        if (status === "waiting_review") return "state-review-wait";
         if (status === "waiting_external") return "state-wait";
         if (status === "done" || status === "resolved") return "state-done";
         if (status === "working" || status === "idle" || status === "ok") return "state-ok";
@@ -3241,6 +3318,15 @@
             ws.label || ""
           ].join("|");
         }).sort().join(";");
+      }
+
+      function isReviewerWaitState(waitState) {
+        if (!waitState) return false;
+        const kind = String(waitState.kind || "").toLowerCase();
+        const label = String(waitState.label || "").toLowerCase();
+        if (/(review|approv|human|peer)/.test(kind)) return true;
+        if (kind !== "ci" && kind !== "orchestrator" && /(review|approv)/.test(label)) return true;
+        return false;
       }
 
       function resolveSpaceAgentState(sp) {
@@ -3277,17 +3363,22 @@
           mood = "working";
           prio = 1;
         } else if (attnRaw === "waiting_external" || Boolean(waitState)) {
-          mood = "waiting_external";
-          prio = 2;
+          if (isReviewerWaitState(waitState)) {
+            mood = "waiting_review";
+            prio = 2;
+          } else {
+            mood = "waiting_external";
+            prio = 3;
+          }
         } else if (attnRaw === "paused" || paused) {
           mood = "paused";
-          prio = 3;
+          prio = 4;
         } else if (attnRaw === "done" || eff === "done") {
           mood = "done";
-          prio = 4;
+          prio = 5;
         } else if (attnRaw === "idle" || eff === "idle") {
           mood = "idle";
-          prio = 5;
+          prio = 6;
         }
 
         const waitElapsed = (waitState && waitState.since) ? formatElapsed(waitState.since) : "";
@@ -3306,6 +3397,10 @@
         } else if (mood === "working") {
           statusText = "working";
           tipParts.push("Agent actively working");
+        } else if (mood === "waiting_review") {
+          statusText = waitLabel ? ("wait: " + waitLabel) : "waiting review";
+          tipParts.push("Standing by at desk · waiting for reviewer" + (waitLabel ? " (" + waitLabel + ")" : ""));
+          if (waitState && waitState.detail) tipParts.push(waitState.detail);
         } else if (mood === "waiting_external") {
           statusText = waitLabel ? ("wait: " + waitLabel) : "waiting external";
           tipParts.push("Sleeping · waiting for external decision" + (waitLabel ? " (" + waitLabel + ")" : ""));
@@ -3338,10 +3433,15 @@
           if (a.prio !== b.prio) return a.prio - b.prio;
           return a.spaceLabel.localeCompare(b.spaceLabel);
         });
-        const counts = { needs_decision: 0, working: 0, waiting_external: 0 };
+        const counts = { needs_decision: 0, working: 0, waiting_review: 0, waiting_external: 0 };
         const activeAgents = [];
         list.forEach(function (item) {
-          if (item.mood === "needs_decision" || item.mood === "working" || item.mood === "waiting_external") {
+          if (
+            item.mood === "needs_decision" ||
+            item.mood === "working" ||
+            item.mood === "waiting_review" ||
+            item.mood === "waiting_external"
+          ) {
             counts[item.mood] += 1;
             activeAgents.push(item);
           }
@@ -3359,6 +3459,30 @@
 
       function buildBotSvg(mood, size) {
         const sz = size || 22;
+        if (mood === "waiting_review") {
+          const w = Math.round(sz * 1.16);
+          return '<svg class="agent-bot-svg" viewBox="0 0 28 24" width="' + w + '" height="' + sz + '" aria-hidden="true">' +
+            '<line x1="14" y1="2.3" x2="14" y2="5.1" stroke="var(--review-wait)" stroke-width="1.7" stroke-linecap="round"/>' +
+            '<circle cx="14" cy="1.9" r="1.6" fill="var(--review-wait)"/>' +
+            '<rect x="4.8" y="8.8" width="1.9" height="3.8" rx="0.9" fill="var(--review-wait)"/>' +
+            '<rect x="21.3" y="8.8" width="1.9" height="3.8" rx="0.9" fill="var(--review-wait)"/>' +
+            '<rect x="6.5" y="5" width="15" height="11.2" rx="5.2" fill="var(--review-wait)"/>' +
+            '<rect x="8.8" y="7.3" width="10.4" height="6.5" rx="2.8" fill="#1b2230"/>' +
+            '<g class="agent-desk-eyes">' +
+              '<circle cx="11.8" cy="10.1" r="1.15" fill="#ffffff"/>' +
+              '<circle cx="16.2" cy="10.1" r="1.15" fill="#ffffff"/>' +
+            '</g>' +
+            '<path d="M12.4 12.1 Q14 13.1 15.6 12.1" fill="none" stroke="#ffffff" stroke-width="1.15" stroke-linecap="round"/>' +
+            '<rect x="3.4" y="13" width="4.2" height="2.7" rx="0.5" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="0.7"/>' +
+            '<line x1="4.2" y1="14.1" x2="6.8" y2="14.1" stroke="var(--muted)" stroke-width="0.6"/>' +
+            '<rect x="21.3" y="13.2" width="3" height="2.5" rx="0.7" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="0.7"/>' +
+            '<rect x="1.5" y="15.6" width="25" height="2.6" rx="1.2" fill="var(--desk-wood-top)"/>' +
+            '<rect x="3.2" y="18.2" width="21.6" height="4.8" rx="1" fill="var(--desk-wood)"/>' +
+            '<rect x="10.4" y="19.6" width="7.2" height="1.6" rx="0.6" fill="var(--surface)" opacity="0.8"/>' +
+            '<circle cx="10" cy="15.8" r="1.3" fill="var(--review-wait)"/>' +
+            '<circle cx="18" cy="15.8" r="1.3" fill="var(--review-wait)"/>' +
+          '</svg>';
+        }
         let bodyFill = "var(--muted)";
         let antennaFill = "var(--muted)";
         let faceSvg = "";
@@ -3437,6 +3561,14 @@
               '</span>' +
               '<span class="agent-shadow" style="' + styleVars + '"></span>' +
             '</span>';
+        } else if (mood === "waiting_review") {
+          innerHtml =
+            '<span class="agent-desk" style="--hop-delay:' + hopDelay + ';">' + svgHtml + '</span>' +
+            '<span class="agent-desk-dots" aria-hidden="true">' +
+              '<span class="agent-desk-dot d1"></span>' +
+              '<span class="agent-desk-dot d2"></span>' +
+              '<span class="agent-desk-dot d3"></span>' +
+            '</span>';
         } else if (mood === "waiting_external") {
           innerHtml =
             '<span class="agent-sleep" style="--hop-delay:' + hopDelay + ';">' + svgHtml + '</span>' +
@@ -3469,6 +3601,11 @@
         if (mood === "working") {
           return '<span class="agent-mini mood-working" title="' + esc(tip) + '">' +
             '<span class="agent-mini-bot">' + buildBotSvg("working", 16) + '</span>' +
+          '</span>';
+        }
+        if (mood === "waiting_review") {
+          return '<span class="agent-mini mood-waiting-review" title="' + esc(tip) + '">' +
+            '<span class="agent-mini-bot">' + buildBotSvg("waiting_review", 17) + '</span>' +
           '</span>';
         }
         if (mood === "waiting_external") {
@@ -5403,7 +5540,12 @@
             : (t.breaker_tripped ? '<div class="status-sub state-danger">breaker tripped</div>' : "");
 
           const termAgent = resolveSpaceAgentState(t);
-          const miniHtml = (termAgent.mood === "needs_decision" || termAgent.mood === "working" || termAgent.mood === "waiting_external")
+          const miniHtml = (
+            termAgent.mood === "needs_decision" ||
+            termAgent.mood === "working" ||
+            termAgent.mood === "waiting_review" ||
+            termAgent.mood === "waiting_external"
+          )
             ? renderAgentMini(termAgent)
             : "";
 
@@ -5418,10 +5560,11 @@
           } else if (t.attention_state === "waiting_external" && t.wait_state) {
             const elapsed = formatElapsed(t.wait_state.since);
             const waitLabel = (t.wait_state.label || t.wait_state.kind || "external") + (elapsed ? " · " + elapsed : "");
+            const waitPillCls = termAgent.mood === "waiting_review" ? "state-review-wait" : "state-wait";
             statusCellHtml =
               '<div style="display:inline-flex;align-items:center;gap:6px;">' +
                 miniHtml +
-                '<span class="status-pill state-wait" title="' + esc(t.wait_state.detail || "") + '">wait: ' + esc(waitLabel) + '</span>' +
+                '<span class="status-pill ' + waitPillCls + '" title="' + esc(t.wait_state.detail || "") + '">wait: ' + esc(waitLabel) + '</span>' +
               '</div>' +
               (t.wait_state.detail ? '<div class="status-sub muted" style="white-space:normal;max-width:220px;">' + esc(t.wait_state.detail) + '</div>' : "");
           } else if (miniHtml) {
@@ -6992,7 +7135,13 @@
           const label = agent.spaceLabel;
           const tkey = sp.terminal_key;
           const openDec = agent.openDecisions > 0 ? '<span class="status-pill state-warn">dec:' + esc(agent.openDecisions) + '</span>' : "";
-          const pillCls = stateClass(agent.mood === "needs_decision" ? "needs_decision" : (agent.mood === "waiting_external" ? "waiting_external" : agent.effectiveStatus));
+          const pillCls = stateClass(
+            agent.mood === "needs_decision"
+              ? "needs_decision"
+              : (agent.mood === "waiting_review"
+                  ? "waiting_review"
+                  : (agent.mood === "waiting_external" ? "waiting_external" : agent.effectiveStatus))
+          );
           const btns = tkey
             ? '<div style="display:flex;gap:4px;">' +
                 '<button type="button" class="sm primary" data-open-terminal="' + esc(tkey) + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>' +
@@ -7101,6 +7250,7 @@
                 const cardMoodCls = (
                   cardSummary.mood === "needs_decision" ||
                   cardSummary.mood === "working" ||
+                  cardSummary.mood === "waiting_review" ||
                   cardSummary.mood === "waiting_external"
                 ) ? (" mood-" + cardSummary.mood.replace(/_/g, "-")) : "";
                 let agentStageHtml = "";
@@ -7114,7 +7264,7 @@
                   const durs = ["3.1s", "3.6s", "2.8s", "3.4s"];
                   const lanesHtml = shownAgents.map(function (ag, idx) {
                     const isWork = ag.mood === "working";
-                    const laneW = isWork ? (24 + roamDx) : 28;
+                    const laneW = isWork ? (24 + roamDx) : (ag.mood === "waiting_review" ? 30 : 28);
                     return '<div class="kcard-agent-lane" style="width:' + laneW + 'px;">' +
                       renderAgentMascot(ag, {
                         size: 22,
@@ -7133,6 +7283,9 @@
                   } else if (cardSummary.counts.working > 0) {
                     const n = cardSummary.counts.working;
                     sumBadge = '<span class="status-pill state-ok">' + (n > 1 ? (n + " working") : "Working") + '</span>';
+                  } else if (cardSummary.counts.waiting_review > 0) {
+                    const wLbl = (cardSummary.primary && cardSummary.primary.waitLabel) || "Waiting review";
+                    sumBadge = '<span class="status-pill state-review-wait">' + esc(wLbl) + '</span>';
                   } else if (cardSummary.counts.waiting_external > 0) {
                     const wLbl = (cardSummary.primary && cardSummary.primary.waitLabel) || "Waiting";
                     sumBadge = '<span class="status-pill state-wait">zzz ' + esc(wLbl) + '</span>';
@@ -7859,7 +8012,7 @@
             const summary = itemSummaries[it.key] || summarizeSpacesMood(it.spaces || []);
             const primary = summary.primary;
             const mini = primary ? renderAgentMini(primary) : "";
-            const moodCls = (summary.mood === "needs_decision" || summary.mood === "working" || summary.mood === "waiting_external")
+            const moodCls = (summary.mood === "needs_decision" || summary.mood === "working" || summary.mood === "waiting_review" || summary.mood === "waiting_external")
               ? (" mood-" + summary.mood.replace(/_/g, "-"))
               : "";
             const actCls = it.key === selectedGraphItemKey ? " selected" : "";
@@ -7877,7 +8030,7 @@
             const durs = ["3.0s", "3.5s", "2.7s", "3.3s"];
             const slotsHtml = shown.map(function (ag, idx) {
               const isWork = ag.mood === "working";
-              const slotW = isWork ? (24 + perWorkDx) : 26;
+              const slotW = isWork ? (24 + perWorkDx) : (ag.mood === "waiting_review" ? 30 : 26);
               return '<div class="graph-node-agent-slot" style="width:' + slotW + 'px;">' +
                 renderAgentMascot(ag, {
                   size: 22,
@@ -7992,7 +8145,7 @@
                   const summary = summarizeSpacesMood(it.spaces || []);
                   const primary = summary.primary;
                   const mini = primary ? renderAgentMini(primary) : "";
-                  const moodCls = (summary.mood === "needs_decision" || summary.mood === "working" || summary.mood === "waiting_external")
+                  const moodCls = (summary.mood === "needs_decision" || summary.mood === "working" || summary.mood === "waiting_review" || summary.mood === "waiting_external")
                     ? (" mood-" + summary.mood.replace(/_/g, "-"))
                     : "";
                   const actCls = it.key === selectedGraphItemKey ? " selected" : "";

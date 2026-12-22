@@ -2153,7 +2153,11 @@ def test_index_html_cute_agent_state_animations() -> None:
         "@keyframes hcc-agent-hop",
         "@keyframes hcc-zzz-float",
         "@keyframes hcc-bang-pop",
+        "@keyframes hcc-agent-desk-bob",
+        "@keyframes hcc-desk-eyes",
+        "@keyframes hcc-desk-dot",
         "prefers-reduced-motion: reduce",
+        "function isReviewerWaitState",
         "function resolveSpaceAgentState",
         "function summarizeSpacesMood",
         "function renderAgentMascot",
@@ -2163,5 +2167,8 @@ def test_index_html_cute_agent_state_animations() -> None:
         "graph-node-agent-fo",
         "agent-zzz-cloud",
         "agent-bang-badge",
+        "agent-desk-dots",
+        "waiting_review",
+        "state-review-wait",
     ):
         assert marker in index_html
