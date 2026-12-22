@@ -633,6 +633,209 @@
       border-bottom: 1px solid var(--line);
     }
     .hist-item:last-child { border-bottom: none; }
+    .inspector-tabs {
+      display: flex;
+      gap: 4px;
+      background: var(--recessed);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 3px;
+    }
+    .inspector-tab {
+      flex: 1;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 3px;
+      text-align: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .inspector-tab:hover {
+      background: var(--hover);
+      color: var(--ink-strong);
+    }
+    .inspector-tab.active {
+      background: var(--surface);
+      border-color: var(--line-strong);
+      color: var(--accent);
+    }
+    .state-desc-box {
+      background: var(--recessed);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .state-desc-main {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-strong);
+      line-height: 1.45;
+    }
+    .state-desc-detail {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.48;
+    }
+    .edge-kind-pill {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .edge-kind-pill.kind-forward {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .edge-kind-pill.kind-rework {
+      color: var(--warn);
+      border-color: var(--warn);
+      background: var(--warn-soft);
+    }
+    .edge-kind-pill.kind-escalate {
+      color: var(--danger);
+      border-color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .edge-kind-pill.kind-reopen {
+      color: var(--done);
+      border-color: var(--done);
+      background: var(--done-soft);
+    }
+    .state-jump-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink-strong);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .state-jump-btn:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .guard-explain-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-top: 2px;
+    }
+    .guard-explain-item {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .guard-explain-item code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-strong);
+    }
+    .state-guide-panel {
+      margin-top: 14px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+    }
+    .state-guide-summary {
+      padding: 10px 14px;
+      cursor: pointer;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--ink-strong);
+      list-style: none;
+    }
+    .state-guide-summary::-webkit-details-marker { display: none; }
+    .state-guide-summary:hover { background: var(--hover); }
+    .state-guide-body {
+      border-top: 1px solid var(--line);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .state-guide-phase {
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .state-guide-phase-head {
+      padding: 8px 12px;
+      background: var(--recessed);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .state-guide-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .state-guide-table th,
+    .state-guide-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 12.5px;
+    }
+    .state-guide-table tr:last-child td { border-bottom: none; }
+    .state-guide-row.is-focused {
+      background: var(--accent-soft);
+    }
+    .state-guide-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+    }
+    .state-guide-meta-card {
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 10px 12px;
+      background: var(--recessed);
+    }
+    .state-guide-meta-card h3 {
+      margin: 0 0 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .unreg-state-hint {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+      max-width: 260px;
+      line-height: 1.35;
+    }
     .unreg-section {
       margin-top: 14px;
     }
@@ -1986,6 +2189,8 @@
       let latestPluginViewData = null;
       let selectedGraphNode = null;
       let selectedGraphItemKey = null;
+      let graphInspectorMode = "auto";
+      let graphGuideOpen = false;
       let graphShowEmpty = true;
       let graphZoomMode = "fit";
       let graphZoom = 1.0;
@@ -4022,6 +4227,8 @@
         activeViewParams = params || {};
         if (activeViewParams.item) {
           selectedGraphItemKey = activeViewParams.item;
+          selectedGraphNode = null;
+          graphInspectorMode = "auto";
         }
         if (!skipHash) {
           setHashRoute(activeMainView, activeViewParams);
@@ -4390,13 +4597,19 @@
       function renderStateGraphView(viewPayload, container) {
         const data = viewPayload.data || {};
         const warnings = viewPayload.warnings || [];
-        const phases = data.phases || [];
+        const phases = (data.phases || []).slice().sort(function (a, b) {
+          return Number(a.order || 0) - Number(b.order || 0);
+        });
         const nodes = data.nodes || [];
         const edges = data.edges || [];
         const items = data.items || [];
         const unregistered = data.unregistered_items || [];
         const transitionAction = data.transition_action || null;
         const initAction = data.init_action || null;
+        const guardDescriptions = data.guard_descriptions || {};
+        const substateDescriptions = data.substate_descriptions || {};
+        const substateSchema = data.substate_schema || {};
+        const externalStatusLabel = data.external_status_label || "External";
 
         if (!selectedGraphItemKey && items.length) {
           selectedGraphItemKey = items[0].key;
@@ -4408,15 +4621,50 @@
           if (!itemsByState[it.state]) itemsByState[it.state] = [];
           itemsByState[it.state].push(it);
         });
+        const nodeById = {};
+        nodes.forEach(function (n) { nodeById[n.id] = n; });
+        const phaseById = {};
+        phases.forEach(function (p) { phaseById[p.id] = p; });
+        const outgoingByNode = {};
+        const incomingByNode = {};
+        const edgeByPair = {};
+        edges.forEach(function (e) {
+          if (!outgoingByNode[e.src]) outgoingByNode[e.src] = [];
+          outgoingByNode[e.src].push(e);
+          if (!incomingByNode[e.dst]) incomingByNode[e.dst] = [];
+          incomingByNode[e.dst].push(e);
+          edgeByPair[e.src + "->" + e.dst] = e;
+        });
+
         const selectedItem = selectedGraphItemKey ? itemByKey[selectedGraphItemKey] : null;
         const activeFocusNode = selectedGraphNode || (selectedItem ? selectedItem.state : null);
+        const focusedNodeId = selectedGraphNode || (selectedItem ? selectedItem.state : (nodes[0] ? nodes[0].id : null));
+        const focusedNode = focusedNodeId ? (nodeById[focusedNodeId] || null) : null;
+
+        let activeInspectorMode = "empty";
+        if (graphInspectorMode === "state" && focusedNode) {
+          activeInspectorMode = "state";
+        } else if (graphInspectorMode === "ticket" && selectedItem) {
+          activeInspectorMode = "ticket";
+        } else if (selectedGraphNode && focusedNode) {
+          activeInspectorMode = "state";
+        } else if (selectedItem) {
+          activeInspectorMode = "ticket";
+        } else if (focusedNode) {
+          activeInspectorMode = "state";
+        }
 
         const layout = computeGraphLayout(phases, nodes);
         graphLastLayout = layout;
         const phaseRects = phases.map(function (p, idx) {
           const px = layout.padX + idx * (layout.colW + layout.colGap);
-          return '<rect class="graph-phase-bg" x="' + px + '" y="8" width="' + layout.colW + '" height="' + (layout.height - 16) + '" rx="4" />' +
-            '<text class="graph-phase-title" x="' + (px + 10) + '" y="26">' + esc(p.label) + '</text>';
+          const pExt = p.external_statuses || p.jira_statuses || [];
+          const pTitleParts = [p.label];
+          if (p.description) pTitleParts.push(p.description);
+          if (pExt.length) pTitleParts.push(externalStatusLabel + ": " + pExt.join(", "));
+          return '<g><title>' + esc(pTitleParts.join(" | ")) + '</title>' +
+            '<rect class="graph-phase-bg" x="' + px + '" y="8" width="' + layout.colW + '" height="' + (layout.height - 16) + '" rx="4" />' +
+            '<text class="graph-phase-title" x="' + (px + 10) + '" y="26">' + esc(p.label) + '</text></g>';
         }).join("");
 
         const outgoingTargets = {};
@@ -4436,8 +4684,11 @@
           const cls = "graph-edge kind-" + esc(e.kind) +
             (isOut ? " is-outgoing" : (isIn ? " is-incoming" : (isDim ? " is-dimmed" : "")));
           const marker = isOut ? "url(#arrow-accent)" : (e.kind === "rework" ? "url(#arrow-warn)" : (e.kind === "escalate" ? "url(#arrow-danger)" : "url(#arrow-muted)"));
+          const tipParts = [e.src + " -> " + e.dst + " (" + e.label + ", " + (e.kind || "forward") + ")"];
+          if (e.description) tipParts.push(e.description);
+          if ((e.guards || []).length) tipParts.push("Guards: " + e.guards.join(", "));
           return '<path class="' + cls + '" d="' + edgePathD(sb, db, e, idx) + '" marker-end="' + marker + '">' +
-            '<title>' + esc(e.src + " -> " + e.dst + " (" + e.label + ")") + '</title></path>';
+            '<title>' + esc(tipParts.join("\n")) + '</title></path>';
         }).join("");
 
         const nodesSvg = nodes.map(function (n) {
@@ -4457,7 +4708,13 @@
             return '<button type="button" class="graph-item-chip' + actCls + '" data-graph-item="' + esc(it.key) + '">' + dot + esc(it.key) + '</button>';
           }).join("") + (stateItems.length > 3 ? '<span class="muted" style="font-size:10px;">+' + (stateItems.length - 3) + '</span>' : "");
 
+          const nodeTipParts = [n.id + " (" + (n.label || n.id) + ")"];
+          if (n.description) nodeTipParts.push(n.description);
+          const extList = n.external_statuses || n.expected_jira_statuses || [];
+          if (extList.length) nodeTipParts.push(externalStatusLabel + ": " + extList.join(", "));
+
           return '<g data-graph-node="' + esc(n.id) + '">' +
+            '<title>' + esc(nodeTipParts.join("\n")) + '</title>' +
             '<rect class="' + cls + '" x="' + box.x + '" y="' + box.y + '" width="' + box.w + '" height="' + box.h + '" rx="4" />' +
             '<text class="graph-node-title" x="' + (box.x + 8) + '" y="' + (box.y + 16) + '">' + esc(n.id) + '</text>' +
             '<text class="graph-node-sub" x="' + (box.x + box.w - 8) + '" y="' + (box.y + 16) + '" text-anchor="end">' + esc(stateItems.length) + '</text>' +
@@ -4468,33 +4725,153 @@
           '</g>';
         }).join("");
 
-        let inspectorHtml = "";
-        if (selectedItem) {
-          const sub = selectedItem.substates || {};
+        function renderStateInspectorBody(node) {
+          const ph = phaseById[node.phase] || null;
+          const extStatuses = node.external_statuses || node.expected_jira_statuses || [];
+          const outEdges = outgoingByNode[node.id] || [];
+          const inEdges = incomingByNode[node.id] || [];
+          const stateItems = itemsByState[node.id] || [];
+          const allowedSubOuter = substateSchema.allowed_outer_states || [];
+          const hasSubstates = Boolean(node.compound) || allowedSubOuter.indexOf(node.id) !== -1;
+
+          const subKeys = Object.keys(substateSchema).filter(function (k) {
+            return k !== "allowed_outer_states" && Array.isArray(substateSchema[k]);
+          });
+          const subTrackHtml = hasSubstates && subKeys.length
+            ? '<div class="inspector-block"><h3>Compound Substates</h3>' +
+                subKeys.map(function (k) {
+                  const vals = (substateSchema[k] || []).join(", ");
+                  const desc = substateDescriptions[k] || "";
+                  return '<div class="hist-item">' +
+                    '<div><strong class="mono">' + esc(k) + '</strong>' + (desc ? ' <span class="muted">- ' + esc(desc) + '</span>' : "") + '</div>' +
+                    '<div class="mono muted" style="font-size:10.5px;">' + esc(vals) + '</div>' +
+                  '</div>';
+                }).join("") +
+              '</div>'
+            : "";
+
+          const outHtml = outEdges.length
+            ? outEdges.map(function (e) {
+                const dstNode = nodeById[e.dst];
+                const edgeKind = e.kind || "forward";
+                const gHtml = (e.guards || []).map(function (gid) {
+                  const gDesc = guardDescriptions[gid] || "";
+                  return '<span class="guard-pill" title="' + esc(gDesc) + '">' + esc(gid) + '</span>';
+                }).join("");
+                const gExplain = (e.guards || []).filter(function (gid) {
+                  return Boolean(guardDescriptions[gid]);
+                }).map(function (gid) {
+                  return '<div class="guard-explain-item"><code>' + esc(gid) + '</code>: ' + esc(guardDescriptions[gid]) + '</div>';
+                }).join("");
+                const why = e.description || (dstNode && dstNode.description) || "";
+                return '<div class="transition-row">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                    '<span style="font-size:12px;">' +
+                      '<span class="edge-kind-pill kind-' + esc(edgeKind) + '">' + esc(edgeKind) + '</span> ' +
+                      '<strong>' + esc(e.label) + '</strong>' +
+                    '</span>' +
+                    '<button type="button" class="state-jump-btn" data-focus-node="' + esc(e.dst) + '">&rarr; ' + esc(e.dst) + '</button>' +
+                  '</div>' +
+                  (why ? '<div class="muted" style="font-size:11.5px;">' + esc(why) + '</div>' : "") +
+                  (gHtml ? '<div class="guard-list">' + gHtml + '</div>' : "") +
+                  (gExplain ? '<div class="guard-explain-list">' + gExplain + '</div>' : "") +
+                '</div>';
+              }).join("")
+            : '<div class="muted" style="font-size:12px;">No outgoing transitions from this state.</div>';
+
+          const inHtml = inEdges.length
+            ? inEdges.map(function (e) {
+                const edgeKind = e.kind || "forward";
+                return '<div class="transition-row">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                    '<button type="button" class="state-jump-btn" data-focus-node="' + esc(e.src) + '">' + esc(e.src) + ' &rarr;</button>' +
+                    '<span style="font-size:12px;">' +
+                      '<strong>' + esc(e.label) + '</strong> ' +
+                      '<span class="edge-kind-pill kind-' + esc(edgeKind) + '">' + esc(edgeKind) + '</span>' +
+                    '</span>' +
+                  '</div>' +
+                  (e.description ? '<div class="muted" style="font-size:11.5px;">' + esc(e.description) + '</div>' : "") +
+                '</div>';
+              }).join("")
+            : '<div class="muted" style="font-size:12px;">Initial state (no incoming transitions).</div>';
+
+          const itemsHtml = stateItems.length
+            ? '<div style="display:flex;flex-wrap:wrap;gap:5px;">' +
+                stateItems.map(function (it) {
+                  const actCls = it.key === selectedGraphItemKey ? " selected" : "";
+                  return '<button type="button" class="graph-item-chip' + actCls + '" data-graph-item="' + esc(it.key) + '">' + esc(it.key) + '</button>';
+                }).join("") +
+              '</div>'
+            : '<div class="muted" style="font-size:12px;">No tracked items currently in this state.</div>';
+
+          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                '<span class="wf-pill" style="font-size:12.5px;">' + esc(node.id) + '</span>' +
+                '<strong style="color:var(--ink-strong);font-size:13.5px;">' + esc(node.label || node.id) + '</strong>' +
+              '</div>' +
+              '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
+                (ph ? '<span class="status-pill">Phase: ' + esc(ph.label) + '</span>' : "") +
+                (node.compound ? '<span class="status-pill state-done">parallel</span>' : "") +
+              '</div>' +
+            '</div>' +
+            (ph && ph.description ? '<div class="muted" style="font-size:11.5px;">' + esc(ph.description) + '</div>' : "") +
+            '<div class="state-desc-box">' +
+              '<div class="state-desc-main">' + esc(node.description || "No description available.") + '</div>' +
+              (node.details ? '<div class="state-desc-detail">' + esc(node.details) + '</div>' : "") +
+            '</div>' +
+            (extStatuses.length
+              ? '<div class="inspector-block"><h3>Expected ' + esc(externalStatusLabel) + ' Status</h3><div style="display:flex;flex-wrap:wrap;gap:4px;">' +
+                  extStatuses.map(function (s) { return '<span class="status-pill">' + esc(s) + '</span>'; }).join("") +
+                '</div></div>'
+              : "") +
+            subTrackHtml +
+            '<div class="inspector-block"><h3>Can Transition To (' + esc(outEdges.length) + ')</h3>' + outHtml + '</div>' +
+            '<div class="inspector-block"><h3>Transitions From (' + esc(inEdges.length) + ')</h3>' + inHtml + '</div>' +
+            '<div class="inspector-block"><h3>Tracked Items Here (' + esc(stateItems.length) + ')</h3>' + itemsHtml + '</div>';
+        }
+
+        function renderTicketInspectorBody(item) {
+          const currentStateNode = nodeById[item.state] || null;
+          const sub = item.substates || {};
           const subRows = [];
           ["review", "ci", "analyze", "greptile"].forEach(function (k) {
             if (sub[k] && sub[k] !== "none") {
-              subRows.push('<span class="status-pill ' + stateClass(sub[k]) + '">' + esc(k + ": " + sub[k]) + '</span>');
+              const tip = substateDescriptions[k] ? (' title="' + esc(substateDescriptions[k]) + '"') : "";
+              subRows.push('<span class="status-pill ' + stateClass(sub[k]) + '"' + tip + '>' + esc(k + ": " + sub[k]) + '</span>');
             }
           });
-          const transitionsHtml = (selectedItem.allowed_transitions || []).map(function (tr, idx) {
+          const transitionsHtml = (item.allowed_transitions || []).map(function (tr, idx) {
+            const edgeMeta = edgeByPair[(item.state || "") + "->" + (tr.dst || "")] || null;
+            const trKind = tr.kind || (edgeMeta && edgeMeta.kind) || "";
+            const trDesc = tr.description || (edgeMeta && edgeMeta.description) || "";
             const guardsHtml = (tr.guards || []).map(function (g) {
-              return '<span class="guard-pill ' + (g.passed ? "pass" : "fail") + '" title="' + esc(g.detail) + '">' +
+              const gDesc = guardDescriptions[g.guard_id] || "";
+              const tip = [g.detail || "", gDesc].filter(Boolean).join(" | ");
+              return '<span class="guard-pill ' + (g.passed ? "pass" : "fail") + '" title="' + esc(tip) + '">' +
                 esc(g.guard_id + (g.passed ? " ok" : " fail")) + '</span>';
+            }).join("");
+            const failedGuardHints = (tr.guards || []).filter(function (g) { return !g.passed; }).map(function (g) {
+              const desc = guardDescriptions[g.guard_id] || g.detail || "";
+              return '<div class="guard-explain-item"><code>' + esc(g.guard_id) + '</code>: ' + esc(desc) + '</div>';
             }).join("");
             const canClick = authenticated && tr.can_transition && transitionAction;
             const disabledReason = !authenticated ? "Sign in required" : (!tr.can_transition ? "Deterministic guard failed" : "");
             return '<div class="transition-row">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
-                '<span class="mono" style="font-size:12px;">' + esc(tr.label) + ' &rarr; <strong>' + esc(tr.dst) + '</strong></span>' +
+                '<span class="mono" style="font-size:12px;">' +
+                  (trKind ? '<span class="edge-kind-pill kind-' + esc(trKind) + '" style="margin-right:4px;">' + esc(trKind) + '</span>' : "") +
+                  esc(tr.label) + ' &rarr; <strong>' + esc(tr.dst) + '</strong>' +
+                '</span>' +
                 '<button type="button" class="sm primary" data-wf-trans="' + idx + '"' +
                   (canClick ? "" : (' disabled title="' + esc(disabledReason) + '"')) + '>Move</button>' +
               '</div>' +
+              (trDesc ? '<div class="muted" style="font-size:11.5px;">' + esc(trDesc) + '</div>' : "") +
               (guardsHtml ? '<div class="guard-list">' + guardsHtml + '</div>' : "") +
+              (failedGuardHints ? '<div class="guard-explain-list">' + failedGuardHints + '</div>' : "") +
             '</div>';
           }).join("") || '<div class="muted" style="font-size:12px;">No outgoing transitions.</div>';
 
-          const histHtml = (selectedItem.history || []).map(function (h) {
+          const histHtml = (item.history || []).map(function (h) {
             return '<div class="hist-item">' +
               '<span class="mono">' + esc((h.from_state || "INIT") + " -> " + h.to_state) + '</span> ' +
               '<span class="muted">(' + esc(h.actor) + ', ' + esc(formatRelTime(h.created_at)) + ')</span>' +
@@ -4502,25 +4879,147 @@
             '</div>';
           }).join("") || '<div class="muted" style="font-size:12px;">No recorded transitions.</div>';
 
-          inspectorHtml =
-            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
-              '<a class="kcard-key" style="font-size:15px;" href="' + esc(selectedItem.url || "#") + '" target="_blank" rel="noopener">' + esc(selectedItem.key) + '</a>' +
+          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+              '<a class="kcard-key" style="font-size:15px;" href="' + esc(item.url || "#") + '" target="_blank" rel="noopener">' + esc(item.key) + '</a>' +
               '<div style="display:flex;gap:4px;">' +
-                '<span class="wf-pill">' + esc(selectedItem.state) + '</span>' +
-                (selectedItem.drift || selectedItem.external_drift ? '<span class="drift-pill">' + esc((selectedItem.external_status_label || "External") + ": " + (selectedItem.external_status || "?")) + '</span>' : "") +
+                '<span class="wf-pill">' + esc(item.state) + '</span>' +
+                (item.drift || item.external_drift ? '<span class="drift-pill">' + esc((item.external_status_label || externalStatusLabel) + ": " + (item.external_status || "?")) + '</span>' : "") +
               '</div>' +
             '</div>' +
-            '<div style="font-size:12.5px;color:var(--ink-strong);">' + esc(selectedItem.summary || selectedItem.key) + '</div>' +
-            (selectedItem.pr_url ? '<div style="font-size:12px;"><a href="' + esc(selectedItem.pr_url) + '" target="_blank" rel="noopener">PR #' + esc(selectedItem.pr_number) + '</a> <span class="mono muted">' + esc((selectedItem.head_sha || "").slice(0, 10)) + '</span></div>' : "") +
+            '<div style="font-size:12.5px;color:var(--ink-strong);">' + esc(item.summary || item.key) + '</div>' +
+            (currentStateNode && currentStateNode.description
+              ? '<div class="state-desc-box">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                    '<span class="state-desc-main" style="font-size:12px;">' + esc(currentStateNode.description) + '</span>' +
+                    '<button type="button" class="sm" data-focus-node="' + esc(item.state) + '">Inspect state</button>' +
+                  '</div>' +
+                '</div>'
+              : "") +
+            (item.pr_url ? '<div style="font-size:12px;"><a href="' + esc(item.pr_url) + '" target="_blank" rel="noopener">PR #' + esc(item.pr_number) + '</a> <span class="mono muted">' + esc((item.head_sha || "").slice(0, 10)) + '</span></div>' : "") +
             (subRows.length ? '<div class="inspector-block"><h3>Compound PR Gate Substates</h3><div style="display:flex;flex-wrap:wrap;gap:5px;">' + subRows.join("") + '</div></div>' : "") +
-            '<div class="inspector-block"><h3>Assigned Space / Terminal</h3>' + renderSpacesBlock(selectedItem.spaces || []) +
-              (selectedItem.worktree_path ? '<div class="mono muted" style="font-size:11px;margin-top:4px;word-break:break-all;">' + esc(selectedItem.worktree_path) + '</div>' : "") +
+            '<div class="inspector-block"><h3>Assigned Space / Terminal</h3>' + renderSpacesBlock(item.spaces || []) +
+              (item.worktree_path ? '<div class="mono muted" style="font-size:11px;margin-top:4px;word-break:break-all;">' + esc(item.worktree_path) + '</div>' : "") +
             '</div>' +
             '<div class="inspector-block"><h3>Allowed Transitions (Strict CLI)</h3>' + transitionsHtml + '</div>' +
             '<div class="inspector-block"><h3>Audit History</h3>' + histHtml + '</div>';
-        } else {
-          inspectorHtml = '<div class="empty">Select a tracked ticket chip or initialize an unregistered Space below.</div>';
         }
+
+        const inspectorTabsHtml = (selectedItem && focusedNode)
+          ? '<div class="inspector-tabs" role="tablist">' +
+              '<button type="button" class="inspector-tab' + (activeInspectorMode === "ticket" ? " active" : "") + '" data-inspector-tab="ticket">Ticket (' + esc(selectedItem.key) + ')</button>' +
+              '<button type="button" class="inspector-tab' + (activeInspectorMode === "state" ? " active" : "") + '" data-inspector-tab="state">State (' + esc(focusedNode.id) + ')</button>' +
+            '</div>'
+          : "";
+
+        let inspectorHtml = "";
+        if (activeInspectorMode === "ticket" && selectedItem) {
+          inspectorHtml = inspectorTabsHtml + renderTicketInspectorBody(selectedItem);
+        } else if (activeInspectorMode === "state" && focusedNode) {
+          inspectorHtml = inspectorTabsHtml + renderStateInspectorBody(focusedNode);
+        } else {
+          inspectorHtml = '<div class="empty">Select a state node or tracked item chip to inspect details.</div>';
+        }
+
+        const nodesByPhase = {};
+        nodes.forEach(function (n) {
+          if (!nodesByPhase[n.phase]) nodesByPhase[n.phase] = [];
+          nodesByPhase[n.phase].push(n);
+        });
+        const phaseGuideHtml = phases.map(function (p) {
+          const pNodes = (nodesByPhase[p.id] || []).slice().sort(function (a, b) {
+            return Number(a.row || 0) - Number(b.row || 0);
+          });
+          if (!pNodes.length) return "";
+          const pExt = p.external_statuses || p.jira_statuses || [];
+          const rowsHtml = pNodes.map(function (n) {
+            const outEdges = outgoingByNode[n.id] || [];
+            const extList = n.external_statuses || n.expected_jira_statuses || [];
+            const cnt = (itemsByState[n.id] || []).length;
+            const outHtml = outEdges.length
+              ? outEdges.map(function (e) {
+                  const tip = [e.label, e.description || "", (e.guards || []).length ? "Guards: " + e.guards.join(", ") : ""].filter(Boolean).join(" | ");
+                  return '<button type="button" class="state-jump-btn" data-focus-node="' + esc(e.dst) + '" title="' + esc(tip) + '" style="margin:0 4px 4px 0;">' +
+                    '<span class="edge-kind-pill kind-' + esc(e.kind || "forward") + '">' + esc(e.kind || "forward") + '</span> ' +
+                    '&rarr; ' + esc(e.dst) + '</button>';
+                }).join("")
+              : '<span class="muted">-</span>';
+            return '<tr class="state-guide-row' + (focusedNodeId === n.id ? " is-focused" : "") + '">' +
+              '<td style="white-space:nowrap;">' +
+                '<button type="button" class="state-jump-btn" data-focus-node="' + esc(n.id) + '">' + esc(n.id) + '</button>' +
+                '<div class="muted" style="font-size:11px;margin-top:3px;">' + esc(n.label || n.id) +
+                  (n.compound ? ' <span class="status-pill state-done" style="font-size:10px;">parallel</span>' : "") +
+                  (cnt ? ' <span class="count-pill">' + esc(cnt) + '</span>' : "") +
+                '</div>' +
+              '</td>' +
+              '<td>' +
+                '<div style="color:var(--ink-strong);font-weight:500;">' + esc(n.description || "-") + '</div>' +
+                (n.details ? '<div class="muted" style="font-size:11.5px;margin-top:2px;">' + esc(n.details) + '</div>' : "") +
+              '</td>' +
+              '<td>' + outHtml + '</td>' +
+              '<td>' + (extList.length ? extList.map(function (s) { return '<span class="status-pill" style="margin:0 3px 3px 0;">' + esc(s) + '</span>'; }).join("") : '<span class="muted">-</span>') + '</td>' +
+            '</tr>';
+          }).join("");
+
+          return '<div class="state-guide-phase">' +
+            '<div class="state-guide-phase-head">' +
+              '<div><strong>' + esc(p.label) + '</strong>' + (p.description ? ' <span class="muted" style="font-size:12px;">- ' + esc(p.description) + '</span>' : "") + '</div>' +
+              (pExt.length ? '<div style="display:flex;gap:4px;flex-wrap:wrap;">' + pExt.map(function (s) { return '<span class="status-pill">' + esc(s) + '</span>'; }).join("") + '</div>' : "") +
+            '</div>' +
+            '<div class="table-wrap" style="border:none;"><table class="state-guide-table">' +
+              '<thead><tr><th style="width:170px;">State</th><th>Meaning</th><th style="width:270px;">Can Transition To</th><th style="width:170px;">' + esc(externalStatusLabel) + '</th></tr></thead>' +
+              '<tbody>' + rowsHtml + '</tbody>' +
+            '</table></div>' +
+          '</div>';
+        }).join("");
+
+        const guardKeys = Object.keys(guardDescriptions);
+        if (!guardKeys.length) {
+          const seenGuards = {};
+          edges.forEach(function (e) {
+            (e.guards || []).forEach(function (gid) {
+              if (!seenGuards[gid]) {
+                seenGuards[gid] = true;
+                guardKeys.push(gid);
+              }
+            });
+          });
+        }
+        const subGuideKeys = Object.keys(substateSchema).filter(function (k) {
+          return k !== "allowed_outer_states" && Array.isArray(substateSchema[k]);
+        });
+        const guideMetaHtml = (guardKeys.length || subGuideKeys.length)
+          ? '<div class="state-guide-meta-grid">' +
+              (guardKeys.length
+                ? '<div class="state-guide-meta-card"><h3>Transition Guards</h3>' +
+                    guardKeys.map(function (gid) {
+                      return '<div class="hist-item"><code class="mono">' + esc(gid) + '</code>' +
+                        (guardDescriptions[gid] ? '<div class="muted">' + esc(guardDescriptions[gid]) + '</div>' : "") +
+                      '</div>';
+                    }).join("") +
+                  '</div>'
+                : "") +
+              (subGuideKeys.length
+                ? '<div class="state-guide-meta-card"><h3>Compound Substates</h3>' +
+                    subGuideKeys.map(function (sk) {
+                      return '<div class="hist-item"><code class="mono">' + esc(sk) + '</code>' +
+                        (substateDescriptions[sk] ? ' <span class="muted">- ' + esc(substateDescriptions[sk]) + '</span>' : "") +
+                        '<div class="mono muted" style="font-size:10.5px;">' + esc((substateSchema[sk] || []).join(", ")) + '</div>' +
+                      '</div>';
+                    }).join("") +
+                  '</div>'
+                : "") +
+            '</div>'
+          : "";
+
+        const guideHtml = nodes.length
+          ? '<details id="graph-state-guide" class="state-guide-panel"' + (graphGuideOpen ? " open" : "") + '>' +
+              '<summary class="state-guide-summary">' +
+                '<span style="display:inline-flex;align-items:center;gap:8px;"><span>State Guide</span><span class="count-pill">' + esc(nodes.length) + ' states</span><span class="count-pill">' + esc(edges.length) + ' transitions</span></span>' +
+                '<span class="muted" style="font-size:12px;font-weight:400;">Click any state to inspect transitions and guards</span>' +
+              '</summary>' +
+              '<div class="state-guide-body">' + phaseGuideHtml + guideMetaHtml + '</div>' +
+            '</details>'
+          : "";
 
         const stateOpts = nodes.map(function (n) {
           return '<option value="' + esc(n.id) + '">' + esc(n.id) + '</option>';
@@ -4539,11 +5038,13 @@
               const st = u.effective_status || u.state || "-";
               const tkey = u.terminal_key || "";
               const defState = u.suggested_state || "IMPLEMENTING";
+              const defNode = nodeById[defState] || null;
               return '<tr>' +
                 '<td class="mono"><strong>' + esc(u.ticket) + '</strong></td>' +
                 '<td><span class="mono">' + esc(u.group || u.address) + '</span>' + (u.cwd ? '<div class="mono muted" style="font-size:11px;">' + esc(u.cwd) + '</div>' : "") + '</td>' +
                 '<td><span class="status-pill ' + stateClass(st) + '">' + esc(st) + '</span></td>' +
-                '<td><select data-unreg-state="' + idx + '">' + stateOpts.replace('value="' + esc(defState) + '"', 'value="' + esc(defState) + '" selected') + '</select></td>' +
+                '<td><select data-unreg-state="' + idx + '">' + stateOpts.replace('value="' + esc(defState) + '"', 'value="' + esc(defState) + '" selected') + '</select>' +
+                  '<div class="unreg-state-hint" data-unreg-hint="' + idx + '">' + esc((defNode && defNode.description) || "") + '</div></td>' +
                 '<td><div style="display:flex;gap:5px;">' +
                   (tkey ? '<button type="button" class="sm" data-open-pty="' + esc(tkey) + '" title="' + CONTROL_HINT + '">Control</button>' : "") +
                   (initAction ? '<button type="button" class="sm primary" data-unreg-init="' + idx + '"' + (authenticated ? "" : ' disabled title="Sign in required"') + '>Track</button>' : "") +
@@ -4566,6 +5067,7 @@
             '<div class="plugin-view-title"><h2>' + esc(viewPayload.title || "Workflow State Machine") + '</h2><span class="count-pill">' + esc(items.length) + ' tracked</span></div>' +
             '<div class="filter-bar">' +
               itemSelectorHtml +
+              '<button type="button" id="graph-guide-toggle"' + (graphGuideOpen ? ' class="active-view"' : "") + '>State Guide</button>' +
               '<button type="button" id="graph-clear-focus-btn">Reset Focus</button>' +
               '<button type="button" id="graph-refresh-btn">Refresh</button>' +
             '</div>' +
@@ -4602,6 +5104,7 @@
             '</div>' +
             '<aside class="graph-inspector">' + inspectorHtml + '</aside>' +
           '</div>' +
+          guideHtml +
           unregHtml;
 
         applyGraphZoom();
@@ -4673,23 +5176,53 @@
           selEl.addEventListener("change", function () {
             selectedGraphItemKey = selEl.value;
             selectedGraphNode = null;
+            graphInspectorMode = "ticket";
             activeViewParams = Object.assign({}, activeViewParams, { item: selectedGraphItemKey });
             setHashRoute(activeMainView, activeViewParams);
             renderStateGraphView(viewPayload, container);
           });
         }
+        const guideToggleBtn = document.getElementById("graph-guide-toggle");
+        const guideDetailsEl = document.getElementById("graph-state-guide");
+        if (guideToggleBtn) {
+          guideToggleBtn.addEventListener("click", function () {
+            graphGuideOpen = !graphGuideOpen;
+            renderStateGraphView(viewPayload, container);
+            if (graphGuideOpen) {
+              const el = document.getElementById("graph-state-guide");
+              if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+          });
+        }
+        if (guideDetailsEl) {
+          guideDetailsEl.addEventListener("toggle", function () {
+            graphGuideOpen = Boolean(guideDetailsEl.open);
+            if (guideToggleBtn) guideToggleBtn.classList.toggle("active-view", graphGuideOpen);
+          });
+        }
         document.getElementById("graph-clear-focus-btn").addEventListener("click", function () {
           selectedGraphNode = null;
+          graphInspectorMode = "auto";
           renderStateGraphView(viewPayload, container);
         });
         document.getElementById("graph-refresh-btn").addEventListener("click", function () {
           loadActivePluginView(true);
+        });
+        container.querySelectorAll("[data-inspector-tab]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const tab = btn.getAttribute("data-inspector-tab");
+            if (tab === "ticket" || tab === "state") {
+              graphInspectorMode = tab;
+              renderStateGraphView(viewPayload, container);
+            }
+          });
         });
         container.querySelectorAll("[data-graph-item]").forEach(function (btn) {
           btn.addEventListener("click", function (ev) {
             ev.stopPropagation();
             selectedGraphItemKey = btn.getAttribute("data-graph-item");
             selectedGraphNode = null;
+            graphInspectorMode = "ticket";
             activeViewParams = Object.assign({}, activeViewParams, { item: selectedGraphItemKey });
             setHashRoute(activeMainView, activeViewParams);
             renderStateGraphView(viewPayload, container);
@@ -4698,8 +5231,31 @@
         container.querySelectorAll("[data-graph-node]").forEach(function (g) {
           g.addEventListener("click", function () {
             const nid = g.getAttribute("data-graph-node");
-            selectedGraphNode = selectedGraphNode === nid ? null : nid;
+            if (selectedGraphNode === nid) {
+              selectedGraphNode = null;
+              graphInspectorMode = "auto";
+            } else {
+              selectedGraphNode = nid;
+              graphInspectorMode = "state";
+            }
             renderStateGraphView(viewPayload, container);
+          });
+        });
+        container.querySelectorAll("[data-focus-node]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const nid = btn.getAttribute("data-focus-node");
+            if (!nid) return;
+            selectedGraphNode = nid;
+            graphInspectorMode = "state";
+            renderStateGraphView(viewPayload, container);
+          });
+        });
+        container.querySelectorAll("[data-unreg-state]").forEach(function (sel) {
+          sel.addEventListener("change", function () {
+            const idx = sel.getAttribute("data-unreg-state");
+            const hintEl = container.querySelector('[data-unreg-hint="' + idx + '"]');
+            const node = nodeById[sel.value] || null;
+            if (hintEl) hintEl.textContent = (node && node.description) || "";
           });
         });
         if (selectedItem && transitionAction) {

@@ -109,6 +109,12 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
         'id="graph-zoom-fit"',
         'id="graph-zoom-reset"',
         'id="graph-viewport"',
+        'id="graph-guide-toggle"',
+        'id="graph-state-guide"',
+        "data-inspector-tab",
+        "data-focus-node",
+        "guard_descriptions",
+        "state-guide-panel",
     ):
         assert marker in index
     assert "—" not in index
