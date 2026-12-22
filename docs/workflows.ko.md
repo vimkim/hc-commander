@@ -27,6 +27,8 @@
 
 `shell`이 아닌 AI 런처를 띄울 때는 현재 살아있는 AI 에이전트(`is_managed` 또는 `reported`, `shell` 제외) 수를 세어 `core.max_session_agents`(기본값 `50`)에 도달하면 새 스폰을 차단합니다.
 
+`shell`이 아닌 런처에 `--template` 없이 `--prompt`를 넘기면, `spawn`은 에이전트가 `idle` 또는 `done`을 보고할 때까지 최대 30초 기다린 뒤 프롬프트를 보냅니다. JSON 필드 `prompt_ready`는 준비 보고를 받았으면 `true`, 시간이 초과되어 그대로 전송했으면 `false`입니다. 에이전트가 종료되거나, 폴더 신뢰 확인 창 등으로 30초 뒤에도 `blocked` 또는 `error` 상태이면 `PROMPT_NOT_DELIVERED` 오류를 반환하고 터미널은 그대로 둡니다.
+
 ### 주의 우선순위 (Attention rank)
 
 `hcc status`는 급한 터미널이 맨 위에 오도록 다음 순위로 정렬합니다.

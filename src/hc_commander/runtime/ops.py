@@ -45,6 +45,11 @@ __all__ = [
 ]
 
 
+# Agent CLIs need seconds to boot; input typed earlier lands in the pty and is lost.
+PROMPT_READY_TIMEOUT_SECONDS = 30.0
+PROMPT_READY_POLL_SECONDS = 0.25
+
+
 def _emit_notifications(
     registry: PluginRegistry,
     event: NotificationEvent,
@@ -266,6 +271,45 @@ def _count_live_ai_agents(client: HcClient) -> int:
     return count
 
 
+def _wait_prompt_ready(
+    client: HcClient,
+    target: Target,
+    *,
+    timeout: float = PROMPT_READY_TIMEOUT_SECONDS,
+) -> bool:
+    """Poll a freshly spawned agent until it reports that it accepts input.
+
+    Returns False on timeout, because some agent CLIs report no status before their first
+    turn. Raises when the agent exits, or is still blocked at the deadline (for example, on a
+    folder-trust dialog), because the prompt would be lost or would answer the dialog. A
+    'blocked' or 'error' report before the deadline is not final: agy reports 'blocked'
+    briefly while it boots in a trusted folder.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        status = target.effective_status
+        if status in ("idle", "done"):
+            return True
+        remaining = deadline - time.monotonic()
+        if status == "finished" or (remaining <= 0 and status in ("blocked", "error")):
+            raise CommanderError(
+                "PROMPT_NOT_DELIVERED",
+                f"terminal {target.address} was spawned but reported '{status}' before it "
+                "accepted the initial prompt",
+                fix=f"Inspect it with `hcc read {target.address}`, resolve the problem, then "
+                "send the prompt with `hcc send`.",
+                details={
+                    "terminal_key": target.terminal_key,
+                    "address": target.address,
+                    "status": status,
+                },
+            )
+        if remaining <= 0:
+            return False
+        time.sleep(min(PROMPT_READY_POLL_SECONDS, remaining))
+        target = client.get_terminal(target.address)
+
+
 def spawn_target(
     client: HcClient,
     repo: StateRepo,
@@ -455,6 +499,7 @@ def spawn_target(
 
     first_message_ok: bool | None = None
     send_result: dict[str, Any] | None = None
+    prompt_ready: bool | None = None
     if chosen_template and prompt:
         first_message_ok = bool(target.first_message.sent) if target.first_message else None
     elif prompt:
@@ -479,6 +524,19 @@ def spawn_target(
             )
         final_prompt = guard.rewritten_text if guard.verdict == "rewrite" else prompt
         assert final_prompt is not None
+        if not is_shell:
+            try:
+                prompt_ready = _wait_prompt_ready(client, target)
+            except CommanderError as exc:
+                repo.append_audit(
+                    actor=actor,
+                    action="send",
+                    outcome="error",
+                    terminal_key=target.terminal_key,
+                    group_key=group,
+                    detail={"error": exc.code, "reason": exc.message},
+                )
+                raise
         send_result = client.send_terminal(target.address, final_prompt)
 
     return {
@@ -486,6 +544,7 @@ def spawn_target(
         "terminal_key": target.terminal_key,
         "target": to_jsonable(target),
         "first_message_sent": first_message_ok,
+        "prompt_ready": prompt_ready,
         "send_result": send_result,
     }
 

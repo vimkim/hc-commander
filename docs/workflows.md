@@ -27,6 +27,8 @@ Before launching a new process, `spawn` checks for live `hcc.managed=1` terminal
 
 For non-shell AI launchers, `spawn` also counts live AI agents (`is_managed` or `reported`, excluding `shell`) and rejects new spawns once `core.max_session_agents` (default `50`) is reached.
 
+When you pass `--prompt` to a non-shell launcher without `--template`, `spawn` waits up to 30 seconds for the agent to report `idle` or `done` before it sends the prompt. The JSON field `prompt_ready` is `true` when the agent reported ready, and `false` when the wait timed out and `spawn` sent the prompt anyway. If the agent exits, or is still `blocked` or in `error` after 30 seconds (for example, on a folder-trust dialog), `spawn` fails with `PROMPT_NOT_DELIVERED` and leaves the terminal in place.
+
 ### Attention rank
 
 `hcc status` sorts terminals by attention rank so problems appear at the top:

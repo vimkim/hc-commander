@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from hc_commander.config import CommanderConfig, CoreConfig, is_cwd_trusted, parse_config_text
-from hc_commander.domain.models import AgentStatus, CapacityResult, LaunchPlan, Target
+from hc_commander.domain.models import (
+    AgentStatus,
+    CapacityResult,
+    CommanderError,
+    LaunchPlan,
+    Target,
+)
 from hc_commander.plugins.api import PluginRegistry
+from hc_commander.runtime import ops as ops_mod
 from hc_commander.runtime.ops import resolve_send_if_status, send_target, spawn_target
 from hc_commander.store.repo import StateRepo
 
@@ -288,10 +299,6 @@ def test_send_target_clears_if_idle_only_when_reported_done(tmp_path: Path) -> N
 
 
 def test_spawn_target_create_cwd_creates_directory_and_rejects_file(tmp_path: Path) -> None:
-    import pytest
-
-    from hc_commander.domain.models import CommanderError
-
     cfg = CommanderConfig()
     reg = PluginRegistry()
     client = _FakeSpawnClient()
@@ -326,3 +333,130 @@ def test_spawn_target_create_cwd_creates_directory_and_rejects_file(tmp_path: Pa
                 create_cwd=True,
             )
         assert exc_info.value.code == "INVALID_CWD"
+
+
+class _FakeBootingClient(_FakeSpawnClient):
+    """Spawned agent that reports each status in turn, repeating the last one."""
+
+    def __init__(self, *polled: str | None) -> None:
+        super().__init__()
+        self._polled = list(polled)
+        self.calls: list[str] = []
+
+    def _target(self, status: str | None) -> Target:
+        exited = status == "exited"
+        return Target(
+            core_id=self.core_id,
+            address="t1",
+            name=None,
+            state="finished" if exited else "live",
+            cwd="",
+            labels=self.last_labels,
+            status=AgentStatus(state=status) if status and not exited else None,
+        )
+
+    def run_terminal(self, **kwargs: Any) -> Target:
+        super().run_terminal(**kwargs)
+        return self._target(None)
+
+    def get_terminal(self, terminal: str) -> Target:
+        status = self._polled.pop(0) if len(self._polled) > 1 else self._polled[0]
+        self.calls.append(f"get:{status}")
+        return self._target(status)
+
+    def send_terminal(self, terminal: str, text: str, **_: Any) -> dict[str, Any]:
+        self.calls.append(f"send:{text}")
+        return {"turn": 0, "started": True}
+
+
+@pytest.fixture()
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Replace the ops clock so readiness waits take no real time."""
+    now = [0.0]
+
+    def _sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr(
+        ops_mod, "time", SimpleNamespace(monotonic=lambda: now[0], time=time.time, sleep=_sleep)
+    )
+    return now
+
+
+def _spawn_with_prompt(
+    client: _FakeBootingClient, repo: StateRepo, cwd: Path, launcher: str = "claude"
+) -> dict[str, Any]:
+    return spawn_target(
+        client,
+        repo,
+        CommanderConfig(),
+        PluginRegistry(),
+        group="grp",
+        cwd=str(cwd),
+        launcher=launcher,
+        prompt="hello",
+    )
+
+
+@pytest.mark.parametrize("ready", ["idle", "done"])
+def test_spawn_target_sends_prompt_only_after_agent_is_ready(
+    tmp_path: Path, fake_clock: list[float], ready: str
+) -> None:
+    client = _FakeBootingClient(None, "working", ready)
+    with StateRepo(tmp_path / "state.db") as repo:
+        res = _spawn_with_prompt(client, repo, tmp_path)
+    assert client.calls == ["get:None", "get:working", f"get:{ready}", "send:hello"]
+    assert res["prompt_ready"] is True
+    assert res["send_result"] == {"turn": 0, "started": True}
+
+
+def test_spawn_target_waits_through_transient_blocked_status(
+    tmp_path: Path, fake_clock: list[float]
+) -> None:
+    client = _FakeBootingClient(None, "blocked", "idle")
+    with StateRepo(tmp_path / "state.db") as repo:
+        res = _spawn_with_prompt(client, repo, tmp_path)
+    assert client.calls == ["get:None", "get:blocked", "get:idle", "send:hello"]
+    assert res["prompt_ready"] is True
+
+
+def test_spawn_target_sends_prompt_once_after_bounded_timeout(
+    tmp_path: Path, fake_clock: list[float]
+) -> None:
+    client = _FakeBootingClient(None)
+    with StateRepo(tmp_path / "state.db") as repo:
+        res = _spawn_with_prompt(client, repo, tmp_path)
+    assert fake_clock[0] == pytest.approx(ops_mod.PROMPT_READY_TIMEOUT_SECONDS)
+    assert [c for c in client.calls if c.startswith("send:")] == ["send:hello"]
+    assert client.calls[-1] == "send:hello"
+    assert res["prompt_ready"] is False
+
+
+@pytest.mark.parametrize(
+    ("status", "reported", "waits"),
+    [("blocked", "blocked", True), ("error", "error", True), ("exited", "finished", False)],
+)
+def test_spawn_target_withholds_prompt_when_agent_cannot_accept_it(
+    tmp_path: Path, fake_clock: list[float], status: str, reported: str, waits: bool
+) -> None:
+    client = _FakeBootingClient(None, status)
+    with StateRepo(tmp_path / "state.db") as repo:
+        with pytest.raises(CommanderError) as exc_info:
+            _spawn_with_prompt(client, repo, tmp_path)
+        audit = repo.list_audit(limit=1)[0]
+    assert exc_info.value.code == "PROMPT_NOT_DELIVERED"
+    assert exc_info.value.details["address"] == "t1"
+    assert exc_info.value.details["status"] == reported
+    assert (fake_clock[0] >= ops_mod.PROMPT_READY_TIMEOUT_SECONDS) is waits
+    assert not any(c.startswith("send:") for c in client.calls)
+    assert (audit["action"], audit["outcome"]) == ("send", "error")
+
+
+def test_spawn_target_shell_prompt_skips_readiness_wait(
+    tmp_path: Path, fake_clock: list[float]
+) -> None:
+    client = _FakeBootingClient(None)
+    with StateRepo(tmp_path / "state.db") as repo:
+        res = _spawn_with_prompt(client, repo, tmp_path, launcher="shell")
+    assert client.calls == ["send:hello"]
+    assert res["prompt_ready"] is None

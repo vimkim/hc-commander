@@ -7,12 +7,18 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
 import pytest
 
+from hc_commander.config import CommanderConfig
+from hc_commander.domain.models import CapacityResult, LaunchPlan
+from hc_commander.plugins.api import PluginRegistry
+from hc_commander.runtime.ops import spawn_target
 from hc_commander.store.repo import StateRepo
 from hc_commander.transport.hc_client import HcClient
 
@@ -269,3 +275,64 @@ def test_cli_full_phase1_lifecycle(isolated_hc: dict) -> None:
     assert rc == 0 and closed["data"]["closed"] is True
     rc, after = _run_cli(env, "find", "--group", "demo-grp")
     assert rc == 0 and after["data"]["count"] == 0
+
+
+def test_spawn_prompt_reaches_slow_booting_agent(isolated_hc, tmp_path: Path) -> None:
+    """The agent discards input typed before it reports idle, as real agent TUIs do."""
+    script = tmp_path / "slow_agent.py"
+    script.write_text(
+        """
+import sys, termios, time
+def report(state):
+    print(f"\\x1b]7501;state={state}\\x07", end="", flush=True)
+time.sleep(1)
+report("blocked")
+time.sleep(0.5)
+termios.tcflush(sys.stdin, termios.TCIFLUSH)
+report("idle")
+print("GOT:" + input(), flush=True)
+time.sleep(60)
+""",
+        encoding="utf-8",
+    )
+
+    class _SlowLauncher:
+        plugin_id = "slow"
+        launchers = ("slow-agent",)
+
+        def check_capacity(self, name):
+            return CapacityResult(available=True)
+
+        def resolve(self, name, *, model=None, effort=None):
+            return LaunchPlan(argv=(sys.executable, str(script)))
+
+        def pre_launch(self, cwd, env):
+            pass
+
+    registry = PluginRegistry()
+    registry.register_launcher(_SlowLauncher())
+    env = isolated_hc["env"]
+    socket_path = Path(env["XDG_RUNTIME_DIR"]) / "herdr-core" / f"{env['HC_SESSION']}.sock"
+    with (
+        HcClient(socket_path=str(socket_path)) as client,
+        StateRepo(tmp_path / "state.db") as repo,
+    ):
+        res = spawn_target(
+            client,
+            repo,
+            CommanderConfig(),
+            registry,
+            group="slow",
+            cwd=str(tmp_path),
+            launcher="slow-agent",
+            prompt="boot-race-token",
+            no_parent=True,
+        )
+        assert res["prompt_ready"] is True
+        address = res["target"]["address"]
+        deadline = time.monotonic() + 10
+        text = ""
+        while "GOT:" not in text and time.monotonic() < deadline:
+            text = client.read_terminal(address)["text"]
+            time.sleep(0.1)
+    assert "GOT:boot-race-token" in text
