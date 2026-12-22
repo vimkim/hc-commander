@@ -2043,6 +2043,35 @@
     .toast.toast-danger { border-left-color: var(--danger); }
     .toast.toast-ok { border-left-color: var(--ok); }
 
+    /* Fast floating tooltip for buttons and tabs */
+    .hcc-tooltip {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 120;
+      pointer-events: none;
+      max-width: 280px;
+      padding: 6px 9px;
+      border-radius: 5px;
+      font-size: 12px;
+      line-height: 1.4;
+      background: var(--ink-strong);
+      color: var(--surface);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+      opacity: 0;
+      transform: translateY(2px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+    .hcc-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    :root[data-theme="dark"] .hcc-tooltip {
+      background: #181a1f;
+      color: #d7dae0;
+      border: 1px solid var(--line-strong);
+    }
+
     footer {
       margin-top: 28px;
       padding-top: 12px;
@@ -2366,8 +2395,8 @@
         </div>
         <div class="controls">
           <div class="tab-bar" role="tablist" aria-label="Terminal view mode">
-            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="screen-tab-snapshot">View</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="screen-tab-pty">Control</button>
+            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="screen-tab-snapshot" data-tip="Read-only polling snapshot (Formatted / Parsed / Raw). Bottom input goes through daemon safety rules.">Transcript</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="screen-tab-pty" data-tip="Direct interactive terminal over WebSocket (hc attach). Bypasses daemon safety rules; connection is logged.">Live PTY</button>
           </div>
           <select id="screen-render-mode" aria-label="Screen format">
             <option value="auto" selected>Formatted</option>
@@ -2401,7 +2430,7 @@
     <div class="pty-wrap" id="screen-pty-wrap">
       <div class="pty-banner" id="screen-pty-banner">
         <span>Terminal is not paused; auto-decider may also send replies while you type.</span>
-        <button type="button" class="sm" id="screen-pty-pause-btn">Pause auto</button>
+        <button type="button" class="sm" id="screen-pty-pause-btn" data-tip="Pause automatic replies and supervision for this terminal. The running process keeps working.">Pause auto</button>
       </div>
       <div class="pty-stage" id="screen-pty-stage"></div>
     </div>
@@ -2590,6 +2619,7 @@
     <span id="toast-msg"></span>
     <button type="button" class="sm" id="toast-close-btn">Dismiss</button>
   </div>
+  <div id="hcc-tooltip" class="hcc-tooltip" role="tooltip" aria-hidden="true"></div>
 
   <script src="/screen-renderer.js"></script>
   <script>
@@ -2601,8 +2631,13 @@
       let copyResetTimer = null;
       let toastTimer = null;
 
-      const VIEW_HINT = "Read the output. Text and keys go through the daemon and its safety rules.";
-      const CONTROL_HINT = "Type directly into the terminal. Safety rules do not apply; each connection is logged.";
+      const VIEW_HINT = "Transcript snapshot (auto-refreshes every 3s). Bottom input and keys go through the daemon and its safety rules.";
+      const CONTROL_HINT = "Live PTY attached directly to the terminal. Type directly in the pane; safety rules do not apply and each connection is logged.";
+      const TIP_PAUSE_AUTO = "Pause automatic replies and supervision for this terminal. The running process keeps working.";
+      const TIP_RESUME_AUTO = "Resume automatic supervision and clear any circuit-breaker pause for this terminal.";
+      const TIP_INTERRUPT = "Send an interrupt signal (Ctrl+C) to stop the current turn or command. Keeps the terminal session open.";
+      const TIP_TERMINATE = "Run CloseGate checks, then kill and remove this terminal session (confirmation required).";
+      const TIP_OPEN_TERMINAL = "Open terminal drawer (switch between Transcript and Live PTY inside).";
       const PTY_FONT_MAX = 13;
       const PTY_FONT_MIN = 8;
 
@@ -2614,7 +2649,14 @@
       let screenReadFailed = false;
       let sendInFlight = false;
       let screenFollowBottom = true;
-      let screenMode = "snapshot";
+      let preferredScreenMode = "snapshot";
+      try {
+        const savedScreenMode = localStorage.getItem("hcc-screen-mode");
+        if (savedScreenMode === "pty" || savedScreenMode === "snapshot") {
+          preferredScreenMode = savedScreenMode;
+        }
+      } catch (e) {}
+      let screenMode = preferredScreenMode;
       let screenRenderMode = "auto";
       try {
         const savedRender = localStorage.getItem("hcc-screen-render");
@@ -2864,12 +2906,98 @@
         return data;
       }
 
+      const tooltipEl = document.getElementById("hcc-tooltip");
+      let activeTooltipTarget = null;
+
+      function positionTooltip(target) {
+        if (!tooltipEl || !target) return;
+        const rect = target.getBoundingClientRect();
+        const tipRect = tooltipEl.getBoundingClientRect();
+        const gap = 6;
+        const pad = 8;
+        let top = rect.bottom + gap;
+        if (top + tipRect.height > window.innerHeight - pad) {
+          const above = rect.top - tipRect.height - gap;
+          top = above >= pad ? above : Math.max(pad, window.innerHeight - tipRect.height - pad);
+        }
+        let left = rect.left + (rect.width - tipRect.width) / 2;
+        left = Math.max(pad, Math.min(left, window.innerWidth - tipRect.width - pad));
+        tooltipEl.style.top = Math.round(top) + "px";
+        tooltipEl.style.left = Math.round(left) + "px";
+      }
+
+      function hideTooltip() {
+        if (activeTooltipTarget) {
+          if (activeTooltipTarget.getAttribute("aria-describedby") === "hcc-tooltip") {
+            activeTooltipTarget.removeAttribute("aria-describedby");
+          }
+          activeTooltipTarget = null;
+        }
+        if (tooltipEl) {
+          tooltipEl.classList.remove("visible");
+          tooltipEl.setAttribute("aria-hidden", "true");
+        }
+      }
+
+      function showTooltip(target) {
+        if (!tooltipEl || !target) return;
+        const text = target.getAttribute("data-tip");
+        if (!text) {
+          hideTooltip();
+          return;
+        }
+        if (activeTooltipTarget && activeTooltipTarget !== target) {
+          if (activeTooltipTarget.getAttribute("aria-describedby") === "hcc-tooltip") {
+            activeTooltipTarget.removeAttribute("aria-describedby");
+          }
+        }
+        activeTooltipTarget = target;
+        tooltipEl.textContent = text;
+        tooltipEl.setAttribute("aria-hidden", "false");
+        target.setAttribute("aria-describedby", "hcc-tooltip");
+        positionTooltip(target);
+        tooltipEl.classList.add("visible");
+      }
+
+      document.addEventListener("mouseover", function (ev) {
+        const target = ev.target && ev.target.closest ? ev.target.closest("[data-tip]") : null;
+        if (!target) {
+          if (activeTooltipTarget) hideTooltip();
+          return;
+        }
+        if (target !== activeTooltipTarget) showTooltip(target);
+      });
+      document.addEventListener("mouseout", function (ev) {
+        if (!activeTooltipTarget) return;
+        const related = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest("[data-tip]") : null;
+        if (related !== activeTooltipTarget) hideTooltip();
+      });
+      document.addEventListener("focusin", function (ev) {
+        const target = ev.target && ev.target.closest ? ev.target.closest("[data-tip]") : null;
+        if (target) showTooltip(target);
+      });
+      document.addEventListener("focusout", function (ev) {
+        if (!activeTooltipTarget) return;
+        const related = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest("[data-tip]") : null;
+        if (related !== activeTooltipTarget) hideTooltip();
+      });
+      document.addEventListener("mousedown", hideTooltip);
+      document.addEventListener("click", hideTooltip);
+      window.addEventListener("scroll", hideTooltip, true);
+      window.addEventListener("resize", hideTooltip);
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") hideTooltip();
+      });
+
       const renderedHtml = new WeakMap();
 
       // Replace el's content only when it changed, and keep keyboard focus on the same control.
       // Returns false when nothing was replaced, so existing event listeners are still attached.
       function replaceHtml(el, html) {
         if (renderedHtml.get(el) === html) return false;
+        if (activeTooltipTarget && (el.contains(activeTooltipTarget) || !document.contains(activeTooltipTarget))) {
+          hideTooltip();
+        }
         const active = document.activeElement;
         let selector = "";
         let position = -1;
@@ -3154,12 +3282,12 @@
           return;
         }
         const pauseBtnHtml = t.paused
-          ? '<button type="button" class="sm" id="screen-resume-btn">Resume</button>'
-          : '<button type="button" class="sm" id="screen-pause-btn">Pause</button>';
-        const interruptBtnHtml = '<button type="button" class="sm" id="screen-interrupt-btn">Stop</button>';
+          ? '<button type="button" class="sm" id="screen-resume-btn" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>'
+          : '<button type="button" class="sm" id="screen-pause-btn" data-tip="' + esc(TIP_PAUSE_AUTO) + '">Pause auto</button>';
+        const interruptBtnHtml = '<button type="button" class="sm" id="screen-interrupt-btn" data-tip="' + esc(TIP_INTERRUPT) + '">Interrupt</button>';
         const closeBtnHtml =
           '<span class="action-divider" aria-hidden="true"></span>' +
-          '<button type="button" class="sm danger-btn" id="screen-close-term-btn" title="Kill and remove this terminal (requires confirmation)">Terminate</button>';
+          '<button type="button" class="sm danger-btn" id="screen-close-term-btn" data-tip="' + esc(TIP_TERMINATE) + '">Terminate</button>';
 
         if (!replaceHtml(box, pauseBtnHtml + interruptBtnHtml + closeBtnHtml)) return;
 
@@ -3170,7 +3298,7 @@
               {}
             );
             if (res && res.ok) {
-              trackDrawerCommand(res.command_id, "Resume");
+              trackDrawerCommand(res.command_id, "Resume auto");
             }
           });
         } else {
@@ -3180,7 +3308,7 @@
               {}
             );
             if (res && res.ok) {
-              trackDrawerCommand(res.command_id, "Pause");
+              trackDrawerCommand(res.command_id, "Pause auto");
             }
           });
         }
@@ -3193,7 +3321,7 @@
             payload
           );
           if (res && res.ok) {
-            trackDrawerCommand(res.command_id, "Stop");
+            trackDrawerCommand(res.command_id, "Interrupt");
           }
         });
 
@@ -3508,7 +3636,7 @@
         ws.addEventListener("open", function () {
           if (ptySocket !== ws) return;
           setScreenFeedback(
-            interactive ? "Control connected" : "Control connected, read-only until you sign in",
+            interactive ? "Live PTY connected" : "Live PTY connected, read-only until you sign in",
             interactive ? "state-ok" : "state-warn"
           );
           document.getElementById("screen-pty-fit-btn").style.display = (interactive && ptyFitAddon) ? "" : "none";
@@ -3529,7 +3657,7 @@
         // A failed connection also ends in "close", so this covers both.
         ws.addEventListener("close", function () {
           if (ptySocket !== ws) return;
-          setScreenFeedback("Control disconnected", "state-warn");
+          setScreenFeedback("Live PTY disconnected", "state-warn");
           document.getElementById("screen-pty-fit-btn").style.display = "none";
           document.getElementById("screen-pty-reconnect-btn").style.display = "";
         });
@@ -3604,7 +3732,8 @@
         renderScreenContext();
         updateScreenAuthControls();
         highlightSelectedRows();
-        setScreenMode(initialMode === "pty" ? "pty" : "snapshot");
+        const resolvedMode = (initialMode === "pty" || initialMode === "snapshot") ? initialMode : preferredScreenMode;
+        setScreenMode(resolvedMode);
       }
 
       function closeScreen() {
@@ -3736,7 +3865,7 @@
           const groupHint = meta.sub || (d.group_key ? d.group_key : "");
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
           const viewBtn = meta.live
-            ? '<button type="button" class="sm" data-hero-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '">View</button>'
+            ? '<button type="button" class="sm" data-hero-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>'
             : "";
           let actHtml = "";
           if (authenticated) {
@@ -3780,12 +3909,12 @@
 
         extraUrgentTerms.forEach(function (t) {
           const groupLabel = t.group || (t.cwd ? basename(t.cwd) : "");
-          const viewBtn = '<button type="button" class="sm" data-hero-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '">View</button>';
+          const viewBtn = '<button type="button" class="sm" data-hero-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>';
           let actHtml = "";
           if (authenticated) {
             actHtml =
               '<button type="button" class="sm primary" data-hero-term-reply="' + esc(t.terminal_key) + '">Reply</button>' +
-              (t.paused ? '<button type="button" class="sm" data-hero-resume="' + esc(t.terminal_key) + '">Resume</button>' : "");
+              (t.paused ? '<button type="button" class="sm" data-hero-resume="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>' : "");
           } else {
             actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
           }
@@ -3860,7 +3989,7 @@
             const tkey = el.getAttribute("data-hero-resume");
             const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
             if (res && res.ok) {
-              trackToastCommand(res.command_id, "Resume " + stripCorePrefix(tkey));
+              trackToastCommand(res.command_id, "Resume auto " + stripCorePrefix(tkey));
               await refresh();
             }
           });
@@ -3958,7 +4087,7 @@
           ].filter(Boolean).join(" ");
 
           const viewBtn = meta.live
-            ? '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '">View</button>'
+            ? '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>'
             : "";
 
           let actHtml = "";
@@ -4180,11 +4309,11 @@
             t.attention_state === "needs_decision" ? "row-needs-decision" : ""
           ].filter(Boolean).join(" ");
 
-          const viewBtn = '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '">View</button>';
+          const viewBtn = '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>';
           const pauseBtn = authenticated
             ? (t.paused
-                ? '<button type="button" class="sm" data-resume="' + esc(t.terminal_key) + '">Resume</button>'
-                : '<button type="button" class="sm" data-pause="' + esc(t.terminal_key) + '">Pause</button>')
+                ? '<button type="button" class="sm" data-resume="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>'
+                : '<button type="button" class="sm" data-pause="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_PAUSE_AUTO) + '">Pause auto</button>')
             : "";
 
           return '<tr data-term-key="' + esc(t.terminal_key) + '"' + (rowClasses ? ' class="' + rowClasses + '"' : "") + '>' +
@@ -4227,7 +4356,7 @@
             const tkey = el.getAttribute("data-pause");
             const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/pause", {});
             if (res && res.ok) {
-              trackToastCommand(res.command_id, "Pause " + stripCorePrefix(tkey));
+              trackToastCommand(res.command_id, "Pause auto " + stripCorePrefix(tkey));
               await refresh();
             }
           });
@@ -4237,7 +4366,7 @@
             const tkey = el.getAttribute("data-resume");
             const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
             if (res && res.ok) {
-              trackToastCommand(res.command_id, "Resume " + stripCorePrefix(tkey));
+              trackToastCommand(res.command_id, "Resume auto " + stripCorePrefix(tkey));
               await refresh();
             }
           });
@@ -4328,9 +4457,13 @@
       }
 
       document.getElementById("screen-tab-snapshot").addEventListener("click", function () {
+        preferredScreenMode = "snapshot";
+        try { localStorage.setItem("hcc-screen-mode", "snapshot"); } catch (e) {}
         setScreenMode("snapshot");
       });
       document.getElementById("screen-tab-pty").addEventListener("click", function () {
+        preferredScreenMode = "pty";
+        try { localStorage.setItem("hcc-screen-mode", "pty"); } catch (e) {}
         setScreenMode("pty");
       });
       document.getElementById("screen-pty-fit-btn").addEventListener("click", togglePtyFit);
@@ -4342,7 +4475,7 @@
           { reason: "live pty interactive session" }
         );
         if (res && res.ok) {
-          trackDrawerCommand(res.command_id, "Pause");
+          trackDrawerCommand(res.command_id, "Pause auto");
         }
       });
 
@@ -5667,8 +5800,7 @@
           const openDec = sp.open_decisions > 0 ? '<span class="status-pill state-warn">dec:' + esc(sp.open_decisions) + '</span>' : "";
           const btns = tkey
             ? '<div style="display:flex;gap:4px;">' +
-                '<button type="button" class="sm primary" data-open-pty="' + esc(tkey) + '" title="' + CONTROL_HINT + '">Control</button>' +
-                '<button type="button" class="sm" data-open-screen="' + esc(tkey) + '" title="' + VIEW_HINT + '">View</button>' +
+                '<button type="button" class="sm primary" data-open-terminal="' + esc(tkey) + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>' +
               '</div>'
             : "";
           return '<div class="space-row">' +
@@ -5684,6 +5816,12 @@
       }
 
       function wireSpaceAndGraphTriggers(rootEl) {
+        rootEl.querySelectorAll("[data-open-terminal]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const tkey = btn.getAttribute("data-open-terminal");
+            openScreen(tkey, "");
+          });
+        });
         rootEl.querySelectorAll("[data-open-pty]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             const tkey = btn.getAttribute("data-open-pty");
@@ -6850,7 +6988,7 @@
                 '<td><select data-unreg-state="' + idx + '">' + stateOpts.replace('value="' + esc(defState) + '"', 'value="' + esc(defState) + '" selected') + '</select>' +
                   '<div class="unreg-state-hint" data-unreg-hint="' + idx + '">' + esc((defNode && defNode.description) || "") + '</div></td>' +
                 '<td><div style="display:flex;gap:5px;">' +
-                  (tkey ? '<button type="button" class="sm" data-open-pty="' + esc(tkey) + '" title="' + CONTROL_HINT + '">Control</button>' : "") +
+                  (tkey ? '<button type="button" class="sm" data-open-terminal="' + esc(tkey) + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>' : "") +
                   (initAction ? '<button type="button" class="sm primary" data-unreg-init="' + idx + '"' + (authenticated ? "" : ' disabled title="Sign in required"') + '>Track</button>' : "") +
                 '</div></td>' +
               '</tr>';

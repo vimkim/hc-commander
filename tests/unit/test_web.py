@@ -1459,6 +1459,47 @@ def test_index_html_close_terminal_modal_protection() -> None:
         assert marker in index_html
 
 
+def test_index_html_terminal_clarity_and_tooltips() -> None:
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    # Drawer mode tabs use clear names with hover tooltips and persist the selected tab.
+    assert 'id="screen-tab-snapshot"' in index_html
+    assert ">Transcript</button>" in index_html
+    assert 'id="screen-tab-pty"' in index_html
+    assert ">Live PTY</button>" in index_html
+    assert "hcc-screen-mode" in index_html
+
+    # Space cards use a single Open button instead of side-by-side Control + View buttons.
+    assert "data-open-terminal=" in index_html
+    assert ">Open</button>" in index_html
+    spaces_fn_start = index_html.index("function renderSpacesBlock(")
+    spaces_fn_end = index_html.index("function wireSpaceAndGraphTriggers(")
+    spaces_fn = index_html[spaces_fn_start:spaces_fn_end]
+    assert "data-open-terminal" in spaces_fn
+    assert "data-open-pty" not in spaces_fn
+    assert "data-open-screen" not in spaces_fn
+
+    # Drawer action buttons clarify Pause auto / Resume auto / Interrupt / Terminate with data-tip.
+    actions_fn_start = index_html.index("function renderScreenTerminalActions(")
+    actions_fn_end = index_html.index("function renderScreenContext(")
+    actions_fn = index_html[actions_fn_start:actions_fn_end]
+    for marker in (
+        ">Pause auto</button>",
+        ">Resume auto</button>",
+        ">Interrupt</button>",
+        ">Terminate</button>",
+        "data-tip=",
+    ):
+        assert marker in actions_fn
+
+    # Floating tooltip element and controller exist, and no em-dash slips in.
+    assert 'id="hcc-tooltip"' in index_html
+    assert "function showTooltip(" in index_html
+    assert "—" not in index_html
+
+
 def test_parse_web_spawn_config_options() -> None:
     cfg = parse_config_text(
         """
