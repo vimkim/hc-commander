@@ -35,7 +35,7 @@ trusted_cwd_prefixes = []
 | `user_cooldown_seconds` | `300` | Seconds to skip auto-decider triage after recorded user activity |
 | `max_consecutive_auto` | `5` | Consecutive `auto_send` actions per terminal before the circuit breaker pauses it |
 | `decide_interval_seconds` | `600` | Seconds between scheduled auto-decider cycles in `hcc daemon run` |
-| `trusted_cwd_prefixes` | `[]` | Directory prefixes under which `hcc spawn` trusts `cwd` for non-shell launchers (sets `HCC_TRUSTED_CWD` and passes session-only `--settings '{"trustedWorkspaces":[...]}'` to built-in `agy`) |
+| `trusted_cwd_prefixes` | `[]` | Directory prefixes under which `cwd` is trusted for non-shell launchers: `hcc spawn` sets `HCC_TRUSTED_CWD` for plugins, passes session-only `--settings '{"trustedWorkspaces":[...]}'` to `agy`, injects `-c projects."...".trust_level="trusted"` for `codex`, and updates `.claude.json` (`hasTrustDialogAccepted`) for `claude`; `hcc` auto-decider also auto-accepts matching folder-trust TUI prompts with 0 LLM tokens |
 
 Built-in interactive launchers available to `hcc spawn --launcher`:
 

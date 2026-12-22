@@ -27,6 +27,11 @@ from hc_commander.domain.models import (
 from hc_commander.domain.policy import evaluate_guards
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import resolve_interactive_launcher
+from hc_commander.runtime.trust import (
+    ensure_claude_trusted_cwd,
+    inject_agy_trust_args,
+    inject_codex_trust_args,
+)
 from hc_commander.store.repo import StateRepo, utc_now_iso
 from hc_commander.transport.hc_client import HcClient
 from hc_commander.transport.herdr_app import parse_herdr_app_doc
@@ -434,18 +439,17 @@ def spawn_target(
         plugin = registry.launchers.get(chosen_launcher)
         if plugin is not None:
             plugin.pre_launch(resolved_cwd, env)
-        elif (
-            cwd_trusted
-            and chosen_launcher == "agy"
-            and not any(arg == "--settings" or arg.startswith("--settings=") for arg in argv)
-        ):
-            trusted_paths = list(dict.fromkeys([resolved_cwd, canonical_cwd]))
-            argv.extend(
-                [
-                    "--settings",
-                    json.dumps({"trustedWorkspaces": trusted_paths}, separators=(",", ":")),
-                ]
-            )
+        if cwd_trusted and not is_shell:
+            exe_name = Path(argv[0]).name if argv else ""
+            if exe_name == "agy":
+                argv = inject_agy_trust_args(argv, resolved_cwd, canonical_cwd)
+            elif exe_name == "codex":
+                argv = inject_codex_trust_args(argv, resolved_cwd, canonical_cwd)
+            elif exe_name == "claude":
+                try:
+                    ensure_claude_trusted_cwd(resolved_cwd, canonical_cwd=canonical_cwd, env=env)
+                except OSError:
+                    pass
 
     if not is_shell and config.core.max_session_agents > 0:
         active_agents = _count_live_ai_agents(client)
@@ -761,6 +765,22 @@ def close_target(
         role=target.role,
         finished_at=utc_now_iso(),
     )
+    for dec in repo.list_decisions(status="open"):
+        if dec.terminal_key != target.terminal_key:
+            continue
+        repo.update_decision_status(
+            dec.id,
+            "dismiss",
+            note="auto-dismissed: terminal closed",
+        )
+        repo.append_audit(
+            actor=actor,
+            action="decision_auto_dismiss",
+            outcome="ok",
+            terminal_key=target.terminal_key,
+            group_key=target.group,
+            detail={"decision_id": dec.id, "reason": "terminal_closed"},
+        )
     repo.append_audit(
         actor=actor,
         action="close",

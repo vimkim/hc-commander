@@ -38,6 +38,7 @@ class _FakeClient:
         self._targets = {t.address: t for t in targets}
         self._screen = screen
         self.sent: list[tuple[str, str, str | None]] = []
+        self.keys_sent: list[tuple[str, list[str]]] = []
 
     def list_terminals(self, *, all: bool = False, labels=None) -> list[Target]:
         return list(self._targets.values())
@@ -47,6 +48,10 @@ class _FakeClient:
 
     def read_terminal(self, terminal: str, *, lines: int = 0) -> dict[str, Any]:
         return {"text": self._screen}
+
+    def keys_terminal(self, terminal: str, keys) -> dict[str, Any]:
+        self.keys_sent.append((terminal, list(keys)))
+        return {"turn": 1}
 
     def send_terminal(
         self,
@@ -779,3 +784,117 @@ def test_triage_hint_skips_non_urgent_and_never_skips_blocked(tmp_path: Path) ->
         assert decide_rows[0]["outcome"] == "ok"
         assert decide_rows[0]["detail"]["launcher"] == "custom"
         assert decide_rows[0]["detail"]["candidate_count"] == 1
+
+
+def test_decider_auto_trusts_folder_prompt_zero_token_and_dedupes(tmp_path: Path) -> None:
+    trusted_root = tmp_path / "gh"
+    repo_dir = trusted_root / "hc-commander-cubrid"
+    repo_dir.mkdir(parents=True)
+    cfg = CommanderConfig(
+        core=CoreConfig(
+            max_consecutive_auto=5,
+            trusted_cwd_prefixes=(str(trusted_root),),
+        )
+    )
+    reg = PluginRegistry()
+    screen = (
+        f"Accessing workspace:\n"
+        f"{repo_dir}\n"
+        f"Quick safety check: Is this a project you created or one you trust?\n"
+        f"1. Yes, I trust this folder\n"
+        f"❯ 2. No, exit\n"
+    )
+    target = Target(
+        core_id="core1",
+        address="t65",
+        name="t65",
+        state="live",
+        cwd=str(repo_dir),
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "worker"},
+        status=AgentStatus(state="blocked"),
+        reported=True,
+        turn=0,
+    )
+    client = _FakeClient([target], screen=screen)
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        calls = 0
+
+        def _llm(_prompt: str) -> str:
+            nonlocal calls
+            calls += 1
+            return json.dumps({"decisions": []})
+
+        dry = run_decide_cycle(client, repo, cfg, reg, dry_run=True, llm_invoker=_llm)
+        assert dry["skipped_llm"] is True
+        assert dry["reason"] == "auto_trust_only"
+        assert client.keys_sent == []
+        assert calls == 0
+        assert len(dry["auto_trust"]) == 1
+        assert dry["auto_trust"][0]["keys"] == ["up", "enter"]
+
+        res = run_decide_cycle(client, repo, cfg, reg, llm_invoker=_llm)
+        assert calls == 0
+        assert res["skipped_llm"] is True
+        assert res["reason"] == "auto_trust_only"
+        assert client.keys_sent == [("t65", ["up", "enter"])]
+        assert res["outcomes"][0]["outcome"] == "keys_sent"
+        assert res["outcomes"][0]["tool"] == "claude"
+        assert repo.list_decisions(status="open") == []
+
+        # Second cycle with unchanged screen skips via handled_key and does not resend keys.
+        res2 = run_decide_cycle(client, repo, cfg, reg, llm_invoker=_llm)
+        assert calls == 0
+        assert client.keys_sent == [("t65", ["up", "enter"])]
+        assert {"terminal_key": "core1:t65", "reason": "unchanged"} in res2["skipped"]
+
+
+def test_decider_does_not_auto_trust_untrusted_cwd(tmp_path: Path) -> None:
+    trusted_root = tmp_path / "gh"
+    untrusted_dir = tmp_path / "outside"
+    trusted_root.mkdir()
+    untrusted_dir.mkdir()
+    cfg = CommanderConfig(core=CoreConfig(trusted_cwd_prefixes=(str(trusted_root),)))
+    reg = PluginRegistry()
+    screen = (
+        f"Accessing workspace:\n"
+        f"{untrusted_dir}\n"
+        f"Quick safety check: Is this a project you created or one you trust?\n"
+        f"1. Yes, I trust this folder\n"
+        f"❯ 2. No, exit\n"
+    )
+    target = Target(
+        core_id="core1",
+        address="t66",
+        name="t66",
+        state="live",
+        cwd=str(untrusted_dir),
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "worker"},
+        status=AgentStatus(state="blocked"),
+        reported=True,
+        turn=0,
+    )
+    client = _FakeClient([target], screen=screen)
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        calls = 0
+
+        def _llm(_prompt: str) -> str:
+            nonlocal calls
+            calls += 1
+            return json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t66",
+                            "action": "escalate",
+                            "summary": "Untrusted folder prompt needs human approval",
+                        }
+                    ]
+                }
+            )
+
+        res = run_decide_cycle(client, repo, cfg, reg, llm_invoker=_llm)
+        assert calls == 1
+        assert client.keys_sent == []
+        assert res["outcomes"][0]["outcome"] == "escalated"

@@ -1506,6 +1506,38 @@ def test_index_html_terminal_clarity_and_tooltips() -> None:
     assert "—" not in index_html
 
 
+def test_index_html_decision_cards_open_button_and_closed_guard() -> None:
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    assert "TIP_TERMINAL_CLOSED" in index_html
+    assert "—" not in index_html
+
+    hero_start = index_html.index("function renderActionHero(")
+    hero_end = index_html.index("function renderDecisions(")
+    hero_fn = index_html[hero_start:hero_end]
+
+    dec_start = hero_end
+    dec_end = index_html.index("function matchesTerminalFilter(")
+    dec_fn = index_html[dec_start:dec_end]
+
+    for fn_body, accept_attr, reply_attr in (
+        (hero_fn, "data-hero-accept=", "data-hero-dec-reply="),
+        (dec_fn, "data-dec-accept=", "data-dec-reply="),
+    ):
+        assert "const canActOnTerminal = hasTerminal && meta.live;" in fn_body
+        assert "TIP_OPEN_TERMINAL" in fn_body
+        assert "TIP_TERMINAL_CLOSED" in fn_body
+        assert ">Closed</span>" in fn_body
+        accept_marker = (
+            "canActOnTerminal && d.recommendation ? "
+            f'\'<button type="button" class="sm primary" {accept_attr}'
+        )
+        assert accept_marker in fn_body
+        assert f'canActOnTerminal ? \'<button type="button" class="sm" {reply_attr}' in fn_body
+
+
 def test_parse_web_spawn_config_options() -> None:
     cfg = parse_config_text(
         """

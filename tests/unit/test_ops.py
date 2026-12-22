@@ -20,7 +20,7 @@ from hc_commander.domain.models import (
 )
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.runtime import ops as ops_mod
-from hc_commander.runtime.ops import resolve_send_if_status, send_target, spawn_target
+from hc_commander.runtime.ops import close_target, resolve_send_if_status, send_target, spawn_target
 from hc_commander.store.repo import StateRepo
 
 
@@ -235,6 +235,111 @@ def test_spawn_target_passes_trusted_cwd_to_plugin_pre_launch(tmp_path: Path) ->
     assert plugin.seen[0][1]["HCC_TRUSTED_CWD"] == str(work.resolve())
     assert client.last_env["FROM_PLUGIN"] == str(work.resolve())
     assert "--settings" not in client.last_argv
+
+
+def test_spawn_target_trusted_cwd_configures_claude_and_codex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude_cfg = tmp_path / "claude-cfg"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_cfg))
+    work = tmp_path / "work" / "repo"
+    outside = tmp_path / "outside"
+    work.mkdir(parents=True)
+    outside.mkdir(parents=True)
+    cfg = CommanderConfig(core=CoreConfig(trusted_cwd_prefixes=(str(tmp_path / "work"),)))
+    reg = PluginRegistry()
+    client = _FakeSpawnClient()
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        spawn_target(
+            client,
+            repo,
+            cfg,
+            reg,
+            group="grp-claude",
+            cwd=str(work),
+            launcher="claude",
+        )
+        state_file = claude_cfg / ".claude.json"
+        assert state_file.exists()
+        state_data = json.loads(state_file.read_text(encoding="utf-8"))
+        assert state_data["projects"][str(work.resolve())]["hasTrustDialogAccepted"] is True
+
+        spawn_target(
+            client,
+            repo,
+            cfg,
+            reg,
+            group="grp-codex",
+            cwd=str(work),
+            launcher="codex",
+        )
+        assert "--no-daemon" in client.last_argv
+        assert "-c" in client.last_argv
+        expected_override = f'projects.{json.dumps(str(work.resolve()))}.trust_level="trusted"'
+        assert expected_override in client.last_argv
+
+        # Untrusted cwd must not write .claude.json or inject codex -c.
+        spawn_target(
+            client,
+            repo,
+            cfg,
+            reg,
+            group="grp-claude-out",
+            cwd=str(outside),
+            launcher="claude",
+        )
+        state_data_after = json.loads(state_file.read_text(encoding="utf-8"))
+        assert str(outside.resolve()) not in state_data_after["projects"]
+
+        spawn_target(
+            client,
+            repo,
+            cfg,
+            reg,
+            group="grp-codex-out",
+            cwd=str(outside),
+            launcher="codex",
+        )
+        assert "-c" not in client.last_argv
+
+
+def test_spawn_target_trusted_cwd_injects_codex_for_plugin_codex_argv(tmp_path: Path) -> None:
+    class _CodexPlugin:
+        plugin_id = "plug"
+        launchers = ("codex-custom",)
+
+        def check_capacity(self, name: str) -> CapacityResult:
+            return CapacityResult(available=True)
+
+        def resolve(
+            self, name: str, *, model: str | None = None, effort: str | None = None
+        ) -> LaunchPlan:
+            return LaunchPlan(argv=("codex", "--no-daemon", "--profile", "local"))
+
+        def pre_launch(self, cwd: str, env: dict[str, str]) -> None:
+            return None
+
+    work = tmp_path / "work" / "repo"
+    work.mkdir(parents=True)
+    cfg = CommanderConfig(core=CoreConfig(trusted_cwd_prefixes=(str(tmp_path / "work"),)))
+    reg = PluginRegistry()
+    reg.register_launcher(_CodexPlugin())
+    client = _FakeSpawnClient()
+    with StateRepo(tmp_path / "state.db") as repo:
+        spawn_target(
+            client,
+            repo,
+            cfg,
+            reg,
+            group="grp-plug-codex",
+            cwd=str(work),
+            launcher="codex-custom",
+        )
+    expected_override = f'projects.{json.dumps(str(work.resolve()))}.trust_level="trusted"'
+    assert "--no-daemon" in client.last_argv
+    assert "-c" in client.last_argv
+    assert expected_override in client.last_argv
 
 
 def test_send_target_clears_if_idle_only_when_reported_done(tmp_path: Path) -> None:
@@ -460,3 +565,74 @@ def test_spawn_target_shell_prompt_skips_readiness_wait(
         res = _spawn_with_prompt(client, repo, tmp_path, launcher="shell")
     assert client.calls == ["send:hello"]
     assert res["prompt_ready"] is None
+
+
+def test_close_target_auto_dismisses_open_decisions(tmp_path: Path) -> None:
+    target = Target(
+        core_id="core1",
+        address="t65",
+        name="t65",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "worker"},
+        status=AgentStatus(state="blocked"),
+        reported=True,
+    )
+
+    class _FakeCloseClient:
+        core_id = "core1"
+
+        def __init__(self, term: Target) -> None:
+            self._term = term
+            self.killed: list[str] = []
+            self.removed: list[str] = []
+
+        def get_terminal(self, terminal: str) -> Target:
+            return self._term
+
+        def kill_terminal(self, terminal: str) -> Target:
+            self.killed.append(terminal)
+            self._term = Target(
+                core_id=self._term.core_id,
+                address=self._term.address,
+                name=self._term.name,
+                state="finished",
+                cwd=self._term.cwd,
+                labels=self._term.labels,
+            )
+            return self._term
+
+        def rm_terminal(self, terminal: str) -> dict[str, Any]:
+            self.removed.append(terminal)
+            return {"ok": True}
+
+    client = _FakeCloseClient(target)
+    reg = PluginRegistry()
+    with StateRepo(tmp_path / "state.db") as repo:
+        d_closed = repo.upsert_decision(
+            dedupe_key="dec-closed",
+            terminal_key="core1:t65",
+            group_key="grp",
+            summary="Trust prompt",
+        )
+        d_other = repo.upsert_decision(
+            dedupe_key="dec-other",
+            terminal_key="core1:t99",
+            group_key="grp",
+            summary="Other terminal decision",
+        )
+        close_target(client, repo, reg, terminal="t65", actor="user")
+        assert client.killed == ["t65"]
+        assert client.removed == ["t65"]
+
+        open_decs = repo.list_decisions(status="open")
+        assert [d.id for d in open_decs] == [d_other.id]
+
+        all_decs = {d.id: d for d in repo.list_decisions(status=None)}
+        assert all_decs[d_closed.id].status == "dismissed"
+        assert all_decs[d_closed.id].resolution_note == "auto-dismissed: terminal closed"
+        dismiss_audits = [
+            a for a in repo.list_audit(limit=10) if a["action"] == "decision_auto_dismiss"
+        ]
+        assert len(dismiss_audits) == 1
+        assert dismiss_audits[0]["detail"]["decision_id"] == d_closed.id

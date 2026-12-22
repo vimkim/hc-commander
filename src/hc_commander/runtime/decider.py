@@ -34,6 +34,7 @@ from hc_commander.runtime.ops import (
     collect_signals,
     resolve_send_if_status,
 )
+from hc_commander.runtime.trust import FolderTrustMatch, detect_folder_trust_prompt
 from hc_commander.store.repo import StateRepo, utc_now_iso
 from hc_commander.transport.hc_client import HcClient
 
@@ -553,6 +554,201 @@ def evaluate_triage_hints(
     return None, warnings
 
 
+def _apply_auto_trust(
+    client: HcClient,
+    repo: StateRepo,
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    target: Target,
+    db_row: Mapping[str, Any],
+    sig_facts: Mapping[str, Any],
+    new_hkey: str,
+    trust_match: FolderTrustMatch,
+    warnings: list[str],
+) -> dict[str, Any]:
+    """Execute a zero-token folder-trust key acceptance under fail-closed PolicyGuard."""
+    tkey = target.terminal_key
+    triage_item = {
+        "terminal_key": tkey,
+        "action": "auto_trust",
+        "summary": f"Auto-accepted {trust_match.tool} folder trust prompt for {target.cwd}",
+        "tool": trust_match.tool,
+        "keys": list(trust_match.keys),
+        "cursor_on": trust_match.cursor_on,
+    }
+    guard = evaluate_guards(
+        registry.guards,
+        target,
+        text=f"[keys] {' '.join(trust_match.keys)}",
+        action="auto_trust_keys",
+        signals=sig_facts,
+    )
+    if guard.verdict == "defer":
+        repo.append_audit(
+            actor="hcc-daemon",
+            action="auto_trust_cwd",
+            outcome="deferred",
+            terminal_key=tkey,
+            group_key=target.group,
+            rule_id=guard.rule_id,
+            detail={"reason": guard.reason, "tool": trust_match.tool},
+        )
+        return {
+            "terminal_key": tkey,
+            "action": "auto_trust",
+            "outcome": "guard_deferred",
+            "rule_id": guard.rule_id,
+        }
+
+    if guard.verdict in ("deny", "escalate"):
+        repo.upsert_terminal(
+            tkey,
+            paused=True,
+            pause_reason=guard.rule_id,
+            handled_key=new_hkey,
+            triage=triage_item,
+        )
+        dec = repo.upsert_decision(
+            dedupe_key=f"auto-guard:{guard.rule_id}:{tkey}",
+            terminal_key=tkey,
+            group_key=target.group,
+            category="policy",
+            summary=f"{triage_item['summary']} (blocked: {guard.reason})",
+            detail={"rule_id": guard.rule_id, "verdict": guard.verdict},
+            terminal_turn=target.turn,
+            terminal_status=target.effective_status,
+            reopen=True,
+        )
+        warnings.extend(
+            _emit_notifications(
+                registry,
+                NotificationEvent(
+                    dedupe_key=dec.dedupe_key,
+                    kind="auto_guard_escalate",
+                    title=f"Auto-decider blocked on {target.name or target.address}",
+                    summary=guard.reason,
+                    terminal_key=tkey,
+                    group_key=target.group,
+                ),
+                repo=repo,
+            )
+        )
+        repo.append_audit(
+            actor="hcc-daemon",
+            action="auto_trust_cwd",
+            outcome=guard.verdict,
+            terminal_key=tkey,
+            group_key=target.group,
+            rule_id=guard.rule_id,
+            detail={"reason": guard.reason, "decision_id": dec.id},
+        )
+        return {
+            "terminal_key": tkey,
+            "action": "auto_trust",
+            "outcome": "guard_escalated",
+            "rule_id": guard.rule_id,
+            "decision_id": dec.id,
+        }
+
+    try:
+        live = client.get_terminal(target.address)
+    except Exception as exc:
+        return {
+            "terminal_key": tkey,
+            "action": "auto_trust",
+            "outcome": "stale",
+            "error": str(exc),
+        }
+    if live.state != "live" or live.effective_status == "working":
+        return {"terminal_key": tkey, "action": "auto_trust", "outcome": "stale"}
+
+    try:
+        client.keys_terminal(live.address, list(trust_match.keys))
+    except Exception as exc:
+        repo.append_audit(
+            actor="hcc-daemon",
+            action="auto_trust_cwd",
+            outcome="keys_error",
+            terminal_key=tkey,
+            group_key=target.group,
+            detail={"error": str(exc), "tool": trust_match.tool},
+        )
+        return {
+            "terminal_key": tkey,
+            "action": "auto_trust",
+            "outcome": "keys_error",
+            "error": str(exc),
+        }
+
+    breaker = record_auto_outcome(
+        int(db_row.get("consecutive_auto", 0)),
+        bool(db_row.get("breaker_tripped", 0)),
+        max_consecutive=config.core.max_consecutive_auto,
+        is_auto_send=True,
+    )
+    repo.upsert_terminal(
+        tkey,
+        paused=breaker.tripped,
+        pause_reason="circuit_breaker" if breaker.tripped else "",
+        handled_key=new_hkey,
+        triage=triage_item,
+        consecutive_auto=breaker.consecutive,
+        breaker_tripped=breaker.tripped,
+        last_turn=live.turn,
+        last_status=live.effective_status,
+        wait_state=None,
+    )
+    repo.append_audit(
+        actor="hcc-daemon",
+        action="auto_trust_cwd",
+        outcome="ok",
+        terminal_key=tkey,
+        group_key=target.group,
+        rule_id=guard.rule_id,
+        detail={
+            "tool": trust_match.tool,
+            "keys": list(trust_match.keys),
+            "cursor_on": trust_match.cursor_on,
+            "cwd": target.cwd,
+        },
+    )
+    if breaker.tripped:
+        dec = repo.upsert_decision(
+            dedupe_key=f"breaker:{tkey}",
+            terminal_key=tkey,
+            group_key=target.group,
+            category="circuit_breaker",
+            summary=f"Circuit breaker tripped after {breaker.consecutive} auto sends",
+            detail={"consecutive": breaker.consecutive},
+            terminal_turn=live.turn,
+            terminal_status=live.effective_status,
+            reopen=True,
+        )
+        warnings.extend(
+            _emit_notifications(
+                registry,
+                NotificationEvent(
+                    dedupe_key=dec.dedupe_key,
+                    kind="circuit_breaker",
+                    title=f"Circuit breaker tripped on {target.name or target.address}",
+                    summary=dec.summary,
+                    terminal_key=tkey,
+                    group_key=target.group,
+                ),
+                repo=repo,
+            )
+        )
+    return {
+        "terminal_key": tkey,
+        "action": "auto_trust",
+        "outcome": "keys_sent",
+        "tool": trust_match.tool,
+        "keys": list(trust_match.keys),
+        "breaker_tripped": breaker.tripped,
+    }
+
+
 def run_decide_cycle(
     client: HcClient,
     repo: StateRepo,
@@ -627,6 +823,8 @@ def run_decide_cycle(
     skipped: list[dict[str, str]] = []
     handled_keys: dict[str, str] = {}
     target_by_key: dict[str, Target] = {}
+    outcomes: list[dict[str, Any]] = []
+    auto_trust_preview: list[dict[str, Any]] = []
 
     for target in live_targets:
         target_by_key[target.terminal_key] = target
@@ -699,6 +897,41 @@ def run_decide_cycle(
                 )
             continue
 
+        trust_match = detect_folder_trust_prompt(
+            tail,
+            target_cwd=target.cwd,
+            trusted_cwd_prefixes=config.core.trusted_cwd_prefixes,
+            target_status=target.effective_status,
+            target_turn=target.turn,
+        )
+        if trust_match is not None:
+            if dry_run:
+                auto_trust_preview.append(
+                    {
+                        "terminal_key": target.terminal_key,
+                        "tool": trust_match.tool,
+                        "keys": list(trust_match.keys),
+                        "cursor_on": trust_match.cursor_on,
+                        "cwd": target.cwd,
+                    }
+                )
+            else:
+                outcomes.append(
+                    _apply_auto_trust(
+                        client,
+                        repo,
+                        config,
+                        registry,
+                        target=target,
+                        db_row=db_row,
+                        sig_facts=sig_facts,
+                        new_hkey=new_hkey,
+                        trust_match=trust_match,
+                        warnings=warnings,
+                    )
+                )
+            continue
+
         handled_keys[target.terminal_key] = new_hkey
         candidates.append(
             {
@@ -715,15 +948,20 @@ def run_decide_cycle(
         )
 
     if not candidates:
-        return {
+        result: dict[str, Any] = {
             "skipped_llm": True,
-            "reason": "no_candidates",
+            "reason": "auto_trust_only" if (outcomes or auto_trust_preview) else "no_candidates",
             "candidate_count": 0,
             "skipped": skipped,
             "archived_decisions": archived,
-            "outcomes": [],
+            "outcomes": outcomes,
             "warnings": warnings,
         }
+        if dry_run:
+            result["dry_run"] = True
+            result["candidates"] = []
+            result["auto_trust"] = auto_trust_preview
+        return result
 
     prompt = build_decide_prompt(candidates, policy_fragments, locale=config.policy.locale)
     if dry_run:
@@ -732,6 +970,7 @@ def run_decide_cycle(
             "skipped_llm": True,
             "candidate_count": len(candidates),
             "candidates": candidates,
+            "auto_trust": auto_trust_preview,
             "skipped": skipped,
             "prompt": prompt,
             "warnings": warnings,
@@ -800,7 +1039,6 @@ def run_decide_cycle(
             },
         )
         raise
-    outcomes: list[dict[str, Any]] = []
     for item in decisions:
         tkey = item["terminal_key"]
         action = item["action"]

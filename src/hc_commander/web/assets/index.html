@@ -3072,6 +3072,7 @@
       const TIP_INTERRUPT = "Send an interrupt signal (Ctrl+C) to stop the current turn or command. Keeps the terminal session open.";
       const TIP_TERMINATE = "Run CloseGate checks, then kill and remove this terminal session (confirmation required).";
       const TIP_OPEN_TERMINAL = "Open terminal drawer (switch between Transcript and Live PTY inside).";
+      const TIP_TERMINAL_CLOSED = "Terminal is closed and can no longer be opened.";
       const PTY_FONT_MAX = 13;
       const PTY_FONT_MIN = 8;
 
@@ -3515,7 +3516,15 @@
 
       function terminalDisplayMeta(tkey) {
         if (!tkey) return { short: "-", sub: "", live: false, terminal: null };
-        const live = latestTerminalByKey[tkey] || null;
+        let live = latestTerminalByKey[tkey] || null;
+        if (!live && tkey.indexOf(":") === -1) {
+          const matches = latestTerminals.filter(function (t) {
+            return t.address === tkey;
+          });
+          if (matches.length === 1) {
+            live = matches[0];
+          }
+        }
         if (live) {
           const sub = live.group || live.where || basename(live.cwd);
           return {
@@ -4912,27 +4921,31 @@
         const cards = [];
         openDecs.forEach(function (d) {
           const meta = terminalDisplayMeta(d.terminal_key);
-          const groupHint = meta.sub || (d.group_key ? d.group_key : "");
+          const groupHint = meta.live ? (meta.sub || d.group_key || "") : (d.group_key || "");
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
+          const canActOnTerminal = hasTerminal && meta.live;
           const scopeKey = "dec:" + d.id;
           const pending = getPendingState(scopeKey, serverPendingMap);
           const isQueued = Boolean(pending && pending.phase !== "failed");
+          const openTargetKey = (meta.terminal && meta.terminal.terminal_key) || d.terminal_key;
           const viewBtn = meta.live
-            ? '<button type="button" class="sm" data-hero-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>'
-            : "";
+            ? '<button type="button" class="sm" data-hero-view="' + esc(openTargetKey) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>'
+            : (hasTerminal
+              ? '<button type="button" class="sm" disabled data-tip="' + esc(TIP_TERMINAL_CLOSED) + '">Open</button>'
+              : "");
           let actHtml = "";
           if (isQueued) {
             actHtml = renderQueuedControls(pending);
           } else if (authenticated) {
             actHtml =
-              (hasTerminal && d.recommendation ? '<button type="button" class="sm primary" data-hero-accept="' + d.id + '">Accept</button>' : "") +
-              (hasTerminal ? '<button type="button" class="sm" data-hero-dec-reply="' + d.id + '">Reply</button>' : "") +
+              (canActOnTerminal && d.recommendation ? '<button type="button" class="sm primary" data-hero-accept="' + d.id + '">Accept</button>' : "") +
+              (canActOnTerminal ? '<button type="button" class="sm" data-hero-dec-reply="' + d.id + '">Reply</button>' : "") +
               '<button type="button" class="sm" data-hero-resolve="' + d.id + '">Resolve</button>';
           } else {
             actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
           }
           const replyKey = "dec:" + d.id;
-          const showReply = !isQueued && authenticated && hasTerminal && activeHeroReplyKey === replyKey;
+          const showReply = !isQueued && authenticated && canActOnTerminal && activeHeroReplyKey === replyKey;
           const draftVal = heroReplyDrafts[replyKey] || "";
           const replyBox = showReply
             ? '<div class="reply-composer">' +
@@ -4950,6 +4963,7 @@
                   '<span class="status-pill state-danger">Decision #' + d.id + '</span>' +
                   '<span class="term-ref">' + esc(meta.short) + '</span>' +
                   (groupHint ? '<span class="term-sub">' + esc(groupHint) + '</span>' : "") +
+                  (hasTerminal && !meta.live ? '<span class="status-pill state-other">Closed</span>' : "") +
                   (d.category ? '<span class="cat-tag">' + esc(d.category) + '</span>' : "") +
                   '<span class="muted" style="font-size:11.5px;">' + esc(formatRelTime(d.created_at)) + '</span>' +
                 '</div>' +
@@ -5150,10 +5164,12 @@
         const serverPendingMap = buildServerPendingMap();
         const html = latestDecisions.map(function (d) {
           const meta = terminalDisplayMeta(d.terminal_key);
-          const groupHint = meta.sub || (d.group_key ? d.group_key : "");
+          const groupHint = meta.live ? (meta.sub || d.group_key || "") : (d.group_key || "");
           const isOpen = d.status === "open";
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
-          const isSelected = selectedTerminalKey && d.terminal_key === selectedTerminalKey;
+          const canActOnTerminal = hasTerminal && meta.live;
+          const openTargetKey = (meta.terminal && meta.terminal.terminal_key) || d.terminal_key;
+          const isSelected = selectedTerminalKey && openTargetKey === selectedTerminalKey;
           const scopeKey = "dec:" + d.id;
           const pending = getPendingState(scopeKey, serverPendingMap);
           const isQueued = Boolean(pending && pending.phase !== "failed");
@@ -5165,8 +5181,10 @@
           ].filter(Boolean).join(" ");
 
           const viewBtn = meta.live
-            ? '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>'
-            : "";
+            ? '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(openTargetKey) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>'
+            : (hasTerminal
+              ? '<button type="button" class="sm" disabled data-tip="' + esc(TIP_TERMINAL_CLOSED) + '">Open</button>'
+              : "");
 
           let actHtml = "";
           if (isOpen) {
@@ -5174,15 +5192,15 @@
               actHtml = renderQueuedControls(pending);
             } else if (authenticated) {
               actHtml =
-                (hasTerminal && d.recommendation ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '">Accept</button>' : "") +
-                (hasTerminal ? '<button type="button" class="sm" data-dec-reply="' + d.id + '">Reply</button>' : "") +
+                (canActOnTerminal && d.recommendation ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '">Accept</button>' : "") +
+                (canActOnTerminal ? '<button type="button" class="sm" data-dec-reply="' + d.id + '">Reply</button>' : "") +
                 '<button type="button" class="sm" data-dec-resolve="' + d.id + '">Resolve</button>';
             } else {
               actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
             }
           }
 
-          const showReply = !isQueued && authenticated && isOpen && hasTerminal && activeReplyDecisionId === d.id;
+          const showReply = !isQueued && authenticated && isOpen && canActOnTerminal && activeReplyDecisionId === d.id;
           const draftVal = replyDrafts[d.id] || "";
           const replyBox = showReply
             ? '<div class="reply-composer" data-reply-box="' + d.id + '">' +
@@ -5200,6 +5218,7 @@
                 '<span class="decision-id">#' + d.id + '</span>' +
                 '<span class="term-ref" title="' + esc(d.terminal_key) + '">' + esc(meta.short) + '</span>' +
                 (groupHint ? '<span class="term-sub">' + esc(groupHint) + '</span>' : "") +
+                (hasTerminal && !meta.live ? '<span class="status-pill state-other">Closed</span>' : "") +
                 (d.category ? '<span class="cat-tag">' + esc(d.category) + '</span>' : "") +
                 '<span class="status-pill ' + stateClass(d.status) + '">' + esc(d.status) + '</span>' +
                 '<span class="muted" style="font-size:11.5px;" title="' + esc(d.created_at || "") + '">' + esc(formatRelTime(d.created_at)) + '</span>' +
