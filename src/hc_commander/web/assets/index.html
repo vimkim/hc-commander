@@ -2041,6 +2041,7 @@
       gap: 10px;
     }
     .toast.toast-danger { border-left-color: var(--danger); }
+    .toast.toast-warn { border-left-color: var(--warn); }
     .toast.toast-ok { border-left-color: var(--ok); }
 
     /* Fast floating tooltip for buttons and tabs */
@@ -2070,6 +2071,99 @@
       background: #181a1f;
       color: #d7dae0;
       border: 1px solid var(--line-strong);
+    }
+
+    /* Interactive queued command feedback */
+    @keyframes hcc-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .btn-spinner {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      border: 2px solid currentColor;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: hcc-spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-spinner {
+        animation: none;
+        border-top-color: currentColor;
+        opacity: 0.7;
+      }
+    }
+    .queue-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+    .queue-pill.is-busy {
+      border-color: var(--line-strong);
+      background: var(--recessed);
+      color: var(--muted);
+    }
+    .queue-pill.is-queued {
+      border-color: var(--warn);
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+    .queue-cancel-btn {
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-color: var(--line-strong);
+      color: var(--muted);
+    }
+    .queue-cancel-btn:hover {
+      border-color: var(--danger);
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .action-hero-card,
+    .decision-item,
+    tbody tr,
+    .kanban-card,
+    .transition-row,
+    .unreg-row {
+      transition: opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .action-hero-card.is-queued,
+    .decision-item.is-queued,
+    .kanban-card.is-queued,
+    .transition-row.is-queued {
+      opacity: 0.74;
+      border-style: dashed;
+      border-color: var(--accent-border);
+      background: var(--recessed);
+    }
+    tbody tr.is-queued,
+    tbody tr.unreg-row.is-queued {
+      opacity: 0.74;
+      background: var(--recessed);
+    }
+    .inline-cmd-error {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 4px;
+      padding: 4px 8px;
+      border-radius: 3px;
+      border: 1px solid var(--danger);
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 12px;
+      word-break: break-word;
     }
 
     footer {
@@ -2739,6 +2833,8 @@
       let activeHeroReplyKey = null;
       const replyDrafts = {};
       const heroReplyDrafts = {};
+      const localPendingActions = {};
+      let lastPostError = "";
 
       let latestTerminals = [];
       let latestTerminalByKey = {};
@@ -2893,6 +2989,7 @@
       updateThemeLabel();
 
       async function postJson(url, body) {
+        lastPostError = "";
         const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2900,7 +2997,8 @@
         });
         const data = await res.json().catch(function () { return {}; });
         if (!res.ok) {
-          showToast((data.error && data.error.message) || ("Request failed: " + res.status), "danger");
+          lastPostError = (data.error && data.error.message) || ("Request failed: " + res.status);
+          showToast(lastPostError, "danger");
           return null;
         }
         return data;
@@ -2989,6 +3087,314 @@
         if (ev.key === "Escape") hideTooltip();
       });
 
+      function parseCommandPayload(cmd) {
+        if (!cmd || !cmd.payload_json) return {};
+        try {
+          const parsed = JSON.parse(cmd.payload_json);
+          return parsed && typeof parsed === "object" ? parsed : {};
+        } catch (e) {
+          return {};
+        }
+      }
+
+      function pluginItemKeyFromParams(params) {
+        if (!params || typeof params !== "object") return "";
+        const base = String(
+          params.ticket || params.issue_key || params.key || params.terminal_key || params.group || ""
+        ).trim();
+        const toState = params.to_state ? (":" + String(params.to_state).trim()) : "";
+        return base + toState;
+      }
+
+      function pluginActionScopeKey(pluginId, actionId, params) {
+        return "plugin:" + String(pluginId || "") + ":" + String(actionId || "") + ":" + pluginItemKeyFromParams(params);
+      }
+
+      function commandScopeKey(cmd) {
+        if (!cmd || !cmd.action) return null;
+        const payload = parseCommandPayload(cmd);
+        if (cmd.action === "decision_accept" || cmd.action === "decision_reply" || cmd.action === "decision_resolve") {
+          if (payload.decision_id == null) return null;
+          const label = cmd.action === "decision_accept"
+            ? "Accepting..."
+            : (cmd.action === "decision_reply" ? "Sending reply..." : "Resolving...");
+          return { scopeKey: "dec:" + payload.decision_id, actionLabel: label };
+        }
+        if (
+          cmd.action === "pause" ||
+          cmd.action === "resume" ||
+          cmd.action === "send" ||
+          cmd.action === "interrupt" ||
+          cmd.action === "close"
+        ) {
+          if (!cmd.terminal_key) return null;
+          const labelMap = {
+            pause: "Pausing...",
+            resume: "Resuming...",
+            send: "Sending...",
+            interrupt: "Interrupting...",
+            close: "Closing..."
+          };
+          return { scopeKey: "term:" + cmd.terminal_key, actionLabel: labelMap[cmd.action] || "Queueing..." };
+        }
+        if (cmd.action === "plugin_action") {
+          return {
+            scopeKey: pluginActionScopeKey(payload.plugin_id, payload.action_id, payload.params || {}),
+            actionLabel: String(payload.action_id || "Running...")
+          };
+        }
+        return null;
+      }
+
+      function buildServerPendingMap() {
+        const map = {};
+        latestCommands.forEach(function (c) {
+          if (c.status !== "pending") return;
+          const info = commandScopeKey(c);
+          if (!info || map[info.scopeKey]) return;
+          map[info.scopeKey] = {
+            scopeKey: info.scopeKey,
+            actionLabel: info.actionLabel,
+            commandId: c.id,
+            phase: "queued",
+            error: ""
+          };
+        });
+        return map;
+      }
+
+      function getPendingState(scopeKey, serverPendingMap) {
+        if (localPendingActions[scopeKey]) return localPendingActions[scopeKey];
+        const map = serverPendingMap || buildServerPendingMap();
+        return map[scopeKey] || null;
+      }
+
+      function hasActivePendingCommands() {
+        const hasLocal = Object.keys(localPendingActions).some(function (k) {
+          const p = localPendingActions[k];
+          return Boolean(p && (p.phase === "submitting" || p.phase === "queued" || p.phase === "cancelling"));
+        });
+        if (hasLocal) return true;
+        return latestCommands.some(function (c) { return c.status === "pending"; });
+      }
+
+      function pluginPendingSignature() {
+        const entries = {};
+        Object.keys(localPendingActions).forEach(function (k) {
+          if (k.indexOf("plugin:") !== 0) return;
+          const p = localPendingActions[k];
+          if (p) entries[k] = [p.phase, p.commandId, p.error || ""];
+        });
+        latestCommands.forEach(function (c) {
+          if (c.status !== "pending" || c.action !== "plugin_action") return;
+          const info = commandScopeKey(c);
+          if (info && !entries[info.scopeKey]) {
+            entries[info.scopeKey] = ["queued", c.id, ""];
+          }
+        });
+        const keys = Object.keys(entries).sort();
+        return JSON.stringify(keys.map(function (k) { return [k, entries[k]]; }));
+      }
+
+      function pruneResolvedPending() {
+        const byId = {};
+        latestCommands.forEach(function (c) {
+          byId[c.id] = c;
+        });
+        const now = Date.now();
+        Object.keys(localPendingActions).forEach(function (k) {
+          const entry = localPendingActions[k];
+          if (!entry) {
+            delete localPendingActions[k];
+            return;
+          }
+          if (entry.phase === "submitting" || entry.phase === "cancelling" || entry.phase === "failed") {
+            return;
+          }
+          if (entry.commandId != null) {
+            const cmd = byId[entry.commandId];
+            if (cmd) {
+              if (cmd.status === "done" || cmd.status === "cancelled") {
+                delete localPendingActions[k];
+              } else if (cmd.status === "failed") {
+                entry.phase = "failed";
+                entry.error = cmd.error || "command failed";
+              }
+              return;
+            }
+          }
+          if (entry.phase === "queued" && entry.startedAt && (now - entry.startedAt) > 30000) {
+            delete localPendingActions[k];
+          }
+        });
+      }
+
+      function renderQueuedControls(pending) {
+        if (!pending) return "";
+        if (pending.phase === "submitting" || pending.phase === "cancelling") {
+          const busyText = pending.phase === "cancelling" ? "Cancelling..." : (pending.actionLabel || "Queueing...");
+          return '<span class="queue-pill is-busy"><span class="btn-spinner" aria-hidden="true"></span>' + esc(busyText) + "</span>";
+        }
+        if (pending.phase === "queued") {
+          const idPart = pending.commandId != null ? (" #" + pending.commandId) : "";
+          const cancelBtn = (authenticated && pending.commandId != null)
+            ? '<button type="button" class="sm queue-cancel-btn" data-inline-cancel="' + esc(pending.commandId) + '" data-cancel-scope="' + esc(pending.scopeKey) + '">Cancel</button>'
+            : "";
+          return '<span class="queue-pill is-queued"><span class="btn-spinner" aria-hidden="true"></span>Queued' + esc(idPart) + "</span>" + cancelBtn;
+        }
+        return "";
+      }
+
+      function renderInlineError(pending) {
+        if (!pending || pending.phase !== "failed") return "";
+        return '<div class="inline-cmd-error">' +
+          "<span>" + esc(pending.error || "Command failed") + "</span>" +
+          '<button type="button" class="sm" data-dismiss-err="' + esc(pending.scopeKey) + '">Dismiss</button>' +
+        "</div>";
+      }
+
+      function rerenderActivePluginView() {
+        if (activeMainView === "overview" || !latestPluginViewData || latestPluginViewData.view_id !== activeMainView) {
+          return;
+        }
+        const container = document.getElementById("plugin-view-section");
+        if (!container) return;
+        renderedPluginView = JSON.stringify([
+          authenticated,
+          activeViewParams,
+          pluginPendingSignature(),
+          Object.assign({}, latestPluginViewData, { generated_at: "" })
+        ]);
+        if (latestPluginViewData.kind === "kanban") {
+          renderKanbanView(latestPluginViewData, container);
+        } else if (latestPluginViewData.kind === "state_graph") {
+          renderStateGraphView(latestPluginViewData, container);
+        }
+      }
+
+      function rerenderForScope(scopeKey) {
+        renderActionHero();
+        renderDecisions();
+        renderTerminals();
+        renderScreenTerminalActions();
+        if (scopeKey && scopeKey.indexOf("plugin:") === 0) {
+          rerenderActivePluginView();
+        }
+      }
+
+      async function cancelQueuedCommand(commandId, scopeKey) {
+        if (!commandId) return;
+        const prev = localPendingActions[scopeKey] || null;
+        localPendingActions[scopeKey] = {
+          scopeKey: scopeKey,
+          actionLabel: "Cancelling...",
+          commandId: commandId,
+          phase: "cancelling",
+          error: "",
+          startedAt: Date.now()
+        };
+        rerenderForScope(scopeKey);
+        const res = await postJson("/api/commands/" + commandId + "/cancel", {});
+        if (res && res.ok) {
+          delete localPendingActions[scopeKey];
+          showToast("Cancelled command #" + commandId, "ok");
+          await refresh();
+          if (scopeKey && scopeKey.indexOf("plugin:") === 0) {
+            rerenderActivePluginView();
+          }
+          return;
+        }
+        if (prev) {
+          localPendingActions[scopeKey] = prev;
+        } else {
+          delete localPendingActions[scopeKey];
+        }
+        rerenderForScope(scopeKey);
+      }
+
+      function wireInlineQueueActions(rootEl) {
+        if (!rootEl) return;
+        rootEl.querySelectorAll("[data-inline-cancel]").forEach(function (btn) {
+          btn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            const cmdId = Number(btn.getAttribute("data-inline-cancel"));
+            const sk = btn.getAttribute("data-cancel-scope") || "";
+            cancelQueuedCommand(cmdId, sk);
+          });
+        });
+        rootEl.querySelectorAll("[data-dismiss-err]").forEach(function (btn) {
+          btn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            const sk = btn.getAttribute("data-dismiss-err") || "";
+            delete localPendingActions[sk];
+            rerenderForScope(sk);
+          });
+        });
+      }
+
+      async function startScopedCommand(scopeKey, actionLabel, toastLabel, postFn, opts) {
+        const existing = getPendingState(scopeKey);
+        if (existing && (existing.phase === "submitting" || existing.phase === "queued" || existing.phase === "cancelling")) {
+          return null;
+        }
+        localPendingActions[scopeKey] = {
+          scopeKey: scopeKey,
+          actionLabel: actionLabel,
+          commandId: null,
+          phase: "submitting",
+          error: "",
+          startedAt: Date.now()
+        };
+        rerenderForScope(scopeKey);
+
+        const res = await postFn();
+        if (!res || !res.ok) {
+          if (!authenticated) {
+            delete localPendingActions[scopeKey];
+          } else {
+            localPendingActions[scopeKey] = {
+              scopeKey: scopeKey,
+              actionLabel: actionLabel,
+              commandId: null,
+              phase: "failed",
+              error: lastPostError || "Request failed",
+              startedAt: Date.now()
+            };
+          }
+          rerenderForScope(scopeKey);
+          return null;
+        }
+
+        const cmdId = res.command_id;
+        localPendingActions[scopeKey] = {
+          scopeKey: scopeKey,
+          actionLabel: actionLabel,
+          commandId: cmdId,
+          phase: "queued",
+          error: "",
+          startedAt: Date.now()
+        };
+        rerenderForScope(scopeKey);
+
+        const reporter = (opts && typeof opts.report === "function") ? opts.report : showToast;
+        const status = await trackCommand(cmdId, toastLabel, reporter);
+        const cur = localPendingActions[scopeKey];
+        if (cur && cur.commandId === cmdId) {
+          if (status === "failed") {
+            const failedCmd = latestCommands.find(function (c) { return c.id === cmdId; });
+            cur.phase = "failed";
+            cur.error = (failedCmd && failedCmd.error) || cur.error || "command failed";
+          } else if (status === "done" || status === "cancelled") {
+            delete localPendingActions[scopeKey];
+          }
+        }
+        rerenderForScope(scopeKey);
+        if (opts && typeof opts.onSettled === "function") {
+          await opts.onSettled({ status: status, commandId: cmdId });
+        }
+        return status;
+      }
+
       const renderedHtml = new WeakMap();
 
       // Replace el's content only when it changed, and keep keyboard focus on the same control.
@@ -3021,11 +3427,22 @@
 
       // Wait for the daemon to run a queued command. Resolves to { status, error }.
       async function waitForCommand(commandId) {
+        const localExisting = latestCommands.find(function (c) { return c.id === commandId; });
+        if (localExisting && ["done", "failed", "cancelled"].indexOf(localExisting.status) !== -1) {
+          return { status: localExisting.status, error: localExisting.error || "" };
+        }
+        const delays = [150, 200, 250, 400, 600, 700];
         const deadline = Date.now() + 20000;
+        let step = 0;
         while (Date.now() < deadline) {
-          await new Promise(function (resolve) { setTimeout(resolve, 700); });
+          const waitMs = delays[Math.min(step, delays.length - 1)];
+          step += 1;
+          await new Promise(function (resolve) { setTimeout(resolve, waitMs); });
           try {
             const data = await fetch("/api/commands").then(function (res) { return res.json(); });
+            if (Array.isArray(data.commands)) {
+              latestCommands = data.commands;
+            }
             const cmd = (data.commands || []).find(function (c) { return c.id === commandId; });
             if (cmd && ["done", "failed", "cancelled"].indexOf(cmd.status) !== -1) {
               return { status: cmd.status, error: cmd.error || "" };
@@ -3047,7 +3464,7 @@
         } else {
           report(label + ": still queued. Check that the daemon is running.", "warn");
         }
-        refresh();
+        await refresh();
         return result.status;
       }
 
@@ -3270,6 +3687,17 @@
         confirmBtn.textContent = "Terminate terminal";
       }
 
+      function makeDrawerReporter(targetKey) {
+        return function (msg, tone) {
+          if (selectedTerminalKey === targetKey) {
+            setScreenFeedback(msg, tone === "muted" ? "muted" : "state-" + tone);
+            if (tone === "ok") loadScreen();
+          } else if (tone === "danger" || tone === "warn") {
+            showToast(stripCorePrefix(targetKey) + " " + msg, tone);
+          }
+        };
+      }
+
       function renderScreenTerminalActions() {
         const box = document.getElementById("screen-term-actions");
         if (!selectedTerminalKey) {
@@ -3281,48 +3709,64 @@
           replaceHtml(box, "");
           return;
         }
+        const scopeKey = "term:" + selectedTerminalKey;
+        const pending = getPendingState(scopeKey);
+        const isQueued = Boolean(pending && pending.phase !== "failed");
+        const disAttr = isQueued ? " disabled" : "";
         const pauseBtnHtml = t.paused
-          ? '<button type="button" class="sm" id="screen-resume-btn" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>'
-          : '<button type="button" class="sm" id="screen-pause-btn" data-tip="' + esc(TIP_PAUSE_AUTO) + '">Pause auto</button>';
-        const interruptBtnHtml = '<button type="button" class="sm" id="screen-interrupt-btn" data-tip="' + esc(TIP_INTERRUPT) + '">Interrupt</button>';
+          ? '<button type="button" class="sm" id="screen-resume-btn" data-tip="' + esc(TIP_RESUME_AUTO) + '"' + disAttr + ">Resume auto</button>"
+          : '<button type="button" class="sm" id="screen-pause-btn" data-tip="' + esc(TIP_PAUSE_AUTO) + '"' + disAttr + ">Pause auto</button>";
+        const interruptBtnHtml = '<button type="button" class="sm" id="screen-interrupt-btn" data-tip="' + esc(TIP_INTERRUPT) + '"' + disAttr + ">Interrupt</button>";
         const closeBtnHtml =
           '<span class="action-divider" aria-hidden="true"></span>' +
-          '<button type="button" class="sm danger-btn" id="screen-close-term-btn" data-tip="' + esc(TIP_TERMINATE) + '">Terminate</button>';
+          '<button type="button" class="sm danger-btn" id="screen-close-term-btn" data-tip="' + esc(TIP_TERMINATE) + '"' + disAttr + ">Terminate</button>";
+        const queueHtml = isQueued ? renderQueuedControls(pending) : "";
+        const errHtml = renderInlineError(pending);
 
-        if (!replaceHtml(box, pauseBtnHtml + interruptBtnHtml + closeBtnHtml)) return;
+        if (!replaceHtml(box, queueHtml + pauseBtnHtml + interruptBtnHtml + closeBtnHtml + errHtml)) return;
+        wireInlineQueueActions(box);
 
         if (t.paused) {
-          document.getElementById("screen-resume-btn").addEventListener("click", async function () {
-            const res = await postJson(
-              "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/resume",
-              {}
+          document.getElementById("screen-resume-btn").addEventListener("click", function () {
+            const tkey = selectedTerminalKey;
+            startScopedCommand(
+              "term:" + tkey,
+              "Resuming...",
+              "Resume auto " + stripCorePrefix(tkey),
+              function () {
+                return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
+              },
+              { report: makeDrawerReporter(tkey) }
             );
-            if (res && res.ok) {
-              trackDrawerCommand(res.command_id, "Resume auto");
-            }
           });
         } else {
-          document.getElementById("screen-pause-btn").addEventListener("click", async function () {
-            const res = await postJson(
-              "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/pause",
-              {}
+          document.getElementById("screen-pause-btn").addEventListener("click", function () {
+            const tkey = selectedTerminalKey;
+            startScopedCommand(
+              "term:" + tkey,
+              "Pausing...",
+              "Pause auto " + stripCorePrefix(tkey),
+              function () {
+                return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/pause", {});
+              },
+              { report: makeDrawerReporter(tkey) }
             );
-            if (res && res.ok) {
-              trackDrawerCommand(res.command_id, "Pause auto");
-            }
           });
         }
 
-        document.getElementById("screen-interrupt-btn").addEventListener("click", async function () {
+        document.getElementById("screen-interrupt-btn").addEventListener("click", function () {
+          const tkey = selectedTerminalKey;
           const payload = {};
           if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
-          const res = await postJson(
-            "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/interrupt",
-            payload
+          startScopedCommand(
+            "term:" + tkey,
+            "Interrupting...",
+            "Interrupt " + stripCorePrefix(tkey),
+            function () {
+              return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/interrupt", payload);
+            },
+            { report: makeDrawerReporter(tkey) }
           );
-          if (res && res.ok) {
-            trackDrawerCommand(res.command_id, "Interrupt");
-          }
         });
 
         const termBtn = document.getElementById("screen-close-term-btn");
@@ -3859,16 +4303,22 @@
         }
         heroEl.style.display = "";
 
+        const serverPendingMap = buildServerPendingMap();
         const cards = [];
         openDecs.forEach(function (d) {
           const meta = terminalDisplayMeta(d.terminal_key);
           const groupHint = meta.sub || (d.group_key ? d.group_key : "");
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
+          const scopeKey = "dec:" + d.id;
+          const pending = getPendingState(scopeKey, serverPendingMap);
+          const isQueued = Boolean(pending && pending.phase !== "failed");
           const viewBtn = meta.live
             ? '<button type="button" class="sm" data-hero-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>'
             : "";
           let actHtml = "";
-          if (authenticated) {
+          if (isQueued) {
+            actHtml = renderQueuedControls(pending);
+          } else if (authenticated) {
             actHtml =
               (hasTerminal && d.recommendation ? '<button type="button" class="sm primary" data-hero-accept="' + d.id + '">Accept</button>' : "") +
               (hasTerminal ? '<button type="button" class="sm" data-hero-dec-reply="' + d.id + '">Reply</button>' : "") +
@@ -3877,7 +4327,7 @@
             actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
           }
           const replyKey = "dec:" + d.id;
-          const showReply = authenticated && hasTerminal && activeHeroReplyKey === replyKey;
+          const showReply = !isQueued && authenticated && hasTerminal && activeHeroReplyKey === replyKey;
           const draftVal = heroReplyDrafts[replyKey] || "";
           const replyBox = showReply
             ? '<div class="reply-composer">' +
@@ -3889,7 +4339,7 @@
               '</div>'
             : "";
           cards.push(
-            '<div class="action-hero-card">' +
+            '<div class="action-hero-card' + (isQueued ? " is-queued" : "") + '">' +
               '<div class="action-hero-card-top">' +
                 '<div class="action-hero-meta">' +
                   '<span class="status-pill state-danger">Decision #' + d.id + '</span>' +
@@ -3902,6 +4352,7 @@
               '</div>' +
               '<div class="action-hero-summary">' + esc(d.summary) + '</div>' +
               (d.recommendation ? '<div class="action-hero-rec"><strong>Recommendation:</strong> ' + esc(d.recommendation) + '</div>' : "") +
+              renderInlineError(pending) +
               replyBox +
             '</div>'
           );
@@ -3909,9 +4360,14 @@
 
         extraUrgentTerms.forEach(function (t) {
           const groupLabel = t.group || (t.cwd ? basename(t.cwd) : "");
+          const scopeKey = "term:" + t.terminal_key;
+          const pending = getPendingState(scopeKey, serverPendingMap);
+          const isQueued = Boolean(pending && pending.phase !== "failed");
           const viewBtn = '<button type="button" class="sm" data-hero-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>';
           let actHtml = "";
-          if (authenticated) {
+          if (isQueued) {
+            actHtml = renderQueuedControls(pending);
+          } else if (authenticated) {
             actHtml =
               '<button type="button" class="sm primary" data-hero-term-reply="' + esc(t.terminal_key) + '">Reply</button>' +
               (t.paused ? '<button type="button" class="sm" data-hero-resume="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>' : "");
@@ -3919,7 +4375,7 @@
             actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
           }
           const replyKey = "term:" + t.terminal_key;
-          const showReply = authenticated && activeHeroReplyKey === replyKey;
+          const showReply = !isQueued && authenticated && activeHeroReplyKey === replyKey;
           const draftVal = heroReplyDrafts[replyKey] || "";
           const replyBox = showReply
             ? '<div class="reply-composer">' +
@@ -3934,7 +4390,7 @@
             ? t.triage.summary
             : ("Terminal is in state '" + t.effective_status + "'" + (t.pause_reason ? " (" + t.pause_reason + ")" : "") + ".");
           cards.push(
-            '<div class="action-hero-card">' +
+            '<div class="action-hero-card' + (isQueued ? " is-queued" : "") + '">' +
               '<div class="action-hero-card-top">' +
                 '<div class="action-hero-meta">' +
                   '<span class="status-pill state-danger">Needs Decision</span>' +
@@ -3946,6 +4402,7 @@
               '</div>' +
               '<div class="action-hero-summary">' + esc(summary) + '</div>' +
               (t.triage && t.triage.recommendation ? '<div class="action-hero-rec"><strong>Recommendation:</strong> ' + esc(t.triage.recommendation) + '</div>' : "") +
+              renderInlineError(pending) +
               replyBox +
             '</div>'
           );
@@ -3958,6 +4415,7 @@
           '</div>' +
           '<div class="action-hero-list">' + cards.join("") + '</div>';
         if (!replaceHtml(heroEl, html)) return;
+        wireInlineQueueActions(heroEl);
 
         heroEl.querySelectorAll("[data-hero-view]").forEach(function (el) {
           el.addEventListener("click", function () {
@@ -3965,33 +4423,42 @@
           });
         });
         heroEl.querySelectorAll("[data-hero-accept]").forEach(function (el) {
-          el.addEventListener("click", async function () {
+          el.addEventListener("click", function () {
             const decId = el.getAttribute("data-hero-accept");
-            const res = await postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
-            if (res && res.ok) {
-              trackToastCommand(res.command_id, "Accept decision #" + decId);
-              await refresh();
-            }
+            startScopedCommand(
+              "dec:" + decId,
+              "Accepting...",
+              "Accept decision #" + decId,
+              function () {
+                return postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
+              }
+            );
           });
         });
         heroEl.querySelectorAll("[data-hero-resolve]").forEach(function (el) {
-          el.addEventListener("click", async function () {
+          el.addEventListener("click", function () {
             const decId = el.getAttribute("data-hero-resolve");
-            const res = await postJson("/api/decisions/" + decId + "/act", { action: "resolve_only" });
-            if (res && res.ok) {
-              trackToastCommand(res.command_id, "Resolve decision #" + decId);
-              await refresh();
-            }
+            startScopedCommand(
+              "dec:" + decId,
+              "Resolving...",
+              "Resolve decision #" + decId,
+              function () {
+                return postJson("/api/decisions/" + decId + "/act", { action: "resolve_only" });
+              }
+            );
           });
         });
         heroEl.querySelectorAll("[data-hero-resume]").forEach(function (el) {
-          el.addEventListener("click", async function () {
+          el.addEventListener("click", function () {
             const tkey = el.getAttribute("data-hero-resume");
-            const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
-            if (res && res.ok) {
-              trackToastCommand(res.command_id, "Resume auto " + stripCorePrefix(tkey));
-              await refresh();
-            }
+            startScopedCommand(
+              "term:" + tkey,
+              "Resuming...",
+              "Resume auto " + stripCorePrefix(tkey),
+              function () {
+                return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
+              }
+            );
           });
         });
         heroEl.querySelectorAll("[data-hero-dec-reply]").forEach(function (el) {
@@ -4039,23 +4506,24 @@
             }
             const decId = btn.getAttribute("data-dec-id");
             const tkey = btn.getAttribute("data-term-key");
-            let res = null;
-            if (decId) {
-              res = await postJson("/api/decisions/" + decId + "/act", {
-                action: "custom_reply",
-                message: msg
-              });
-            } else if (tkey) {
+            const grp = btn.getAttribute("data-term-group");
+            const scopeKey = decId ? ("dec:" + decId) : ("term:" + tkey);
+            const toastLabel = decId ? ("Reply to decision #" + decId) : ("Send to " + stripCorePrefix(tkey));
+            delete heroReplyDrafts[rkey];
+            activeHeroReplyKey = null;
+            const status = await startScopedCommand(scopeKey, "Sending reply...", toastLabel, function () {
+              if (decId) {
+                return postJson("/api/decisions/" + decId + "/act", {
+                  action: "custom_reply",
+                  message: msg
+                });
+              }
               const payload = { text: msg };
-              const grp = btn.getAttribute("data-term-group");
               if (grp) payload.expected_group = grp;
-              res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
-            }
-            if (res && res.ok) {
-              delete heroReplyDrafts[rkey];
-              activeHeroReplyKey = null;
-              trackToastCommand(res.command_id, decId ? ("Reply to decision #" + decId) : ("Send to " + stripCorePrefix(tkey)));
-              await refresh();
+              return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
+            });
+            if (status === null || status === "failed") {
+              heroReplyDrafts[rkey] = msg;
             }
           });
         });
@@ -4074,16 +4542,21 @@
         emptyEl.textContent = filterVal === "open" ? "No open decisions." : "No decisions.";
         emptyEl.style.display = latestDecisions.length ? "none" : "block";
 
+        const serverPendingMap = buildServerPendingMap();
         const html = latestDecisions.map(function (d) {
           const meta = terminalDisplayMeta(d.terminal_key);
           const groupHint = meta.sub || (d.group_key ? d.group_key : "");
           const isOpen = d.status === "open";
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
           const isSelected = selectedTerminalKey && d.terminal_key === selectedTerminalKey;
+          const scopeKey = "dec:" + d.id;
+          const pending = getPendingState(scopeKey, serverPendingMap);
+          const isQueued = Boolean(pending && pending.phase !== "failed");
           const itemClasses = [
             "decision-item",
             isOpen ? "open-item" : "",
-            isSelected ? "selected-term" : ""
+            isSelected ? "selected-term" : "",
+            isQueued ? "is-queued" : ""
           ].filter(Boolean).join(" ");
 
           const viewBtn = meta.live
@@ -4092,7 +4565,9 @@
 
           let actHtml = "";
           if (isOpen) {
-            if (authenticated) {
+            if (isQueued) {
+              actHtml = renderQueuedControls(pending);
+            } else if (authenticated) {
               actHtml =
                 (hasTerminal && d.recommendation ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '">Accept</button>' : "") +
                 (hasTerminal ? '<button type="button" class="sm" data-dec-reply="' + d.id + '">Reply</button>' : "") +
@@ -4102,7 +4577,7 @@
             }
           }
 
-          const showReply = authenticated && isOpen && hasTerminal && activeReplyDecisionId === d.id;
+          const showReply = !isQueued && authenticated && isOpen && hasTerminal && activeReplyDecisionId === d.id;
           const draftVal = replyDrafts[d.id] || "";
           const replyBox = showReply
             ? '<div class="reply-composer" data-reply-box="' + d.id + '">' +
@@ -4133,10 +4608,12 @@
             (!isOpen && d.resolution_note
               ? '<div class="decision-rec"><strong>Resolution:</strong> ' + esc(d.resolution_note) + '</div>'
               : "") +
+            renderInlineError(pending) +
             replyBox +
           '</div>';
         }).join("");
         if (!replaceHtml(bodyEl, html)) return;
+        wireInlineQueueActions(bodyEl);
 
         bodyEl.querySelectorAll("[data-view]").forEach(function (el) {
           el.addEventListener("click", function () {
@@ -4144,13 +4621,16 @@
           });
         });
         bodyEl.querySelectorAll("[data-dec-accept]").forEach(function (el) {
-          el.addEventListener("click", async function () {
+          el.addEventListener("click", function () {
             const decId = el.getAttribute("data-dec-accept");
-            const res = await postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
-            if (res && res.ok) {
-              trackToastCommand(res.command_id, "Accept decision #" + decId);
-              await refresh();
-            }
+            startScopedCommand(
+              "dec:" + decId,
+              "Accepting...",
+              "Accept decision #" + decId,
+              function () {
+                return postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
+              }
+            );
           });
         });
         bodyEl.querySelectorAll("[data-dec-reply]").forEach(function (el) {
@@ -4185,26 +4665,35 @@
               showToast("Reply message is required.", "danger");
               return;
             }
-            const res = await postJson("/api/decisions/" + decId + "/act", {
-              action: "custom_reply",
-              message: msg
-            });
-            if (res && res.ok) {
-              delete replyDrafts[decId];
-              activeReplyDecisionId = null;
-              trackToastCommand(res.command_id, "Reply to decision #" + decId);
-              await refresh();
+            delete replyDrafts[decId];
+            activeReplyDecisionId = null;
+            const status = await startScopedCommand(
+              "dec:" + decId,
+              "Sending reply...",
+              "Reply to decision #" + decId,
+              function () {
+                return postJson("/api/decisions/" + decId + "/act", {
+                  action: "custom_reply",
+                  message: msg
+                });
+              }
+            );
+            if (status === null || status === "failed") {
+              replyDrafts[decId] = msg;
             }
           });
         });
         bodyEl.querySelectorAll("[data-dec-resolve]").forEach(function (el) {
-          el.addEventListener("click", async function () {
+          el.addEventListener("click", function () {
             const decId = el.getAttribute("data-dec-resolve");
-            const res = await postJson("/api/decisions/" + decId + "/act", { action: "resolve_only" });
-            if (res && res.ok) {
-              trackToastCommand(res.command_id, "Resolve decision #" + decId);
-              await refresh();
-            }
+            startScopedCommand(
+              "dec:" + decId,
+              "Resolving...",
+              "Resolve decision #" + decId,
+              function () {
+                return postJson("/api/decisions/" + decId + "/act", { action: "resolve_only" });
+              }
+            );
           });
         });
       }
@@ -4264,10 +4753,14 @@
           : "No live terminals.";
         emptyEl.style.display = filtered.length ? "none" : "block";
 
+        const serverPendingMap = buildServerPendingMap();
         const html = filtered.map(function (t) {
           const whereLabel = [t.where, t.name && t.name !== t.group ? t.name : ""].filter(Boolean).join(" · ");
           const groupLabel = t.group || (t.cwd ? basename(t.cwd) : "unmanaged");
           const groupMuted = !t.group;
+          const scopeKey = "term:" + t.terminal_key;
+          const pending = getPendingState(scopeKey, serverPendingMap);
+          const isQueued = Boolean(pending && pending.phase !== "failed");
 
           const openDecBadge = t.open_decisions > 0
             ? '<button type="button" class="badge open-dec-badge" data-scroll-decisions="1">' + t.open_decisions + ' open</button>'
@@ -4301,20 +4794,24 @@
               '<span class="status-pill ' + stateClass(t.effective_status) + '">' + esc(t.effective_status) + '</span>' +
               pauseSub;
           }
+          statusCellHtml += renderInlineError(pending);
 
           const summaryText = (t.triage && t.triage.summary) ? t.triage.summary : "";
           const isSelected = Boolean(selectedTerminalKey && t.terminal_key === selectedTerminalKey);
           const rowClasses = [
             isSelected ? "selected" : "",
-            t.attention_state === "needs_decision" ? "row-needs-decision" : ""
+            t.attention_state === "needs_decision" ? "row-needs-decision" : "",
+            isQueued ? "is-queued" : ""
           ].filter(Boolean).join(" ");
 
           const viewBtn = '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>';
-          const pauseBtn = authenticated
-            ? (t.paused
-                ? '<button type="button" class="sm" data-resume="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>'
-                : '<button type="button" class="sm" data-pause="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_PAUSE_AUTO) + '">Pause auto</button>')
-            : "";
+          const pauseBtn = isQueued
+            ? renderQueuedControls(pending)
+            : (authenticated
+                ? (t.paused
+                    ? '<button type="button" class="sm" data-resume="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>'
+                    : '<button type="button" class="sm" data-pause="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_PAUSE_AUTO) + '">Pause auto</button>')
+                : "");
 
           return '<tr data-term-key="' + esc(t.terminal_key) + '"' + (rowClasses ? ' class="' + rowClasses + '"' : "") + '>' +
             '<td class="term-cell">' +
@@ -4337,6 +4834,7 @@
           '</tr>';
         }).join("");
         if (!replaceHtml(bodyEl, html)) return;
+        wireInlineQueueActions(bodyEl);
 
         bodyEl.querySelectorAll("[data-view]").forEach(function (el) {
           el.addEventListener("click", function () {
@@ -4352,23 +4850,29 @@
           });
         });
         bodyEl.querySelectorAll("[data-pause]").forEach(function (el) {
-          el.addEventListener("click", async function () {
+          el.addEventListener("click", function () {
             const tkey = el.getAttribute("data-pause");
-            const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/pause", {});
-            if (res && res.ok) {
-              trackToastCommand(res.command_id, "Pause auto " + stripCorePrefix(tkey));
-              await refresh();
-            }
+            startScopedCommand(
+              "term:" + tkey,
+              "Pausing...",
+              "Pause auto " + stripCorePrefix(tkey),
+              function () {
+                return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/pause", {});
+              }
+            );
           });
         });
         bodyEl.querySelectorAll("[data-resume]").forEach(function (el) {
-          el.addEventListener("click", async function () {
+          el.addEventListener("click", function () {
             const tkey = el.getAttribute("data-resume");
-            const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
-            if (res && res.ok) {
-              trackToastCommand(res.command_id, "Resume auto " + stripCorePrefix(tkey));
-              await refresh();
-            }
+            startScopedCommand(
+              "term:" + tkey,
+              "Resuming...",
+              "Resume auto " + stripCorePrefix(tkey),
+              function () {
+                return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
+              }
+            );
           });
         });
       }
@@ -4446,11 +4950,20 @@
         if (!commandsChanged) return;
         document.querySelectorAll("[data-cmd-cancel]").forEach(function (el) {
           el.addEventListener("click", async function () {
+            if (el.disabled) return;
             const cmdId = el.getAttribute("data-cmd-cancel");
+            const orig = el.textContent;
+            el.disabled = true;
+            el.textContent = "Cancelling...";
             const res = await postJson("/api/commands/" + cmdId + "/cancel", {});
             if (res && res.ok) {
               showToast("Cancelled command #" + cmdId, "ok");
               await refresh();
+              return;
+            }
+            if (el.isConnected) {
+              el.disabled = false;
+              el.textContent = orig;
             }
           });
         });
@@ -4468,15 +4981,21 @@
       });
       document.getElementById("screen-pty-fit-btn").addEventListener("click", togglePtyFit);
       document.getElementById("screen-pty-reconnect-btn").addEventListener("click", connectPty);
-      document.getElementById("screen-pty-pause-btn").addEventListener("click", async function () {
+      document.getElementById("screen-pty-pause-btn").addEventListener("click", function () {
         if (!authenticated || !selectedTerminalKey) return;
-        const res = await postJson(
-          "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/pause",
-          { reason: "live pty interactive session" }
+        const tkey = selectedTerminalKey;
+        startScopedCommand(
+          "term:" + tkey,
+          "Pausing...",
+          "Pause auto " + stripCorePrefix(tkey),
+          function () {
+            return postJson(
+              "/api/terminals/" + encodeURIComponent(tkey) + "/pause",
+              { reason: "live pty interactive session" }
+            );
+          },
+          { report: makeDrawerReporter(tkey) }
         );
-        if (res && res.ok) {
-          trackDrawerCommand(res.command_id, "Pause auto");
-        }
       });
 
       document.getElementById("screen-attach-btn").addEventListener("click", function () {
@@ -5298,9 +5817,17 @@
           payload
         );
         if (res && res.ok) {
+          localPendingActions["term:" + target.terminalKey] = {
+            scopeKey: "term:" + target.terminalKey,
+            actionLabel: "Closing...",
+            commandId: res.command_id,
+            phase: "queued",
+            error: "",
+            startedAt: Date.now()
+          };
           closeCloseModal();
+          rerenderForScope("term:" + target.terminalKey);
           trackDrawerCommand(res.command_id, "Close");
-          renderScreenTerminalActions();
           return;
         }
         if (closeModalTarget === target) {
@@ -5313,11 +5840,16 @@
       });
 
       document.getElementById("auto-mode-select").addEventListener("change", async function (ev) {
-        const mode = ev.target.value;
-        const res = await postJson("/api/auto/mode", { mode: mode });
-        if (res && res.ok) {
-          showToast("Queued auto mode: " + mode, "ok");
-          setTimeout(refresh, 800);
+        const sel = ev.target;
+        const mode = sel.value;
+        sel.disabled = true;
+        try {
+          const res = await postJson("/api/auto/mode", { mode: mode });
+          if (res && res.ok) {
+            await trackToastCommand(res.command_id, "Auto mode (" + mode + ")");
+          }
+        } finally {
+          sel.disabled = !authenticated;
         }
       });
 
@@ -5562,6 +6094,7 @@
           latestDecisions = decRes.decisions || [];
           latestCommands = cmdRes.commands || [];
           latestAudit = auditRes.audit || [];
+          pruneResolvedPending();
 
           const activeEl = document.activeElement;
           const editingHero = Boolean(
@@ -5745,7 +6278,7 @@
           }
           latestPluginViewData = payload;
           const viewState = JSON.stringify(
-            [authenticated, activeViewParams, Object.assign({}, payload, { generated_at: "" })]
+            [authenticated, activeViewParams, pluginPendingSignature(), Object.assign({}, payload, { generated_at: "" })]
           );
           if (viewState === renderedPluginView) return;
           renderedPluginView = viewState;
@@ -5768,25 +6301,31 @@
         }
       }
 
-      async function executePluginAction(pluginId, actionId, params, btn) {
+      async function executePluginAction(pluginId, actionId, params, btn, opts) {
         if (!authenticated) {
           openAuthPanel();
-          return;
+          return null;
         }
-        if (btn) btn.disabled = true;
-        try {
-          const res = await postJson(
-            "/api/plugins/" + encodeURIComponent(pluginId) + "/actions/" + encodeURIComponent(actionId),
-            params || {}
-          );
-          if (res && res.ok) {
-            trackToastCommand(res.command_id, actionId).then(function () {
-              loadActivePluginView(true);
-            });
+        const payload = params || {};
+        const scopeKey = pluginActionScopeKey(pluginId, actionId, payload);
+        const label = (opts && opts.label) || (actionId + "...");
+        return startScopedCommand(
+          scopeKey,
+          label,
+          actionId,
+          function () {
+            return postJson(
+              "/api/plugins/" + encodeURIComponent(pluginId) + "/actions/" + encodeURIComponent(actionId),
+              payload
+            );
+          },
+          {
+            onSettled: function () {
+              renderedPluginView = null;
+              return loadActivePluginView(true);
+            }
           }
-        } finally {
-          if (btn) btn.disabled = false;
-        }
+        );
       }
 
       function renderSpacesBlock(spaces) {
@@ -5858,6 +6397,7 @@
           return '<button type="button" class="chip-btn' + (f.active ? " active" : "") + '" data-kb-filter="' + esc(f.id) + '">' + esc(f.label) + '</button>';
         }).join("");
 
+        const serverPendingMap = buildServerPendingMap();
         const colsHtml = columns.map(function (col) {
           const allCards = col.cards || [];
           const cards = qLower
@@ -5880,14 +6420,24 @@
                 const prHtml = c.pr_url
                   ? '<a class="status-pill state-done" href="' + esc(c.pr_url) + '" target="_blank" rel="noopener">PR #' + esc(c.pr_number) + '</a>'
                   : (c.pr_number ? '<span class="status-pill">PR #' + esc(c.pr_number) + '</span>' : "");
+                let cardPending = null;
+                (c.actions || []).forEach(function (act) {
+                  if (cardPending) return;
+                  const sk = pluginActionScopeKey(act.plugin_id, act.action_id, act.payload || {});
+                  const p = getPendingState(sk, serverPendingMap);
+                  if (p) cardPending = p;
+                });
+                const isQueued = Boolean(cardPending && cardPending.phase !== "failed");
                 const graphBtn = c.graph_view_id
                   ? '<button type="button" class="sm" data-jump-graph="' + esc(c.graph_view_id) + '" data-item-key="' + esc(c.key) + '">Graph</button>'
                   : "";
-                const actBtns = (c.actions || []).map(function (act, idx) {
-                  return '<button type="button" class="sm primary" data-kb-act="' + esc(c.key) + ':' + idx + '"' +
-                    (authenticated ? "" : ' disabled title="Sign in to run actions"') + '>' + esc(act.label) + '</button>';
-                }).join("");
-                return '<div class="kanban-card">' +
+                const actBtns = isQueued
+                  ? renderQueuedControls(cardPending)
+                  : (c.actions || []).map(function (act, idx) {
+                      return '<button type="button" class="sm primary" data-kb-act="' + esc(c.key) + ':' + idx + '"' +
+                        (authenticated ? "" : ' disabled title="Sign in to run actions"') + '>' + esc(act.label) + '</button>';
+                    }).join("");
+                return '<div class="kanban-card' + (isQueued ? " is-queued" : "") + '">' +
                   '<div class="kcard-top">' +
                     '<div><a class="kcard-key" href="' + esc(c.url || "#") + '" target="_blank" rel="noopener">' + esc(c.key) + '</a>' +
                     (c.issue_type ? ' <span class="muted" style="font-size:11px;">' + esc(c.issue_type) + '</span>' : "") +
@@ -5903,6 +6453,7 @@
                     }).join("")) +
                   '</div>' +
                   renderSpacesBlock(c.spaces || []) +
+                  renderInlineError(cardPending) +
                   ((graphBtn || actBtns) ? '<div class="kcard-actions">' + graphBtn + actBtns + '</div>' : "") +
                 '</div>';
               }).join("")
@@ -5973,9 +6524,12 @@
             const act = cardActionMap[btn.getAttribute("data-kb-act")];
             if (!act) return;
             if (act.confirm && !window.confirm(act.confirm)) return;
-            executePluginAction(act.plugin_id, act.action_id, act.payload || {}, btn);
+            executePluginAction(act.plugin_id, act.action_id, act.payload || {}, btn, {
+              label: (act.label || act.action_id) + "..."
+            });
           });
         });
+        wireInlineQueueActions(container);
         wireSpaceAndGraphTriggers(container);
       }
 
@@ -6737,6 +7291,7 @@
             '<div class="inspector-block"><h3>Tracked Items Here (' + esc(stateItems.length) + ')</h3>' + itemsHtml + '</div>';
         }
 
+        const serverPendingMap = buildServerPendingMap();
         function renderTicketInspectorBody(item) {
           const currentStateNode = nodeById[item.state] || null;
           const sub = item.substates || {};
@@ -6761,20 +7316,29 @@
               const desc = guardDescriptions[g.guard_id] || g.detail || "";
               return '<div class="guard-explain-item"><code>' + esc(g.guard_id) + '</code>: ' + esc(desc) + '</div>';
             }).join("");
+            const trScopeKey = transitionAction
+              ? pluginActionScopeKey(transitionAction.plugin_id, transitionAction.action_id, { ticket: item.key, to_state: tr.dst })
+              : "";
+            const trPending = trScopeKey ? getPendingState(trScopeKey, serverPendingMap) : null;
+            const trQueued = Boolean(trPending && trPending.phase !== "failed");
             const canClick = authenticated && tr.can_transition && transitionAction;
             const disabledReason = !authenticated ? "Sign in required" : (!tr.can_transition ? "Deterministic guard failed" : "");
-            return '<div class="transition-row">' +
+            const actionCtrl = trQueued
+              ? '<div style="display:flex;align-items:center;gap:4px;">' + renderQueuedControls(trPending) + "</div>"
+              : '<button type="button" class="sm primary" data-wf-trans="' + idx + '"' +
+                  (canClick ? "" : (' disabled title="' + esc(disabledReason) + '"')) + '>Move</button>';
+            return '<div class="transition-row' + (trQueued ? " is-queued" : "") + '">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
                 '<span class="mono" style="font-size:12px;">' +
                   (trKind ? '<span class="edge-kind-pill kind-' + esc(trKind) + '" style="margin-right:4px;">' + esc(trKind) + '</span>' : "") +
                   esc(tr.label) + ' &rarr; <strong>' + esc(tr.dst) + '</strong>' +
                 '</span>' +
-                '<button type="button" class="sm primary" data-wf-trans="' + idx + '"' +
-                  (canClick ? "" : (' disabled title="' + esc(disabledReason) + '"')) + '>Move</button>' +
+                actionCtrl +
               '</div>' +
               (trDesc ? '<div class="muted" style="font-size:11.5px;">' + esc(trDesc) + '</div>' : "") +
               (guardsHtml ? '<div class="guard-list">' + guardsHtml + '</div>' : "") +
               (failedGuardHints ? '<div class="guard-explain-list">' + failedGuardHints + '</div>' : "") +
+              renderInlineError(trPending) +
             '</div>';
           }).join("") || '<div class="muted" style="font-size:12px;">No outgoing transitions.</div>';
 
@@ -6981,16 +7545,24 @@
               const tkey = u.terminal_key || "";
               const defState = u.suggested_state || "IMPLEMENTING";
               const defNode = nodeById[defState] || null;
-              return '<tr>' +
+              const rowScopeKey = initAction
+                ? pluginActionScopeKey(initAction.plugin_id, initAction.action_id, { ticket: u.ticket })
+                : "";
+              const rowPending = rowScopeKey ? getPendingState(rowScopeKey, serverPendingMap) : null;
+              const rowQueued = Boolean(rowPending && rowPending.phase !== "failed");
+              const actionCell = rowQueued
+                ? renderQueuedControls(rowPending)
+                : (initAction ? '<button type="button" class="sm primary" data-unreg-init="' + idx + '"' + (authenticated ? "" : ' disabled title="Sign in required"') + '>Track</button>' : "");
+              return '<tr class="unreg-row' + (rowQueued ? " is-queued" : "") + '">' +
                 '<td class="mono"><strong>' + esc(u.ticket) + '</strong></td>' +
                 '<td><span class="mono">' + esc(u.group || u.address) + '</span>' + (u.cwd ? '<div class="mono muted" style="font-size:11px;">' + esc(u.cwd) + '</div>' : "") + '</td>' +
                 '<td><span class="status-pill ' + stateClass(st) + '">' + esc(st) + '</span></td>' +
-                '<td><select data-unreg-state="' + idx + '">' + stateOpts.replace('value="' + esc(defState) + '"', 'value="' + esc(defState) + '" selected') + '</select>' +
+                '<td><select data-unreg-state="' + idx + '"' + (rowQueued ? " disabled" : "") + '>' + stateOpts.replace('value="' + esc(defState) + '"', 'value="' + esc(defState) + '" selected') + '</select>' +
                   '<div class="unreg-state-hint" data-unreg-hint="' + idx + '">' + esc((defNode && defNode.description) || "") + '</div></td>' +
-                '<td><div style="display:flex;gap:5px;">' +
+                '<td><div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">' +
                   (tkey ? '<button type="button" class="sm" data-open-terminal="' + esc(tkey) + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>' : "") +
-                  (initAction ? '<button type="button" class="sm primary" data-unreg-init="' + idx + '"' + (authenticated ? "" : ' disabled title="Sign in required"') + '>Track</button>' : "") +
-                '</div></td>' +
+                  actionCell +
+                '</div>' + renderInlineError(rowPending) + '</td>' +
               '</tr>';
             }).join("") +
             '</tbody></table></div></div>'
@@ -7332,7 +7904,7 @@
                 ticket: selectedItem.key,
                 to_state: tr.dst,
                 reason: "Web transition: " + tr.label
-              }, btn);
+              }, btn, { label: "Moving..." });
             });
           });
         }
@@ -7354,7 +7926,7 @@
               const item = unregistered[idx];
               const sel = container.querySelector('[data-unreg-state="' + idx + '"]');
               if (!item || !sel) return;
-              executePluginAction(initAction.plugin_id, initAction.action_id, buildUnregInitPayload(item, sel.value), btn);
+              executePluginAction(initAction.plugin_id, initAction.action_id, buildUnregInitPayload(item, sel.value), btn, { label: "Tracking..." });
             });
           });
 
@@ -7384,6 +7956,7 @@
 
               let queued = 0;
               let failed = 0;
+              const queuedCmdIds = [];
               const actionUrl =
                 "/api/plugins/" + encodeURIComponent(initAction.plugin_id) + "/actions/" + encodeURIComponent(initAction.action_id);
               try {
@@ -7392,8 +7965,21 @@
                     trackAllBtn.textContent = "Tracking " + (i + 1) + "/" + batch.length + "...";
                   }
                   const res = await postJson(actionUrl, batch[i]);
-                  if (res && res.ok) queued += 1;
-                  else failed += 1;
+                  if (res && res.ok) {
+                    queued += 1;
+                    queuedCmdIds.push(res.command_id);
+                    const sk = pluginActionScopeKey(initAction.plugin_id, initAction.action_id, batch[i]);
+                    localPendingActions[sk] = {
+                      scopeKey: sk,
+                      actionLabel: "Tracking...",
+                      commandId: res.command_id,
+                      phase: "queued",
+                      error: "",
+                      startedAt: Date.now()
+                    };
+                  } else {
+                    failed += 1;
+                  }
                 }
                 if (failed === 0 && queued > 0) {
                   showToast("Queued " + queued + " track action(s)", "ok");
@@ -7402,21 +7988,14 @@
                 } else {
                   showToast("Failed to queue track actions", "danger");
                 }
-                if (queued > 0) {
+                rerenderActivePluginView();
+                if (queuedCmdIds.length > 0) {
                   const targetViewId = viewPayload.view_id;
-                  setTimeout(function () {
-                    refresh();
-                    if (activeMainView === targetViewId) {
-                      loadActivePluginView(true);
-                    }
-                  }, 1500);
-                  if (queued > 3) {
-                    setTimeout(function () {
-                      refresh();
-                      if (activeMainView === targetViewId) {
-                        loadActivePluginView(true);
-                      }
-                    }, 3500);
+                  await Promise.all(queuedCmdIds.map(waitForCommand));
+                  renderedPluginView = null;
+                  await refresh();
+                  if (activeMainView === targetViewId) {
+                    await loadActivePluginView(true);
                   }
                 }
               } finally {
@@ -7435,6 +8014,7 @@
             });
           }
         }
+        wireInlineQueueActions(container);
         wireSpaceAndGraphTriggers(container);
       }
 
@@ -7469,15 +8049,21 @@
           sseSource.addEventListener("connected", function () {
             updateLiveBadge(true);
           });
-          sseSource.addEventListener("change", function () {
+          sseSource.addEventListener("change", function (ev) {
             updateLiveBadge(true);
             if (document.visibilityState !== "visible") return;
+            let reason = "";
+            try {
+              const parsed = ev && ev.data ? JSON.parse(ev.data) : null;
+              reason = (parsed && parsed.reason) || "";
+            } catch (e) {}
+            const debounceMs = (hasActivePendingCommands() || reason === "command") ? 120 : 500;
             if (sseDebounceTimer !== null) clearTimeout(sseDebounceTimer);
             sseDebounceTimer = setTimeout(function () {
               sseDebounceTimer = null;
               refresh({ fromSse: true });
               if (selectedTerminalKey) loadScreen();
-            }, 500);
+            }, debounceMs);
           });
           sseSource.onerror = function () {
             updateLiveBadge(false);

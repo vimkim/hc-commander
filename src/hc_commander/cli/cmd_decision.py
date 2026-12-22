@@ -7,6 +7,7 @@ from typing import Any
 
 from hc_commander.config import default_state_dir
 from hc_commander.domain.models import CommanderError, to_jsonable
+from hc_commander.runtime.daemon import wake_daemon
 from hc_commander.store.repo import StateRepo
 
 __all__ = ["register_decision_commands", "dispatch_decision"]
@@ -102,6 +103,7 @@ def dispatch_decision(args: argparse.Namespace) -> tuple[str, Any]:
                     action=queue_action,
                     payload={"decision_id": dec.id, "text": text},
                 )
+            wake_daemon(repo.path.parent)
         return "decision_act", {"queued": True, "command": to_jsonable(queued)}
 
     raise CommanderError("UNKNOWN_COMMAND", f"unhandled decision subcommand '{cmd}'")

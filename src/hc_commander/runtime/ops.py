@@ -574,6 +574,8 @@ def send_target(
     assert final_text is not None
 
     if via_daemon:
+        from hc_commander.runtime.daemon import wake_daemon
+
         cmd = repo.enqueue_command(
             actor=actor,
             terminal_key=target.terminal_key,
@@ -586,6 +588,7 @@ def send_target(
                 "force": force,
             },
         )
+        wake_daemon(repo.path.parent)
         repo.append_audit(
             actor=actor,
             action="send_queued",

@@ -7,6 +7,7 @@ import json
 import os
 import socket
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -17,7 +18,8 @@ from hc_commander.domain.models import CommanderError
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
 from hc_commander.web import pty_ws
-from hc_commander.web.events import _is_visible_event, _visible_state_signature
+from hc_commander.web import server as web_server
+from hc_commander.web.events import WebEventHub, _is_visible_event, _visible_state_signature
 from hc_commander.web.pty_ws import is_same_origin
 from hc_commander.web.server import create_server
 
@@ -264,3 +266,77 @@ def test_original_size_survives_a_size_check_that_still_sees_the_old_size(monkey
 def test_control_follows_a_resize_made_by_another_client(monkeypatch) -> None:
     other = (101, 52)
     assert _bridge_sizes(monkeypatch, [other, other, other], []) == [(200, 120), other]
+
+
+def test_event_hub_fast_polls_db_after_command_notify(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    with StateRepo(state_dir / "state.db"):
+        pass
+
+    hub = WebEventHub(
+        state_dir,
+        idle_poll_interval=10.0,
+        fast_poll_interval=0.05,
+        fast_poll_window=2.0,
+    )
+    hub._started = True
+    watcher = threading.Thread(target=hub._db_watcher, daemon=True)
+    watcher.start()
+    try:
+        seq0 = hub.notify("command")
+        with StateRepo(state_dir / "state.db") as repo:
+            repo.enqueue_command(actor="web", terminal_key="core1:t1", action="pause")
+        started = time.monotonic()
+        _seq1, reason, changed = hub.wait_for_change(seq0, timeout=1.0)
+        elapsed = time.monotonic() - started
+        assert changed is True
+        assert reason == "state"
+        assert elapsed < 0.6
+    finally:
+        hub.stop()
+        watcher.join(timeout=2.0)
+
+
+def test_server_wakes_daemon_on_enqueue_not_on_cancel(web, monkeypatch) -> None:
+    conn, headers, state_dir = web
+    woken: list[Path | None] = []
+    monkeypatch.setattr(web_server, "wake_daemon", lambda sd=None: woken.append(sd) or False)
+
+    with StateRepo(state_dir / "state.db") as repo:
+        dec = repo.upsert_decision(
+            dedupe_key="wake:dec:1",
+            terminal_key="core1:t1",
+            group_key="grp",
+            summary="Need reply",
+            recommendation="Continue",
+        )
+
+    conn.request("POST", "/api/terminals/core1%3At1/pause", body="{}", headers=headers)
+    resp_pause = conn.getresponse()
+    pause_body = json.loads(resp_pause.read().decode("utf-8"))
+    assert resp_pause.status == 200
+    assert pause_body["ok"] is True
+
+    conn.request(
+        "POST",
+        f"/api/decisions/{dec.id}/act",
+        body=json.dumps({"action": "accept_recommended"}),
+        headers=headers,
+    )
+    resp_dec = conn.getresponse()
+    dec_body = json.loads(resp_dec.read().decode("utf-8"))
+    assert resp_dec.status == 200
+    assert dec_body["ok"] is True
+    assert woken == [state_dir, state_dir]
+
+    conn.request(
+        "POST",
+        f"/api/commands/{pause_body['command_id']}/cancel",
+        body="{}",
+        headers=headers,
+    )
+    resp_cancel = conn.getresponse()
+    cancel_body = json.loads(resp_cancel.read().decode("utf-8"))
+    assert resp_cancel.status == 200
+    assert cancel_body["ok"] is True
+    assert woken == [state_dir, state_dir]

@@ -133,6 +133,12 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
         "routeGraphEdges",
         "guard_descriptions",
         "state-guide-panel",
+        "queue-pill",
+        "btn-spinner",
+        "inline-cmd-error",
+        "data-inline-cancel",
+        "startScopedCommand",
+        "pruneResolvedPending",
     ):
         assert marker in index
     assert "—" not in index

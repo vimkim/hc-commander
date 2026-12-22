@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import fcntl
+import os
+import signal
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +28,7 @@ from hc_commander.runtime.daemon import (
     process_pending_commands,
     run_daemon_once,
     run_watcher_tick,
+    wake_daemon,
 )
 from hc_commander.store.repo import StateRepo
 
@@ -915,3 +921,108 @@ def test_daemon_loop_triggers_fast_decide_on_needs_fast_decide(tmp_path: Path, m
     )
     daemon_mod.run_daemon_loop(cfg, PluginRegistry(), state_dir=tmp_path, poll_interval=0.01)
     assert seen == [True, False, True]
+
+
+def test_wake_daemon_in_process_sets_event(tmp_path: Path) -> None:
+    ev = threading.Event()
+    resolved = tmp_path.resolve()
+    with daemon_mod._ACTIVE_WAKE_LOCK:
+        daemon_mod._ACTIVE_WAKE_EVENTS[resolved] = ev
+    try:
+        assert wake_daemon(tmp_path) is True
+        assert ev.is_set() is True
+    finally:
+        with daemon_mod._ACTIVE_WAKE_LOCK:
+            daemon_mod._ACTIVE_WAKE_EVENTS.pop(resolved, None)
+
+
+def test_wake_daemon_ignores_stale_pid_without_active_lock(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "daemon.lock").write_text("999999\n", encoding="utf-8")
+    (tmp_path / "daemon.wake.pid").write_text("999999\n", encoding="utf-8")
+    killed: list[tuple[int, int]] = []
+    monkeypatch.setattr(daemon_mod.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    assert wake_daemon(tmp_path) is False
+    assert killed == []
+
+
+def test_wake_daemon_signals_sigusr1_when_lock_held(tmp_path: Path, monkeypatch) -> None:
+    if not hasattr(signal, "SIGUSR1"):
+        pytest.skip("SIGUSR1 unavailable")
+    lock_path = tmp_path / "daemon.lock"
+    fh = lock_path.open("a+", encoding="utf-8")
+    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        foreign_pid = os.getpid() + 1000
+        (tmp_path / "daemon.wake.pid").write_text(f"{foreign_pid}\n", encoding="utf-8")
+        killed: list[tuple[int, int]] = []
+        monkeypatch.setattr(daemon_mod.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+        assert wake_daemon(tmp_path) is True
+        assert killed == [(foreign_pid, signal.SIGUSR1)]
+    finally:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        fh.close()
+
+
+def test_run_daemon_loop_wakes_immediately_on_wake_daemon(tmp_path: Path, monkeypatch) -> None:
+    db = tmp_path / "state.db"
+    with StateRepo(db):
+        pass
+
+    pass_one_done = threading.Event()
+    stop_events: list[Any] = []
+    passes = 0
+
+    class _Client:
+        core_id = "core1"
+
+        def __init__(self, **_: Any) -> None: ...
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+
+    def _fake_events(*, stop_event: Any, **_: Any):
+        stop_events.append(stop_event)
+        thread = threading.Thread(target=lambda: None)
+        thread.start()
+        return thread
+
+    def _fake_once(client, repo, config, registry, *, last_runs, run_decide):
+        nonlocal passes
+        passes += 1
+        if passes == 1:
+            pass_one_done.set()
+            return {"commands": [], "reconciled": [], "watchers": []}
+        for cmd in repo.list_commands(status="pending"):
+            repo.mark_command(cmd.id, "done")
+        stop_events[0].set()
+        return {"commands": [], "reconciled": [], "watchers": []}
+
+    def _trigger() -> None:
+        assert pass_one_done.wait(timeout=2.0)
+        with StateRepo(db) as repo:
+            repo.enqueue_command(actor="web", terminal_key="core1:t1", action="pause")
+        assert wake_daemon(tmp_path) is True
+
+    monkeypatch.setattr(daemon_mod, "HcClient", _Client)
+    monkeypatch.setattr(daemon_mod, "_start_event_thread", _fake_events)
+    monkeypatch.setattr(daemon_mod, "run_daemon_once", _fake_once)
+
+    trigger_thread = threading.Thread(target=_trigger, daemon=True)
+    trigger_thread.start()
+    started = time.monotonic()
+    daemon_mod.run_daemon_loop(
+        CommanderConfig(),
+        PluginRegistry(),
+        state_dir=tmp_path,
+        poll_interval=30.0,
+    )
+    elapsed = time.monotonic() - started
+    trigger_thread.join(timeout=2.0)
+
+    assert passes == 2
+    assert elapsed < 2.0
+    assert not (tmp_path / "daemon.wake.pid").exists()
+    with StateRepo(db, readonly=True) as repo:
+        cmds = repo.list_commands(limit=5)
+        assert len(cmds) == 1 and cmds[0].status == "done"

@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -102,16 +103,24 @@ class WebEventHub:
         *,
         session: str | None = None,
         socket_path: str | None = None,
+        idle_poll_interval: float = 1.0,
+        fast_poll_interval: float = 0.15,
+        fast_poll_window: float = 10.0,
     ) -> None:
         self.state_dir = state_dir
         self.session = session
         self.socket_path = socket_path
+        self._idle_poll_interval = idle_poll_interval
+        self._fast_poll_interval = fast_poll_interval
+        self._fast_poll_window = fast_poll_window
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
         self._seq = 0
         self._last_reason = "init"
         self._started = False
         self._stop = threading.Event()
+        self._db_wake = threading.Event()
+        self._fast_poll_until = 0.0
         self._threads: list[threading.Thread] = []
 
     @property
@@ -120,6 +129,13 @@ class WebEventHub:
             return self._seq
 
     def notify(self, reason: str) -> int:
+        if reason == "command":
+            with self._lock:
+                self._fast_poll_until = max(
+                    self._fast_poll_until,
+                    time.monotonic() + self._fast_poll_window,
+                )
+            self._db_wake.set()
         with self._lock:
             self._seq += 1
             self._last_reason = reason
@@ -145,13 +161,25 @@ class WebEventHub:
 
     def stop(self) -> None:
         self._stop.set()
+        self._db_wake.set()
         with self._cond:
             self._cond.notify_all()
 
     def _db_watcher(self) -> None:
         last_stat = _stat_signature(self.state_dir)
         last_sig = _visible_state_signature(self.state_dir)
-        while not self._stop.wait(1.0):
+        while not self._stop.is_set():
+            with self._lock:
+                fast_until = self._fast_poll_until
+            wait_s = (
+                self._fast_poll_interval
+                if time.monotonic() < fast_until
+                else self._idle_poll_interval
+            )
+            self._db_wake.wait(wait_s)
+            self._db_wake.clear()
+            if self._stop.is_set():
+                break
             cur_stat = _stat_signature(self.state_dir)
             if cur_stat == last_stat:
                 continue

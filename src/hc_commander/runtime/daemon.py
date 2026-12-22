@@ -46,6 +46,7 @@ __all__ = [
     "WatcherContext",
     "PluginActionContext",
     "acquire_daemon_lock",
+    "wake_daemon",
     "process_pending_commands",
     "reconcile_terminal_activity",
     "run_watcher_tick",
@@ -54,6 +55,53 @@ __all__ = [
     "get_auto_status",
     "evaluate_doctor",
 ]
+
+_ACTIVE_WAKE_LOCK = threading.Lock()
+_ACTIVE_WAKE_EVENTS: dict[Path, threading.Event] = {}
+
+
+def wake_daemon(state_dir: Path | None = None) -> bool:
+    """Wake a running daemon loop so newly queued commands run without waiting for poll_interval."""
+    resolved = (state_dir if state_dir is not None else default_state_dir()).resolve()
+    with _ACTIVE_WAKE_LOCK:
+        in_proc = _ACTIVE_WAKE_EVENTS.get(resolved)
+    if in_proc is not None:
+        in_proc.set()
+        return True
+
+    if not hasattr(signal, "SIGUSR1"):
+        return False
+
+    lock_path = resolved / "daemon.lock"
+    wake_pid_path = resolved / "daemon.wake.pid"
+    if not lock_path.exists() or not wake_pid_path.exists():
+        return False
+
+    try:
+        with lock_path.open("rb") as fh:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                return False
+    except OSError:
+        return False
+
+    try:
+        pid = int(wake_pid_path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+
+    if pid <= 0 or pid == os.getpid():
+        return False
+
+    try:
+        os.kill(pid, signal.SIGUSR1)
+    except OSError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -1185,8 +1233,10 @@ def run_daemon_loop(
 ) -> dict[str, Any]:
     """Run the persistent daemon loop or a single `--once` pass under daemon.lock."""
     resolved_state = state_dir if state_dir is not None else default_state_dir()
+    resolved_key = resolved_state.resolve()
     lock_fh = acquire_daemon_lock(resolved_state)
     db_path = resolved_state / "state.db"
+    wake_pid_path = resolved_state / "daemon.wake.pid"
 
     stop_event = threading.Event()
     wake_event = threading.Event()
@@ -1200,13 +1250,33 @@ def run_daemon_loop(
         if signal_count == 1:
             os.write(2, f"hcc daemon received signal {signum}, stopping\n".encode())
 
+    def _on_wake(_signum: int, _frame: Any) -> None:
+        wake_event.set()
+
+    is_main_thread = threading.current_thread() is threading.main_thread()
     prev_term = signal.getsignal(signal.SIGTERM)
     prev_int = signal.getsignal(signal.SIGINT)
-    if threading.current_thread() is threading.main_thread():
+    prev_usr1: Any = None
+    usr1_installed = False
+    wake_registered = False
+    wake_pid_written = False
+    if is_main_thread:
         signal.signal(signal.SIGTERM, _on_signal)
         signal.signal(signal.SIGINT, _on_signal)
+        if not once and hasattr(signal, "SIGUSR1"):
+            prev_usr1 = signal.getsignal(signal.SIGUSR1)
+            signal.signal(signal.SIGUSR1, _on_wake)
+            usr1_installed = True
 
     try:
+        if not once:
+            with _ACTIVE_WAKE_LOCK:
+                _ACTIVE_WAKE_EVENTS[resolved_key] = wake_event
+            wake_registered = True
+            if usr1_installed:
+                wake_pid_path.write_text(f"{os.getpid()}\n", encoding="utf-8")
+                wake_pid_written = True
+
         with StateRepo(db_path) as repo:
             repo.set_meta("daemon_pid", str(os.getpid()))
             repo.set_meta("daemon_started_at", utc_now_iso())
@@ -1263,6 +1333,7 @@ def run_daemon_loop(
 
             try:
                 while not stop_event.is_set():
+                    wake_event.clear()
                     _drain_decide_result()
                     enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
                     watch_only = repo.get_meta("watch_only", "0") == "1"
@@ -1338,11 +1409,13 @@ def run_daemon_loop(
                             message = exc.message if is_domain else f"{type(exc).__name__}: {exc}"
                             repo.set_meta("last_error", message)
 
-                    wait_s = poll_interval
-                    if pending_fast_decide_at is not None:
-                        wait_s = min(poll_interval, max(0.2, pending_fast_decide_at - time.time()))
-                    wake_event.wait(wait_s)
-                    wake_event.clear()
+                    if not stop_event.is_set():
+                        wait_s = poll_interval
+                        if pending_fast_decide_at is not None:
+                            wait_s = min(
+                                poll_interval, max(0.2, pending_fast_decide_at - time.time())
+                            )
+                        wake_event.wait(wait_s)
             finally:
                 stop_event.set()
                 evt_thread.join(timeout=2.0)
@@ -1351,7 +1424,15 @@ def run_daemon_loop(
                 repo.set_meta("daemon_pid", "")
             return {"stopped": True}
     finally:
-        if threading.current_thread() is threading.main_thread():
+        if wake_registered:
+            with _ACTIVE_WAKE_LOCK:
+                if _ACTIVE_WAKE_EVENTS.get(resolved_key) is wake_event:
+                    _ACTIVE_WAKE_EVENTS.pop(resolved_key, None)
+        if wake_pid_written:
+            wake_pid_path.unlink(missing_ok=True)
+        if usr1_installed:
+            signal.signal(signal.SIGUSR1, prev_usr1)
+        if is_main_thread:
             signal.signal(signal.SIGTERM, prev_term)
             signal.signal(signal.SIGINT, prev_int)
         try:

@@ -29,6 +29,7 @@ from hc_commander.config import (
 from hc_commander.domain.models import EXIT_OK, EXIT_SIGINT, CommanderError
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.loader import load_plugins
+from hc_commander.runtime.daemon import wake_daemon
 from hc_commander.store.repo import StateRepo
 from hc_commander.web.auth import (
     SESSION_COOKIE_NAME,
@@ -231,7 +232,9 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
-        def _notify_change(self, reason: str = "command") -> None:
+        def _notify_change(self, reason: str = "command", *, wake: bool = False) -> None:
+            if wake:
+                wake_daemon(ctx.state_dir)
             if ctx.event_hub is not None:
                 ctx.event_hub.notify(reason)
 
@@ -857,7 +860,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         action="auto_mode",
                         payload={"mode": mode},
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status, "mode": mode},
@@ -910,7 +913,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         action="spawn",
                         payload=spawn_payload,
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -944,7 +947,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                             "params": body,
                         },
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -1031,7 +1034,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                                 "operator_direct": True,
                             },
                         )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -1065,7 +1068,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         action="send",
                         payload={"text": text, "force": force, "operator_direct": True},
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -1112,7 +1115,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         action="keys",
                         payload={"keys": cleaned_keys},
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -1130,7 +1133,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         action="pause",
                         payload={"reason": reason},
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -1147,7 +1150,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         action="resume",
                         payload={},
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -1168,7 +1171,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         action="close",
                         payload={"force": force},
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -1188,7 +1191,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         action="interrupt",
                         payload={},
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {"ok": True, "command_id": cmd.id, "status": cmd.status},
@@ -1270,7 +1273,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                             "operator_direct": True,
                         },
                     )
-                self._notify_change("command")
+                self._notify_change("command", wake=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {
