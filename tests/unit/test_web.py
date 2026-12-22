@@ -1365,3 +1365,33 @@ def test_web_plugin_views_and_plugin_action_routes(tmp_path: Path) -> None:
         "renderStateGraphView",
     ):
         assert marker in index_html
+
+
+def test_index_html_close_terminal_modal_protection() -> None:
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    # Old in-place double-click arming pattern must not be present.
+    assert "closeArmedKey" not in index_html
+
+    # Drawer hide button is separated from terminal termination.
+    assert 'id="screen-close-btn"' in index_html
+    assert ">Hide</button>" in index_html
+    assert 'id="screen-close-term-btn"' in index_html
+    assert 'class="sm danger-btn" id="screen-close-term-btn"' in index_html
+    assert ">Terminate</button>" in index_html
+
+    # Tiered confirmation modal elements and helpers exist.
+    for marker in (
+        'id="close-term-modal"',
+        'id="close-term-backdrop"',
+        'id="close-term-form"',
+        'id="close-term-confirm-input"',
+        'id="close-term-confirm-btn"',
+        'id="close-term-cancel-btn"',
+        "function isHighRiskClose",
+        "function openCloseModal",
+        "function closeCloseModal",
+    ):
+        assert marker in index_html

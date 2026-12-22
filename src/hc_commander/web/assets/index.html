@@ -1282,9 +1282,72 @@
       color: var(--danger);
       background: var(--danger-soft);
     }
-    button.danger-btn:hover {
+    button.danger-btn:hover:not(:disabled) {
       background: var(--danger);
       color: #fff;
+    }
+    .action-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--line-strong);
+      margin: 0 2px;
+      display: inline-block;
+    }
+    .close-modal-warn {
+      padding: 9px 11px;
+      margin-bottom: 12px;
+      border: 1px solid var(--danger);
+      border-left-width: 3px;
+      background: var(--danger-soft);
+      border-radius: 3px;
+      font-size: 12.5px;
+      color: var(--ink-strong);
+    }
+    .close-modal-meta {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      background: var(--recessed);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      font-size: 12.5px;
+      align-items: center;
+    }
+    .close-modal-meta dt {
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .close-modal-meta dd {
+      margin: 0;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .close-modal-guard {
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: var(--warn-soft);
+      border: 1px solid var(--warn);
+      border-radius: 3px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--ink-strong);
+    }
+    .close-modal-guard input {
+      width: 100%;
+    }
+    .close-modal-token {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      color: var(--ink-strong);
+      user-select: all;
     }
 
     /* Spawn Modal */
@@ -1712,7 +1775,7 @@
           <button id="screen-pty-fit-btn" type="button" class="sm" style="display:none" title="Resize the real terminal to this window. Everyone attached to it sees the new size.">Fit to window</button>
           <button id="screen-pty-reconnect-btn" type="button" class="sm" style="display:none">Reconnect</button>
           <button id="screen-wide-btn" type="button" class="sm">Wide</button>
-          <button id="screen-close-btn" type="button" class="sm">Close</button>
+          <button id="screen-close-btn" type="button" class="sm" title="Hide viewer panel" aria-label="Hide viewer panel">Hide</button>
         </div>
       </div>
       <div id="screen-mode-hint" class="screen-mode-hint"></div>
@@ -1804,6 +1867,40 @@
     </form>
   </div>
 
+  <div class="modal-backdrop" id="close-term-backdrop"></div>
+  <div class="modal-panel" id="close-term-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="close-term-title">
+    <div class="modal-head">
+      <h2 id="close-term-title">Terminate terminal</h2>
+      <button type="button" class="sm" id="close-term-dismiss-btn" aria-label="Cancel">&times;</button>
+    </div>
+    <div class="close-modal-warn">
+      This queues a <code>close</code> command that kills the process and removes the terminal and its screen history. Registered CloseGates still run and will hold the close if checks fail.
+    </div>
+    <dl class="close-modal-meta">
+      <dt>Terminal</dt>
+      <dd class="mono" id="close-term-target">-</dd>
+      <dt>Group</dt>
+      <dd id="close-term-group">-</dd>
+      <dt>Status</dt>
+      <dd><span id="close-term-status" class="status-pill">-</span><span id="close-term-paused" class="muted"></span></dd>
+      <dt>Working dir</dt>
+      <dd class="mono" id="close-term-cwd">-</dd>
+      <dt>Open decisions</dt>
+      <dd id="close-term-decisions">0</dd>
+    </dl>
+    <form id="close-term-form">
+      <div class="close-modal-guard" id="close-term-guard-box" style="display:none">
+        <div id="close-term-guard-reason"></div>
+        <label for="close-term-confirm-input">Type <code class="close-modal-token" id="close-term-expected-token"></code> to confirm termination:</label>
+        <input type="text" id="close-term-confirm-input" autocomplete="off" spellcheck="false" placeholder="Enter terminal name">
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="close-term-cancel-btn">Cancel</button>
+        <button type="submit" id="close-term-confirm-btn" class="danger-btn">Terminate terminal</button>
+      </div>
+    </form>
+  </div>
+
   <nav class="mobile-nav" id="mobile-nav" aria-label="Quick navigation">
     <button type="button" data-scroll-section="decisions-section">Decisions <span class="mnav-badge" id="mnav-dec">0</span></button>
     <button type="button" data-scroll-section="terminals-section">Terminals <span class="mnav-badge" id="mnav-attn">0</span></button>
@@ -1832,7 +1929,7 @@
 
       let selectedTerminalKey = null;
       let selectedTerminalGroup = null;
-      let closeArmedKey = null;
+      let closeModalTarget = null;
       let screenTimer = null;
       let screenRequest = null;
       let screenReadFailed = false;
@@ -2217,6 +2314,102 @@
         renderPtyBanner();
       }
 
+      function isHighRiskClose(t) {
+        if (!t) return true;
+        if ((t.open_decisions || 0) > 0) return true;
+        const st = String(t.effective_status || t.state || "").toLowerCase();
+        return st !== "finished" && st !== "done" && st !== "idle";
+      }
+
+      function closeRiskReasons(t) {
+        if (!t) {
+          return "Live terminal state is unavailable; confirm the terminal name to proceed.";
+        }
+        const reasons = [];
+        const st = String(t.effective_status || t.state || "unknown");
+        const stLower = st.toLowerCase();
+        if (stLower !== "finished" && stLower !== "done" && stLower !== "idle") {
+          reasons.push("status is " + st);
+        }
+        const openDec = Number(t.open_decisions || 0);
+        if (openDec > 0) {
+          reasons.push("it has " + openDec + " open decision" + (openDec === 1 ? "" : "s"));
+        }
+        if (!reasons.length) return "";
+        return "High-risk termination: " + reasons.join(" and ") + ".";
+      }
+
+      function resolveCloseConfirmToken(t, terminalKey) {
+        return (t && (t.name || t.address)) || stripCorePrefix(terminalKey);
+      }
+
+      function openCloseModal(terminalKey) {
+        if (!terminalKey) return;
+        const t = latestTerminalByKey[terminalKey] || null;
+        const expectedGroup = (t && t.group) || selectedTerminalGroup || null;
+        const confirmToken = resolveCloseConfirmToken(t, terminalKey);
+        const highRisk = isHighRiskClose(t);
+        closeModalTarget = {
+          terminalKey: terminalKey,
+          expectedGroup: expectedGroup,
+          confirmToken: confirmToken,
+          highRisk: highRisk,
+          submitting: false
+        };
+
+        const addrLabel = (t && t.address) || stripCorePrefix(terminalKey);
+        const targetLabel = t && t.name && t.name !== addrLabel
+          ? t.name + " (" + addrLabel + ")"
+          : addrLabel;
+        document.getElementById("close-term-target").textContent = targetLabel;
+        document.getElementById("close-term-group").textContent = expectedGroup || "-";
+
+        const st = (t && (t.effective_status || t.state)) || "unknown";
+        const statusEl = document.getElementById("close-term-status");
+        statusEl.textContent = st;
+        statusEl.className = "status-pill " + stateClass(st);
+        document.getElementById("close-term-paused").textContent =
+          t && t.paused ? " (paused: " + (t.pause_reason || "manual") + ")" : "";
+
+        document.getElementById("close-term-cwd").textContent = (t && t.cwd) || "-";
+
+        const openDec = Number((t && t.open_decisions) || 0);
+        const decEl = document.getElementById("close-term-decisions");
+        decEl.textContent = String(openDec);
+        decEl.className = openDec > 0 ? "state-warn" : "";
+
+        const guardBox = document.getElementById("close-term-guard-box");
+        const confirmInput = document.getElementById("close-term-confirm-input");
+        const confirmBtn = document.getElementById("close-term-confirm-btn");
+        confirmBtn.textContent = "Terminate terminal";
+        confirmInput.value = "";
+
+        if (highRisk) {
+          document.getElementById("close-term-guard-reason").textContent = closeRiskReasons(t);
+          document.getElementById("close-term-expected-token").textContent = confirmToken;
+          confirmInput.placeholder = confirmToken;
+          guardBox.style.display = "flex";
+          confirmBtn.disabled = true;
+        } else {
+          guardBox.style.display = "none";
+          confirmBtn.disabled = false;
+        }
+
+        document.getElementById("close-term-backdrop").classList.add("active");
+        document.getElementById("close-term-modal").style.display = "block";
+        document.getElementById("close-term-cancel-btn").focus();
+      }
+
+      function closeCloseModal() {
+        closeModalTarget = null;
+        document.getElementById("close-term-backdrop").classList.remove("active");
+        document.getElementById("close-term-modal").style.display = "none";
+        document.getElementById("close-term-confirm-input").value = "";
+        const confirmBtn = document.getElementById("close-term-confirm-btn");
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = "Terminate terminal";
+      }
+
       function renderScreenTerminalActions() {
         const box = document.getElementById("screen-term-actions");
         if (!selectedTerminalKey) {
@@ -2232,10 +2425,9 @@
           ? '<button type="button" class="sm" id="screen-resume-btn">Resume</button>'
           : '<button type="button" class="sm" id="screen-pause-btn">Pause</button>';
         const interruptBtnHtml = '<button type="button" class="sm" id="screen-interrupt-btn">Stop</button>';
-        const isArmed = closeArmedKey === selectedTerminalKey;
-        const closeBtnHtml = isArmed
-          ? '<button type="button" class="sm danger-btn" id="screen-close-confirm-btn">Confirm close</button>'
-          : '<button type="button" class="sm" id="screen-close-term-btn">Close term</button>';
+        const closeBtnHtml =
+          '<span class="action-divider" aria-hidden="true"></span>' +
+          '<button type="button" class="sm danger-btn" id="screen-close-term-btn" title="Kill and remove this terminal (requires confirmation)">Terminate</button>';
 
         if (!replaceHtml(box, pauseBtnHtml + interruptBtnHtml + closeBtnHtml)) return;
 
@@ -2273,27 +2465,10 @@
           }
         });
 
-        const armBtn = document.getElementById("screen-close-term-btn");
-        if (armBtn) {
-          armBtn.addEventListener("click", function () {
-            closeArmedKey = selectedTerminalKey;
-            renderScreenTerminalActions();
-          });
-        }
-        const confirmBtn = document.getElementById("screen-close-confirm-btn");
-        if (confirmBtn) {
-          confirmBtn.addEventListener("click", async function () {
-            closeArmedKey = null;
-            const payload = {};
-            if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
-            const res = await postJson(
-              "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/close",
-              payload
-            );
-            if (res && res.ok) {
-              trackDrawerCommand(res.command_id, "Close");
-              renderScreenTerminalActions();
-            }
+        const termBtn = document.getElementById("screen-close-term-btn");
+        if (termBtn) {
+          termBtn.addEventListener("click", function () {
+            openCloseModal(selectedTerminalKey);
           });
         }
       }
@@ -2654,7 +2829,7 @@
         const resolvedGroup = group || (live && live.group) || "";
         selectedTerminalKey = terminalKey;
         selectedTerminalGroup = resolvedGroup || null;
-        closeArmedKey = null;
+        closeCloseModal();
         screenFollowBottom = true;
         document.getElementById("screen-panel").style.display = "flex";
         document.getElementById("screen-backdrop").classList.add("active");
@@ -2676,7 +2851,7 @@
         screenMode = "snapshot";
         selectedTerminalKey = null;
         selectedTerminalGroup = null;
-        closeArmedKey = null;
+        closeCloseModal();
         stopScreenTimer();
         document.getElementById("screen-panel").style.display = "none";
         document.getElementById("screen-backdrop").classList.remove("active");
@@ -3445,6 +3620,47 @@
         }
       });
 
+      document.getElementById("close-term-dismiss-btn").addEventListener("click", closeCloseModal);
+      document.getElementById("close-term-cancel-btn").addEventListener("click", closeCloseModal);
+      document.getElementById("close-term-backdrop").addEventListener("click", closeCloseModal);
+      document.getElementById("close-term-confirm-input").addEventListener("input", function (ev) {
+        if (!closeModalTarget || !closeModalTarget.highRisk || closeModalTarget.submitting) return;
+        const matches = ev.target.value.trim() === closeModalTarget.confirmToken;
+        document.getElementById("close-term-confirm-btn").disabled = !matches;
+      });
+      document.getElementById("close-term-form").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        if (!closeModalTarget || closeModalTarget.submitting) return;
+        const confirmInput = document.getElementById("close-term-confirm-input");
+        if (closeModalTarget.highRisk && confirmInput.value.trim() !== closeModalTarget.confirmToken) {
+          return;
+        }
+        const target = closeModalTarget;
+        target.submitting = true;
+        const confirmBtn = document.getElementById("close-term-confirm-btn");
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = "Queueing...";
+        const payload = {};
+        if (target.expectedGroup) payload.expected_group = target.expectedGroup;
+        const res = await postJson(
+          "/api/terminals/" + encodeURIComponent(target.terminalKey) + "/close",
+          payload
+        );
+        if (res && res.ok) {
+          closeCloseModal();
+          trackDrawerCommand(res.command_id, "Close");
+          renderScreenTerminalActions();
+          return;
+        }
+        if (closeModalTarget === target) {
+          target.submitting = false;
+          confirmBtn.textContent = "Terminate terminal";
+          confirmBtn.disabled = target.highRisk
+            ? confirmInput.value.trim() !== target.confirmToken
+            : false;
+        }
+      });
+
       document.getElementById("auto-mode-select").addEventListener("change", async function (ev) {
         const mode = ev.target.value;
         const res = await postJson("/api/auto/mode", { mode: mode });
@@ -3465,7 +3681,18 @@
       });
 
       document.addEventListener("keydown", function (ev) {
-        if (ev.key === "Escape" && selectedTerminalKey) {
+        if (ev.key !== "Escape") return;
+        const closeModal = document.getElementById("close-term-modal");
+        if (closeModal && closeModal.style.display !== "none") {
+          closeCloseModal();
+          return;
+        }
+        const spawnModal = document.getElementById("spawn-modal");
+        if (spawnModal && spawnModal.style.display !== "none") {
+          closeSpawnModal();
+          return;
+        }
+        if (selectedTerminalKey) {
           const active = document.activeElement;
           const isEditingReply = active && active.hasAttribute && active.hasAttribute("data-reply-input");
           if (!isEditingReply) {
