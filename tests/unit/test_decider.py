@@ -15,11 +15,15 @@ from hc_commander.domain.models import (
     SignalBatch,
     SignalEntry,
     Target,
+    TriageHint,
+    TriageVerdict,
     WaitState,
 )
 from hc_commander.plugins.api import PluginRegistry
+from hc_commander.runtime.check import run_check
 from hc_commander.runtime.decider import (
     archive_stale_decisions,
+    collect_global_policy_fragments,
     reconcile_terminal_activity,
     run_decide_cycle,
     run_decision_reminders,
@@ -684,3 +688,94 @@ def test_run_decision_reminders_active_hours_and_milestones(tmp_path: Path) -> N
 
         # Subsequent tick -> no duplicate reminders.
         assert run_decision_reminders(repo, cfg, reg, now=active_dt + timedelta(minutes=10)) == []
+
+
+def test_global_policy_fragments_do_not_leak_first_target(tmp_path: Path) -> None:
+    class _LeakCheckGuard:
+        guard_id = "test:leak_check"
+
+        def prompt_fragments(self, target: Target, signals) -> list[str]:
+            if target.address:
+                return [f"LEAKED:{target.address}"]
+            return ["GLOBAL_ONLY"]
+
+        def evaluate_action(self, target, *, text: str, action: str, signals) -> GuardDecision:
+            return GuardDecision("allow", self.guard_id, "")
+
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    reg.register_policy_guard(_LeakCheckGuard())
+    frags, warnings = collect_global_policy_fragments(cfg, reg)
+    assert warnings == []
+    assert frags == ["GLOBAL_ONLY"]
+
+    client = _FakeClient([_target("t1", status="done", turn=1)], screen="done >")
+    with StateRepo(tmp_path / "state.db") as repo:
+        res_decide = run_decide_cycle(client, repo, cfg, reg, dry_run=True)
+        assert "GLOBAL_ONLY" in res_decide["prompt"]
+        assert "LEAKED:t1" not in res_decide["prompt"]
+
+        res_check = run_check(client, repo, cfg, reg, dry_run=True)
+        assert "GLOBAL_ONLY" in res_check["prompt"]
+        assert "LEAKED:t1" not in res_check["prompt"]
+
+
+def test_triage_hint_skips_non_urgent_and_never_skips_blocked(tmp_path: Path) -> None:
+    class _HintGuard:
+        guard_id = "test:hint"
+
+        def triage_hint(self, target: Target, signals) -> TriageHint | None:
+            return TriageHint(
+                skip=True,
+                reason="test:auto_wait",
+                verdict=TriageVerdict(
+                    kind="wait_external",
+                    summary="Waiting on external job",
+                    category="test_wait",
+                ),
+            )
+
+        def evaluate_action(self, target, *, text: str, action: str, signals) -> GuardDecision:
+            return GuardDecision("allow", self.guard_id, "")
+
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    reg.register_policy_guard(_HintGuard())
+
+    idle_target = _target("t_idle", status="done", turn=1)
+    blocked_target = _target("t_blk", status="blocked", turn=1)
+    client = _FakeClient([idle_target, blocked_target], screen="ready >")
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        calls = 0
+
+        def _llm(_prompt: str) -> str:
+            nonlocal calls
+            calls += 1
+            return json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t_blk",
+                            "action": "escalate",
+                            "summary": "Blocked needs human",
+                        }
+                    ]
+                }
+            )
+
+        res = run_decide_cycle(client, repo, cfg, reg, llm_invoker=_llm)
+        assert calls == 1
+        assert res["candidate_count"] == 1
+        assert {"terminal_key": "core1:t_idle", "reason": "test:auto_wait"} in res["skipped"]
+        idle_row = repo.get_terminal("core1:t_idle")
+        assert idle_row is not None and idle_row["triage_json"] is not None
+        assert json.loads(idle_row["triage_json"])["kind"] == "wait_external"
+        assert res["outcomes"][0]["terminal_key"] == "core1:t_blk"
+        assert "elapsed_ms" in res
+        audit = repo.list_audit(limit=5)
+        decide_rows = [a for a in audit if a["action"] == "decide_cycle"]
+        assert len(decide_rows) == 1
+        assert decide_rows[0]["outcome"] == "ok"
+        assert decide_rows[0]["detail"]["launcher"] == "custom"
+        assert decide_rows[0]["detail"]["candidate_count"] == 1

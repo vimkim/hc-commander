@@ -10,7 +10,7 @@ import shutil
 import signal
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,7 @@ from hc_commander.domain.models import (
 )
 from hc_commander.domain.policy import evaluate_guards
 from hc_commander.plugins.api import PluginRegistry
-from hc_commander.plugins.builtins import resolve_script_llm_spec
+from hc_commander.plugins.builtins import resolve_script_llm_candidates
 from hc_commander.runtime.decider import (
     reconcile_terminal_activity,
     run_decide_cycle,
@@ -1130,6 +1130,49 @@ def _start_event_thread(
     return thread
 
 
+def _start_decide_thread(
+    *,
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    session: str | None,
+    socket_path: str | None,
+    db_path: Path,
+    stop_event: threading.Event,
+    wake_event: threading.Event,
+    on_finish: Callable[[bool, str], None],
+) -> threading.Thread:
+    def _worker() -> None:
+        ok = False
+        err_msg = ""
+        try:
+            with (
+                HcClient(session=session, socket_path=socket_path) as decide_client,
+                StateRepo(db_path) as decide_repo,
+            ):
+                run_decide_cycle(
+                    decide_client,
+                    decide_repo,
+                    config,
+                    registry,
+                    cancel_event=stop_event,
+                )
+            ok = True
+        except Exception as exc:
+            if not stop_event.is_set():
+                is_domain = isinstance(exc, CommanderError)
+                if is_domain and exc.code == "LLM_CANCELLED":
+                    ok = True
+                else:
+                    err_msg = exc.message if is_domain else f"{type(exc).__name__}: {exc}"
+        finally:
+            on_finish(ok, err_msg)
+            wake_event.set()
+
+    thread = threading.Thread(target=_worker, name="hcc-decider", daemon=True)
+    thread.start()
+    return thread
+
+
 def run_daemon_loop(
     config: CommanderConfig,
     registry: PluginRegistry,
@@ -1192,11 +1235,39 @@ def run_daemon_loop(
             last_decide_epoch = 0.0
             decide_failed = False
             pending_fast_decide_at: float | None = None
+            decide_lock = threading.Lock()
+            decide_thread: threading.Thread | None = None
+            pending_decide_result: tuple[bool, str] | None = None
+
+            def _on_decide_finish(ok: bool, err_msg: str) -> None:
+                nonlocal pending_decide_result
+                with decide_lock:
+                    pending_decide_result = (ok, err_msg)
+
+            def _drain_decide_result() -> None:
+                nonlocal decide_failed, decide_thread, pending_decide_result
+                with decide_lock:
+                    res = pending_decide_result
+                    pending_decide_result = None
+                if res is not None:
+                    ok, err_msg = res
+                    if ok:
+                        decide_failed = False
+                        if repo.get_meta("last_error", ""):
+                            repo.set_meta("last_error", "")
+                    elif not stop_event.is_set():
+                        decide_failed = True
+                        repo.set_meta("last_error", err_msg)
+                if decide_thread is not None and not decide_thread.is_alive():
+                    decide_thread = None
+
             try:
                 while not stop_event.is_set():
+                    _drain_decide_result()
                     enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
                     watch_only = repo.get_meta("watch_only", "0") == "1"
                     now_epoch = time.time()
+                    decide_busy = decide_thread is not None and decide_thread.is_alive()
                     interval_due = (
                         now_epoch - last_decide_epoch
                     ) >= config.core.decide_interval_seconds
@@ -1205,28 +1276,43 @@ def run_daemon_loop(
                         and now_epoch >= pending_fast_decide_at
                         and not decide_failed
                     )
-                    should_decide = enabled and not watch_only and (interval_due or fast_due)
+                    should_decide = (
+                        enabled
+                        and not watch_only
+                        and not decide_busy
+                        and (interval_due or fast_due)
+                    )
+                    if should_decide:
+                        # Count the attempt, not the success, so a failing LLM waits
+                        # for the next interval instead of being called every tick.
+                        last_decide_epoch = now_epoch
+                        decide_failed = True
+                        pending_fast_decide_at = None
+                        decide_thread = _start_decide_thread(
+                            config=config,
+                            registry=registry,
+                            session=session,
+                            socket_path=socket_path,
+                            db_path=db_path,
+                            stop_event=stop_event,
+                            wake_event=wake_event,
+                            on_finish=_on_decide_finish,
+                        )
                     try:
                         with HcClient(session=session, socket_path=socket_path) as client:
                             repo.set_meta("hc_connected", "1")
-                            if should_decide:
-                                # Count the attempt, not the success, so a failing LLM waits
-                                # for the next interval instead of being called every tick.
-                                last_decide_epoch = now_epoch
-                                decide_failed = True
-                                pending_fast_decide_at = None
                             once_res = run_daemon_once(
                                 client,
                                 repo,
                                 config,
                                 registry,
                                 last_runs=last_runs,
-                                run_decide=should_decide,
+                                run_decide=False,
                             )
-                        if should_decide:
-                            decide_failed = False
-                        elif (
-                            enabled
+                        _drain_decide_result()
+                        if (
+                            not should_decide
+                            and enabled
                             and not watch_only
                             and not decide_failed
                             and isinstance(once_res, dict)
@@ -1260,6 +1346,8 @@ def run_daemon_loop(
             finally:
                 stop_event.set()
                 evt_thread.join(timeout=2.0)
+                if decide_thread is not None and decide_thread.is_alive():
+                    decide_thread.join(timeout=5.0)
                 repo.set_meta("daemon_pid", "")
             return {"stopped": True}
     finally:
@@ -1383,16 +1471,21 @@ def evaluate_doctor(
         }
     )
 
-    # 4. script-mode LLM launcher
+    # 4. script-mode LLM launcher (primary + fallbacks)
     try:
-        spec = resolve_script_llm_spec(config, config.llm.decider_launcher)
-        found = shutil.which(spec.executable) is not None
+        candidates = resolve_script_llm_candidates(config, config.llm.decider_launcher)
+        installed = [c for c in candidates if shutil.which(c.executable) is not None]
+        primary = candidates[0]
+        parts = [
+            f"{c.name} ({c.executable})"
+            + ("" if shutil.which(c.executable) is not None else " [missing]")
+            for c in candidates
+        ]
         checks.append(
             {
                 "name": "llm_launcher",
-                "ok": found,
-                "detail": f"{spec.name} ({spec.executable})"
-                + ("" if found else " not found on PATH"),
+                "ok": len(installed) > 0,
+                "detail": f"primary={primary.name}; chain: {', '.join(parts)}",
             }
         )
     except CommanderError as exc:

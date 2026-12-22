@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Any
 
-from hc_commander.config import CommanderConfig, load_policy_fragments
+from hc_commander.config import CommanderConfig
 from hc_commander.domain.models import Target, to_jsonable
 from hc_commander.domain.triage import (
     CHECK_RESPONSE_SCHEMA,
@@ -18,7 +18,8 @@ from hc_commander.domain.triage import (
     should_skip_triage,
 )
 from hc_commander.plugins.api import PluginRegistry
-from hc_commander.plugins.builtins import invoke_script_llm, resolve_script_llm_spec
+from hc_commander.plugins.builtins import invoke_script_llm_with_fallback
+from hc_commander.runtime.decider import collect_global_policy_fragments, evaluate_triage_hints
 from hc_commander.runtime.ops import collect_signals
 from hc_commander.store.repo import StateRepo
 from hc_commander.transport.hc_client import HcClient
@@ -143,14 +144,8 @@ def run_check(
     signals_map, _, warnings = (
         collect_signals(registry, targets) if registry.signals else ({}, [], [])
     )
-    policy_fragments = load_policy_fragments(config)
-    for guard in registry.guards:
-        pf_fn = getattr(guard, "prompt_fragments", None)
-        if callable(pf_fn) and targets:
-            try:
-                policy_fragments.extend(pf_fn(targets[0], {}))
-            except Exception as exc:
-                warnings.append(f"guard:{guard.guard_id}: {type(exc).__name__}: {exc}")
+    policy_fragments, policy_warnings = collect_global_policy_fragments(config, registry)
+    warnings.extend(policy_warnings)
     policy_fp = policy_fingerprint(policy_fragments)
 
     # Zero-token fast path: nothing changed and nothing blocked/open.
@@ -205,6 +200,13 @@ def run_check(
         if skip and target.attention_rank != 0:
             warnings.append(f"skip:{target.address}:{skip_reason}")
             continue
+
+        hint, hint_warnings = evaluate_triage_hints(registry.guards, target, sig_facts)
+        warnings.extend(hint_warnings)
+        if hint is not None and hint.skip:
+            warnings.append(f"skip:{target.address}:{hint.reason}")
+            continue
+
         handled_keys[target.terminal_key] = new_hkey
         candidates.append(
             {
@@ -250,16 +252,18 @@ def run_check(
     if not no_advance:
         repo.stage_cursor(scope, snapshot)
 
-    spec = resolve_script_llm_spec(config, launcher)
-    raw = invoke_script_llm(
-        spec,
+    llm_res = invoke_script_llm_with_fallback(
+        config,
+        launcher=launcher,
         prompt=prompt,
         schema=CHECK_RESPONSE_SCHEMA,
         model=model or config.llm.default_model,
         effort=effort or config.llm.default_effort,
         timeout=timeout or config.llm.decider_timeout_seconds,
     )
-    parsed = parse_check_response(raw)
+    for attempt in llm_res.attempts:
+        warnings.append(f"llm_fallback:{attempt['launcher']}:{attempt['code']}:{attempt['error']}")
+    parsed = parse_check_response(llm_res.raw_text)
 
     # Persist triage verdicts and commit staged cursor only after success.
     target_by_key = {t.terminal_key: t for t in targets}
@@ -283,7 +287,9 @@ def run_check(
     return {
         "scope": scope,
         "skipped_llm": False,
-        "launcher": spec.name,
+        "launcher": llm_res.launcher,
+        "model": llm_res.model,
+        "elapsed_ms": llm_res.elapsed_ms,
         "overview": parsed["overview"],
         "items": rendered_items,
         "open_decisions": len(open_decisions),

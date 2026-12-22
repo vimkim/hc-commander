@@ -27,6 +27,7 @@ __all__ = [
     "SignalEntry",
     "SignalBatch",
     "TriageVerdict",
+    "TriageHint",
     "DecisionRecord",
     "AttentionState",
     "classify_attention_state",
@@ -308,6 +309,15 @@ class TriageVerdict:
     category: str = "general"
     wait_kind: str = ""
     wait_label: str = ""
+
+
+@dataclass(frozen=True)
+class TriageHint:
+    """Optional deterministic 0-token pre-filter hint returned by a PolicyGuard."""
+
+    skip: bool
+    reason: str
+    verdict: TriageVerdict | None = None
 
 
 @dataclass(frozen=True)

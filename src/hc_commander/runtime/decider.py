@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from hc_commander.config import CommanderConfig, is_within_active_hours, load_policy_fragments
 from hc_commander.domain.models import (
+    CommanderError,
     NotificationEvent,
     Target,
+    TriageHint,
     to_jsonable,
 )
 from hc_commander.domain.policy import evaluate_guards
@@ -24,7 +28,7 @@ from hc_commander.domain.triage import (
     should_skip_triage,
 )
 from hc_commander.plugins.api import PluginRegistry
-from hc_commander.plugins.builtins import invoke_script_llm, resolve_script_llm_spec
+from hc_commander.plugins.builtins import invoke_script_llm_with_fallback
 from hc_commander.runtime.ops import (
     _emit_notifications,
     collect_signals,
@@ -37,11 +41,15 @@ __all__ = [
     "DECIDE_RESPONSE_SCHEMA",
     "build_decide_prompt",
     "parse_decide_response",
+    "collect_global_policy_fragments",
+    "evaluate_triage_hints",
     "archive_stale_decisions",
     "reconcile_terminal_activity",
     "run_decision_reminders",
     "run_decide_cycle",
 ]
+
+_GLOBAL_POLICY_TARGET = Target(core_id="", address="", name=None, state="", cwd="", labels={})
 
 DECIDE_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -493,6 +501,58 @@ def run_decision_reminders(
     return sent
 
 
+def collect_global_policy_fragments(
+    config: CommanderConfig,
+    registry: PluginRegistry,
+) -> tuple[list[str], list[str]]:
+    """Gather global policy fragments without leaking any single terminal's state."""
+    raw_fragments = list(load_policy_fragments(config))
+    warnings: list[str] = []
+    for guard in registry.guards:
+        gpf_fn = getattr(guard, "global_prompt_fragments", None)
+        pf_fn = getattr(guard, "prompt_fragments", None)
+        try:
+            if callable(gpf_fn):
+                raw_fragments.extend(gpf_fn())
+            elif callable(pf_fn):
+                raw_fragments.extend(pf_fn(_GLOBAL_POLICY_TARGET, {}))
+        except Exception as exc:
+            warnings.append(f"guard:{guard.guard_id}: {type(exc).__name__}: {exc}")
+
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for fragment in raw_fragments:
+        cleaned = str(fragment).strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            deduped.append(cleaned)
+    return deduped, warnings
+
+
+def evaluate_triage_hints(
+    guards: Sequence[Any],
+    target: Target,
+    signals: Mapping[str, Any],
+) -> tuple[TriageHint | None, list[str]]:
+    """Evaluate optional deterministic 0-token triage_hint hooks on guards."""
+    if target.attention_rank == 0:
+        return None, []
+    warnings: list[str] = []
+    for guard in guards:
+        hint_fn = getattr(guard, "triage_hint", None)
+        if not callable(hint_fn):
+            continue
+        try:
+            hint = hint_fn(target, signals)
+        except Exception as exc:
+            guard_id = getattr(guard, "guard_id", guard.__class__.__name__)
+            warnings.append(f"triage_hint:{guard_id}: {type(exc).__name__}: {exc}")
+            continue
+        if isinstance(hint, TriageHint) and hint.skip:
+            return hint, warnings
+    return None, warnings
+
+
 def run_decide_cycle(
     client: HcClient,
     repo: StateRepo,
@@ -506,6 +566,7 @@ def run_decide_cycle(
     timeout: int | None = None,
     llm_invoker: Callable[[str], str] | None = None,
     now: datetime | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Run one auto-decider cycle with 0-token filtering, fail-closed guards, and breaker."""
     current_now = now or datetime.now(UTC)
@@ -558,14 +619,8 @@ def run_decide_cycle(
                 )
     archived = 0 if dry_run else archive_stale_decisions(repo, live_keys, now=current_now)
 
-    policy_fragments = load_policy_fragments(config)
-    for guard in registry.guards:
-        pf_fn = getattr(guard, "prompt_fragments", None)
-        if callable(pf_fn) and live_targets:
-            try:
-                policy_fragments.extend(pf_fn(live_targets[0], {}))
-            except Exception as exc:
-                warnings.append(f"guard:{guard.guard_id}: {type(exc).__name__}: {exc}")
+    policy_fragments, policy_warnings = collect_global_policy_fragments(config, registry)
+    warnings.extend(policy_warnings)
     policy_fp = policy_fingerprint(policy_fragments)
 
     candidates: list[dict[str, Any]] = []
@@ -631,6 +686,19 @@ def run_decide_cycle(
         if skip:
             skipped.append({"terminal_key": target.terminal_key, "reason": skip_reason})
             continue
+
+        hint, hint_warnings = evaluate_triage_hints(registry.guards, target, sig_facts)
+        warnings.extend(hint_warnings)
+        if hint is not None and hint.skip:
+            skipped.append({"terminal_key": target.terminal_key, "reason": hint.reason})
+            if not dry_run and hint.verdict is not None:
+                repo.upsert_terminal(
+                    target.terminal_key,
+                    handled_key=new_hkey,
+                    triage=to_jsonable(hint.verdict),
+                )
+            continue
+
         handled_keys[target.terminal_key] = new_hkey
         candidates.append(
             {
@@ -669,22 +737,69 @@ def run_decide_cycle(
             "warnings": warnings,
         }
 
-    if llm_invoker is not None:
-        raw_response = llm_invoker(prompt)
-        chosen_launcher = "custom"
-    else:
-        spec = resolve_script_llm_spec(config, launcher or config.llm.decider_launcher)
-        chosen_launcher = spec.name
-        raw_response = invoke_script_llm(
-            spec,
-            prompt=prompt,
-            schema=DECIDE_RESPONSE_SCHEMA,
-            model=model or config.llm.default_model,
-            effort=effort or config.llm.default_effort,
-            timeout=timeout or config.llm.decider_timeout_seconds,
-        )
+    chosen_model: str | None = model or config.llm.default_model
+    attempts: list[dict[str, Any]] = []
+    t_start = time.monotonic()
+    try:
+        if llm_invoker is not None:
+            raw_response = llm_invoker(prompt)
+            chosen_launcher = "custom"
+            elapsed_ms = int((time.monotonic() - t_start) * 1000)
+        else:
+            llm_res = invoke_script_llm_with_fallback(
+                config,
+                launcher=launcher or config.llm.decider_launcher,
+                prompt=prompt,
+                schema=DECIDE_RESPONSE_SCHEMA,
+                model=model or config.llm.default_model,
+                effort=effort or config.llm.default_effort,
+                timeout=timeout or config.llm.decider_timeout_seconds,
+                cancel_event=cancel_event,
+            )
+            raw_response = llm_res.raw_text
+            chosen_launcher = llm_res.launcher
+            chosen_model = llm_res.model
+            elapsed_ms = llm_res.elapsed_ms
+            attempts = list(llm_res.attempts)
+            for attempt in attempts:
+                warnings.append(
+                    f"llm_fallback:{attempt['launcher']}:{attempt['code']}:{attempt['error']}"
+                )
 
-    decisions = parse_decide_response(raw_response)
+        decisions = parse_decide_response(raw_response)
+    except CommanderError as exc:
+        if exc.code != "LLM_CANCELLED":
+            err_attempts = exc.details.get("attempts") if isinstance(exc.details, dict) else None
+            repo.append_audit(
+                actor="hcc-daemon",
+                action="decide_cycle",
+                outcome="error",
+                detail={
+                    "launcher": launcher or config.llm.decider_launcher,
+                    "model": chosen_model,
+                    "elapsed_ms": int((time.monotonic() - t_start) * 1000),
+                    "candidate_count": len(candidates),
+                    "error": exc.message,
+                    "code": exc.code,
+                    "attempts": err_attempts if err_attempts is not None else attempts,
+                },
+            )
+        raise
+    except Exception as exc:
+        repo.append_audit(
+            actor="hcc-daemon",
+            action="decide_cycle",
+            outcome="error",
+            detail={
+                "launcher": launcher or config.llm.decider_launcher,
+                "model": chosen_model,
+                "elapsed_ms": int((time.monotonic() - t_start) * 1000),
+                "candidate_count": len(candidates),
+                "error": f"{type(exc).__name__}: {exc}",
+                "attempts": attempts,
+            },
+        )
+        raise
     outcomes: list[dict[str, Any]] = []
     for item in decisions:
         tkey = item["terminal_key"]
@@ -1050,10 +1165,31 @@ def run_decide_cycle(
         )
         outcomes.append({"terminal_key": tkey, "action": action, "outcome": action})
 
+    outcome_counts: dict[str, int] = {}
+    for o in outcomes:
+        key = str(o.get("outcome") or o.get("action") or "unknown")
+        outcome_counts[key] = outcome_counts.get(key, 0) + 1
+
+    repo.append_audit(
+        actor="hcc-daemon",
+        action="decide_cycle",
+        outcome="ok",
+        detail={
+            "launcher": chosen_launcher,
+            "model": chosen_model,
+            "elapsed_ms": elapsed_ms,
+            "candidate_count": len(candidates),
+            "skipped_count": len(skipped),
+            "outcomes": outcome_counts,
+            "attempts": attempts,
+        },
+    )
     repo.set_meta("last_decide_at", utc_now_iso())
     return {
         "skipped_llm": False,
         "launcher": chosen_launcher,
+        "model": chosen_model,
+        "elapsed_ms": elapsed_ms,
         "candidate_count": len(candidates),
         "skipped": skipped,
         "archived_decisions": archived,

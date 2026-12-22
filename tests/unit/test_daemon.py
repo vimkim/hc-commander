@@ -607,11 +607,17 @@ def test_process_pending_commands_plugin_action_success_failure_and_unknown(tmp_
         assert any(a["action"] == "plugin:demo:ok_act" and a["outcome"] == "ok" for a in audit)
 
 
-def _run_loop(tmp_path: Path, monkeypatch, passes: list[Exception | None]) -> list[tuple]:
-    """Run the daemon loop over scripted passes; return (run_decide, last_error before) each."""
+def _run_loop(
+    tmp_path: Path,
+    monkeypatch,
+    passes: list[Exception | None],
+    decide_outcomes: list[Exception | None] | None = None,
+) -> list[tuple]:
+    """Run the daemon loop over scripted passes; return (decide_started, last_error) each."""
     db = tmp_path / "state.db"
     seen: list[tuple] = []
     stop_events: list[Any] = []
+    decide_calls = 0
 
     class _Client:
         def __init__(self, **_: Any) -> None: ...
@@ -626,8 +632,39 @@ def _run_loop(tmp_path: Path, monkeypatch, passes: list[Exception | None]) -> li
         thread.start()
         return thread
 
+    def _fake_decide(client, repo, config, registry, *, cancel_event=None, **kwargs):
+        nonlocal decide_calls
+        idx = decide_calls
+        decide_calls += 1
+        if decide_outcomes and idx < len(decide_outcomes) and decide_outcomes[idx] is not None:
+            raise decide_outcomes[idx]
+        return {"skipped_llm": True}
+
+    def _fake_start_decide(**kwargs):
+        on_finish = kwargs["on_finish"]
+        wake_event = kwargs["wake_event"]
+        stop_ev = kwargs["stop_event"]
+        ok = False
+        err_msg = ""
+        try:
+            _fake_decide(None, None, kwargs["config"], kwargs["registry"], cancel_event=stop_ev)
+            ok = True
+        except Exception as exc:
+            if not stop_ev.is_set():
+                is_domain = isinstance(exc, CommanderError)
+                if is_domain and exc.code == "LLM_CANCELLED":
+                    ok = True
+                else:
+                    err_msg = exc.message if is_domain else f"{type(exc).__name__}: {exc}"
+        on_finish(ok, err_msg)
+        wake_event.set()
+        t = daemon_mod.threading.Thread(target=lambda: None)
+        t.start()
+        t.join()
+        return t
+
     def _fake_once(client, repo, config, registry, *, last_runs, run_decide):
-        seen.append((run_decide, repo.get_meta("last_error", "")))
+        seen.append((decide_calls > 0 and len(seen) == 0, repo.get_meta("last_error", "")))
         outcome = passes[len(seen) - 1]
         if len(seen) == len(passes):
             stop_events[0].set()
@@ -636,6 +673,7 @@ def _run_loop(tmp_path: Path, monkeypatch, passes: list[Exception | None]) -> li
 
     monkeypatch.setattr(daemon_mod, "HcClient", _Client)
     monkeypatch.setattr(daemon_mod, "_start_event_thread", _fake_events)
+    monkeypatch.setattr(daemon_mod, "_start_decide_thread", _fake_start_decide)
     monkeypatch.setattr(daemon_mod, "run_daemon_once", _fake_once)
     daemon_mod.run_daemon_loop(
         CommanderConfig(), PluginRegistry(), state_dir=tmp_path, poll_interval=0.01
@@ -649,7 +687,7 @@ def test_failed_decide_waits_for_the_interval_and_keeps_its_error(tmp_path, monk
     with StateRepo(tmp_path / "state.db") as repo:
         repo.set_meta("auto_decide_enabled", "1")
     failure = CommanderError("LLM_FAILED", "llm broke")
-    seen = _run_loop(tmp_path, monkeypatch, [failure, None, None])
+    seen = _run_loop(tmp_path, monkeypatch, [None, None, None], decide_outcomes=[failure])
     assert seen == [
         (True, ""),
         (False, "llm broke"),
@@ -664,6 +702,84 @@ def test_old_errors_clear_and_shutdown_errors_are_not_recorded(tmp_path, monkeyp
     killed = CommanderError("LLM_FAILED", "LLM launcher 'claude' exited 143: ")
     seen = _run_loop(tmp_path, monkeypatch, [None, None, killed])
     assert [err for _, err in seen] == ["from a previous run", "", "", ""]
+
+
+def test_daemon_processes_commands_while_decider_is_blocked_and_cancels_cleanly(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import threading
+
+    db = tmp_path / "state.db"
+    target = _target()
+    fake_client = _FakeClient(target)
+    decide_started = threading.Event()
+    decide_cancelled = threading.Event()
+    command_done = threading.Event()
+
+    with StateRepo(db) as repo:
+        repo.set_meta("auto_decide_enabled", "1")
+        cmd = repo.enqueue_command(
+            actor="web",
+            terminal_key=target.terminal_key,
+            expected_group="grp",
+            action="send",
+            payload={"text": "urgent web command"},
+        )
+
+    class _Client:
+        def __init__(self, **_: Any) -> None: ...
+        def __enter__(self):
+            return fake_client
+
+        def __exit__(self, *_: object) -> None: ...
+
+    stop_events: list[threading.Event] = []
+
+    def _fake_events(*, stop_event: Any, **_: Any):
+        stop_events.append(stop_event)
+        t = threading.Thread(target=lambda: None)
+        t.start()
+        return t
+
+    def _blocking_decide(client, repo, config, registry, *, cancel_event=None, **kwargs):
+        decide_started.set()
+        assert cancel_event is not None
+        assert cancel_event.wait(timeout=3.0)
+        decide_cancelled.set()
+        raise CommanderError("LLM_CANCELLED", "cancelled", transient=True)
+
+    orig_once = daemon_mod.run_daemon_once
+
+    def _wrapping_once(client, repo, config, registry, *, last_runs, run_decide):
+        res = orig_once(client, repo, config, registry, last_runs=last_runs, run_decide=run_decide)
+        row = [c for c in repo.list_commands(status=None) if c.id == cmd.id][0]
+        if row.status == "done":
+            command_done.set()
+        return res
+
+    monkeypatch.setattr(daemon_mod, "HcClient", _Client)
+    monkeypatch.setattr(daemon_mod, "_start_event_thread", _fake_events)
+    monkeypatch.setattr(daemon_mod, "run_decide_cycle", _blocking_decide)
+    monkeypatch.setattr(daemon_mod, "run_daemon_once", _wrapping_once)
+
+    loop_thread = threading.Thread(
+        target=lambda: daemon_mod.run_daemon_loop(
+            CommanderConfig(), PluginRegistry(), state_dir=tmp_path, poll_interval=0.02
+        ),
+        daemon=True,
+    )
+    loop_thread.start()
+
+    assert decide_started.wait(timeout=2.0)
+    assert command_done.wait(timeout=2.0)
+    assert fake_client.sent == [("t1", "urgent web command")]
+
+    stop_events[0].set()
+    loop_thread.join(timeout=3.0)
+    assert not loop_thread.is_alive()
+    assert decide_cancelled.is_set()
+    with StateRepo(db) as repo:
+        assert repo.get_meta("last_error", "") == ""
 
 
 def test_process_pending_commands_spawn_forwards_create_cwd(tmp_path: Path, monkeypatch) -> None:
@@ -748,6 +864,7 @@ def test_daemon_loop_triggers_fast_decide_on_needs_fast_decide(tmp_path: Path, m
         repo.set_meta("auto_decide_enabled", "1")
 
     seen: list[bool] = []
+    decide_pending = False
     stop_events: list[Any] = []
 
     class _Client:
@@ -763,11 +880,22 @@ def test_daemon_loop_triggers_fast_decide_on_needs_fast_decide(tmp_path: Path, m
         thread.start()
         return thread
 
+    def _fake_start_decide(**kwargs):
+        nonlocal decide_pending
+        decide_pending = True
+        kwargs["on_finish"](True, "")
+        t = daemon_mod.threading.Thread(target=lambda: None)
+        t.start()
+        t.join()
+        return t
+
     def _fake_once(client, repo, config, registry, *, last_runs, run_decide):
-        seen.append(run_decide)
+        nonlocal decide_pending
+        seen.append(decide_pending)
+        decide_pending = False
         if len(seen) == 3:
             stop_events[0].set()
-        # Pass 1 is interval decide, pass 2 signals urgent fast decide, pass 3 must run_decide=True.
+        # Pass 1 is interval decide, pass 2 signals urgent fast decide, pass 3 must trigger decide.
         return {
             "commands": [],
             "reconciled": [],
@@ -780,6 +908,7 @@ def test_daemon_loop_triggers_fast_decide_on_needs_fast_decide(tmp_path: Path, m
 
     monkeypatch.setattr(daemon_mod, "HcClient", _Client)
     monkeypatch.setattr(daemon_mod, "_start_event_thread", _fake_events)
+    monkeypatch.setattr(daemon_mod, "_start_decide_thread", _fake_start_decide)
     monkeypatch.setattr(daemon_mod, "run_daemon_once", _fake_once)
     cfg = CommanderConfig(
         core=CoreConfig(decide_interval_seconds=600, event_decide_debounce_seconds=15)

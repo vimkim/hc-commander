@@ -69,6 +69,7 @@ class LlmConfig:
 
     check_launcher: str = "auto"
     decider_launcher: str = "auto"
+    fallback_launchers: tuple[str, ...] = ()
     decider_timeout_seconds: int = 120
     default_model: str | None = None
     default_effort: str | None = None
@@ -275,6 +276,9 @@ def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig
     llm = LlmConfig(
         check_launcher=str(llm_raw.get("check_launcher", "auto")),
         decider_launcher=str(llm_raw.get("decider_launcher", "auto")),
+        fallback_launchers=_as_str_tuple(
+            llm_raw.get("fallback_launchers"), "llm.fallback_launchers"
+        ),
         decider_timeout_seconds=int(llm_raw.get("decider_timeout_seconds", 120)),
         default_model=llm_raw.get("default_model"),
         default_effort=llm_raw.get("default_effort"),
@@ -462,7 +466,17 @@ event_decide_debounce_seconds = 15
 # "auto" tries: claude -> codex -> agy
 check_launcher = "auto"
 decider_launcher = "auto"
+fallback_launchers = []
 decider_timeout_seconds = 120
+
+# Example wrapper using claude_print protocol with a command prefix:
+# [llm.launchers.claude-wrap]
+# protocol = "claude_print"
+# executable = "my-wrapper"
+# command = ["my-wrapper", "--"]
+# default_model = "sonnet"
+# default_effort = "low"
+# stdin_prompt = true
 
 # Example custom script-mode launcher:
 # [llm.launchers.custom]
