@@ -17,7 +17,7 @@ from hc_commander.domain.models import CommanderError
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
 from hc_commander.web import pty_ws
-from hc_commander.web.events import _visible_state_signature
+from hc_commander.web.events import _is_visible_event, _visible_state_signature
 from hc_commander.web.pty_ws import is_same_origin
 from hc_commander.web.server import create_server
 
@@ -188,6 +188,21 @@ def test_change_signature_ignores_heartbeat_but_sees_visible_changes(tmp_path: P
         assert queued != idle
         repo.mark_command(cmd.id, "failed", error="blocked")
         assert _visible_state_signature(tmp_path) != queued
+
+
+def test_only_hc_events_that_change_the_page_are_visible() -> None:
+    states: dict[str, str | None] = {"t1": "working"}
+
+    def visible(kind: str, state: str = "", title: str = "") -> bool:
+        data = {"status": {"state": state, "title": title}} if state else {}
+        return _is_visible_event({"type": kind, "terminal": "t1", "data": data}, states)
+
+    assert not visible("status", "working", "a new job title")
+    assert visible("status", "blocked")
+    assert not visible("status", "blocked", "another title")
+    assert visible("status", "working")
+    assert visible("created") and visible("finished") and visible("labels")
+    assert not any(visible(kind) for kind in ("heartbeat", "foreground", "title", "doc", "size"))
 
 
 def test_control_assets_are_served_locally(web) -> None:

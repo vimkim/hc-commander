@@ -27,8 +27,8 @@ _VISIBLE_STATE_QUERIES = (
 )
 
 # Terminal events that change nothing the pages show.
-_QUIET_HC_EVENTS = frozenset({"heartbeat", "foreground", "title"})
-_TERMINAL_FIELDS = ("address", "name", "state", "status", "reported", "turn", "labels", "cwd")
+_QUIET_HC_EVENTS = frozenset({"heartbeat", "foreground", "title", "doc", "size"})
+_TERMINAL_FIELDS = ("address", "name", "state", "reported", "turn", "labels", "cwd")
 _HC_EVENT_TIMEOUT = 15.0
 
 
@@ -63,9 +63,33 @@ def _visible_state_signature(state_dir: Path) -> str | None:
     return digest.hexdigest()
 
 
+def _agent_state(raw: Mapping[str, Any]) -> str | None:
+    status = raw.get("status")
+    return status.get("state") if isinstance(status, Mapping) else None
+
+
 def _terminals_signature(terminals: Iterable[Mapping[str, Any]]) -> str:
-    rows = [[term.get(name) for name in _TERMINAL_FIELDS] for term in terminals]
+    rows = [
+        [_agent_state(term), *(term.get(name) for name in _TERMINAL_FIELDS)] for term in terminals
+    ]
     return json.dumps(rows, sort_keys=True)
+
+
+def _is_visible_event(event: Mapping[str, Any], agent_states: dict[str, str | None]) -> bool:
+    """Tell whether an hc event changes the pages, tracking each terminal's agent state.
+
+    Busy agents send `status` events for every new job title; only a new state is shown.
+    """
+    if event.get("type") in _QUIET_HC_EVENTS:
+        return False
+    if event.get("type") != "status":
+        return True
+    address = str(event.get("terminal"))
+    data = event.get("data")
+    state = _agent_state(data) if isinstance(data, Mapping) else None
+    changed = address not in agent_states or agent_states[address] != state
+    agent_states[address] = state
+    return changed
 
 
 class WebEventHub:
@@ -151,14 +175,16 @@ class WebEventHub:
                     snapshot, events = sub.subscribe_events(event_timeout=_HC_EVENT_TIMEOUT)
                     backoff = 0.5
                     # Events between two subscriptions are lost, so compare the snapshots.
-                    current = _terminals_signature(snapshot.get("terminals") or [])
+                    terminals = snapshot.get("terminals") or []
+                    agent_states = {str(t.get("address")): _agent_state(t) for t in terminals}
+                    current = _terminals_signature(terminals)
                     if last_terminals is not None and current != last_terminals:
                         self.notify("hc")
                     last_terminals = current
                     for ev in events:
                         if self._stop.is_set():
                             return
-                        if ev.get("type") not in _QUIET_HC_EVENTS:
+                        if _is_visible_event(ev, agent_states):
                             last_terminals = ""
                             self.notify("hc")
             except TimeoutError:
