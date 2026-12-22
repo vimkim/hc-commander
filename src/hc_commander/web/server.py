@@ -44,7 +44,7 @@ from hc_commander.web.auth import (
 )
 from hc_commander.web.events import WebEventHub
 from hc_commander.web.openapi import build_openapi_spec
-from hc_commander.web.pty_ws import handle_terminal_ws
+from hc_commander.web.pty_ws import handle_terminal_ws, is_same_origin
 from hc_commander.web.push import (
     default_vapid_path,
     ensure_vapid_keys,
@@ -101,6 +101,24 @@ _STATIC_FILES: dict[str, tuple[str, str, str, dict[str, str]]] = {
     "/icon-192.png": ("icon-192.png", "image/png", "public, max-age=86400", {}),
     "/icon-512.png": ("icon-512.png", "image/png", "public, max-age=86400", {}),
     "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png", "public, max-age=86400", {}),
+    "/vendor/xterm.js": (
+        "vendor/xterm.js",
+        "application/javascript; charset=utf-8",
+        "public, max-age=86400",
+        {},
+    ),
+    "/vendor/addon-fit.js": (
+        "vendor/addon-fit.js",
+        "application/javascript; charset=utf-8",
+        "public, max-age=86400",
+        {},
+    ),
+    "/vendor/xterm.css": (
+        "vendor/xterm.css",
+        "text/css; charset=utf-8",
+        "public, max-age=86400",
+        {},
+    ),
 }
 
 
@@ -140,6 +158,12 @@ class _HccHTTPServer(ThreadingHTTPServer):
         if self.ctx.event_hub is not None:
             self.ctx.event_hub.stop()
         super().shutdown()
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # Browsers routinely drop requests on reload or navigation; that is not a server fault.
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
@@ -220,10 +244,30 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             if length > max_bytes:
                 raise ValueError("request body too large")
             raw = self.rfile.read(length)
+            self._body_consumed = True
             parsed = json.loads(raw.decode("utf-8"))
             if not isinstance(parsed, dict):
                 raise ValueError("request body must be a JSON object")
             return parsed
+
+        def _discard_unread_body(self) -> None:
+            """Drop a request body no route read, so keep-alive does not parse it as a request."""
+            if self._body_consumed:
+                return
+            try:
+                remaining = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self.close_connection = True
+                return
+            if remaining > _MAX_PUT_BODY_BYTES:
+                self.close_connection = True
+                return
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 64 * 1024))
+                if not chunk:
+                    self.close_connection = True
+                    return
+                remaining -= len(chunk)
 
         def _require_auth(self) -> AuthResult | None:
             auth = self._current_auth()
@@ -333,6 +377,18 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             if m_ws:
                 tkey = unquote(m_ws.group(1))
                 observe = qs.get("observe", ["0"])[0].lower() in ("1", "true", "yes")
+                if not is_same_origin(self.headers):
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "CROSS_ORIGIN",
+                                "message": "terminal control is limited to this site's own pages",
+                            },
+                        },
+                    )
+                    return
                 if not observe:
                     auth = self._require_auth()
                     if auth is None:
@@ -346,18 +402,11 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                                 outcome="ok",
                                 terminal_key=tkey,
                             )
-                try:
-                    cols = int(qs.get("cols", ["100"])[0])
-                    rows = int(qs.get("rows", ["30"])[0])
-                except ValueError:
-                    cols, rows = 100, 30
                 handle_terminal_ws(
                     self,
                     terminal_key=tkey,
                     session=ctx.session,
                     socket_path=ctx.socket_path,
-                    cols=cols,
-                    rows=rows,
                     observe=observe,
                     shutdown_event=ctx.shutdown_event,
                 )
@@ -516,6 +565,11 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             )
 
         def do_POST(self) -> None:  # noqa: N802
+            self._body_consumed = False
+            self._route_post()
+            self._discard_unread_body()
+
+        def _route_post(self) -> None:
             path = urlparse(self.path).path
             if path == "/api/auth/login":
                 try:
@@ -914,7 +968,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         terminal_key=tkey,
                         expected_group=expected_group,
                         action="send",
-                        payload={"text": text, "force": force},
+                        payload={"text": text, "force": force, "operator_direct": True},
                     )
                 self._notify_change("command")
                 self._send_json(

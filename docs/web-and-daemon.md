@@ -59,7 +59,8 @@ Key design choices:
 
 - **Theme**: opens in a light theme by default regardless of OS `prefers-color-scheme`, with an opt-in Atom One Dark (`#282c34`, `data-theme="dark"`) toggle.
 - **Mobile-first PWA & VAPID Web Push**: installable via `/manifest.webmanifest` and `/sw.js` (Add to Home Screen on iOS/Android), with a touch-friendly terminal card layout, sticky bottom navigation bar, foreground alerts, and RFC 8291/8292 VAPID Web Push (`~/.config/hc-commander/vapid.json`, override with `HCC_VAPID_PATH`) for lock-screen notifications when escalations or policy blocks fire.
-- **Realtime SSE & Live PTY**: subscribes to `/api/events` (`text/event-stream`) backed by `state.db` WAL and `herdr-core` event notifications, and offers an embedded `xterm.js` **Live PTY** tab over `/api/terminals/{key}/ws` wrapping `hc attach`.
+- **Realtime SSE**: subscribes to `/api/events` (`text/event-stream`), which reports visible `state.db` changes and `herdr-core` terminal events. The daemon heartbeat alone does not redraw pages.
+- **View and Control**: the terminal drawer has two modes. **View** reads the output, and its text and keys are queued through the daemon and policy guards. **Control** types directly into the terminal through `hc attach` (`/api/terminals/{key}/ws`, bundled `xterm.js`), so guards do not apply; it needs sign-in, accepts only same-origin pages, and logs each connection as `pty_attach`. Opening Control keeps the terminal's real size; only **Fit to window** resizes it, for everyone attached.
 - **File & image attachment**: upload screenshots or files from desktop/mobile via `/api/terminals/{key}/put` (`terminal.put`) with optional guarded prompt delivery.
 - **Read-only snapshots**: status, terminals, decisions, commands, audit logs, and plugins are queried from `state.db` with `mode=ro`.
 - **Interactive controls**: inspect live terminal screen and scrollback (`/api/terminals/{key}/screen`), queue prompts, named key presses, interrupts, or `CloseGate`-checked closes, spawn new terminals, switch auto-decider mode, pause/resume terminals, cancel pending commands, and accept/reply/resolve sticky decisions.
@@ -94,7 +95,7 @@ cat ~/.config/hc-commander/web-token
 | `GET` | `/api/launchers` | Open | Available interactive launchers for spawn |
 | `GET` | `/api/terminals` | Open | Live terminals with state overlays and plugin badges |
 | `GET` | `/api/terminals/{key}/screen` | Open | Current screen and scrollback (`?lines=120`) |
-| `GET` | `/api/terminals/{key}/ws` | Auth (`observe=1` open) | Live PTY WebSocket stream wrapping `hc attach` |
+| `GET` | `/api/terminals/{key}/ws` | Auth (`observe=1` open) | Control WebSocket wrapping `hc attach` (same origin only) |
 | `GET` | `/api/push/vapid-public-key` | Open | VAPID public key and subscription count |
 | `POST` | `/api/push/subscribe` | Auth | Save a browser Web Push subscription |
 | `POST` | `/api/push/unsubscribe` | Auth | Remove a browser Web Push subscription |

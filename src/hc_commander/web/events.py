@@ -2,13 +2,34 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import sqlite3
 import threading
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 from hc_commander.transport.hc_client import HcClient
 
 __all__ = ["WebEventHub"]
+
+# What the pages show. Bookkeeping such as the daemon heartbeat and last_seen_at is left out,
+# because it changes on every daemon tick and would redraw every open page.
+_VISIBLE_STATE_QUERIES = (
+    "SELECT key, value FROM meta WHERE key != 'daemon_heartbeat_at' ORDER BY key",
+    "SELECT terminal_key, paused, pause_reason, breaker_tripped, consecutive_auto, triage_json"
+    " FROM terminal_state ORDER BY terminal_key",
+    "SELECT id, status, summary, recommendation, resolution_note FROM decisions ORDER BY id",
+    "SELECT id, status, error FROM operator_commands ORDER BY id DESC LIMIT 200",
+    "SELECT max(id) FROM audit_log",
+)
+
+# Terminal events that change nothing the pages show.
+_QUIET_HC_EVENTS = frozenset({"heartbeat", "foreground", "title"})
+_TERMINAL_FIELDS = ("address", "name", "state", "status", "reported", "turn", "labels", "cwd")
+_HC_EVENT_TIMEOUT = 15.0
 
 
 def _stat_signature(state_dir: Path) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
@@ -21,6 +42,30 @@ def _stat_signature(state_dir: Path) -> tuple[tuple[int, int] | None, tuple[int,
         except OSError:
             sigs.append(None)
     return sigs[0], sigs[1]
+
+
+def _visible_state_signature(state_dir: Path) -> str | None:
+    """Hash the state.db content that pages render; None when it cannot be read."""
+    db_path = state_dir / "state.db"
+    if not db_path.exists():
+        return None
+    digest = hashlib.sha256()
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+        try:
+            for query in _VISIBLE_STATE_QUERIES:
+                for row in conn.execute(query):
+                    digest.update(repr(row).encode("utf-8"))
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return digest.hexdigest()
+
+
+def _terminals_signature(terminals: Iterable[Mapping[str, Any]]) -> str:
+    rows = [[term.get(name) for name in _TERMINAL_FIELDS] for term in terminals]
+    return json.dumps(rows, sort_keys=True)
 
 
 class WebEventHub:
@@ -79,15 +124,23 @@ class WebEventHub:
             self._cond.notify_all()
 
     def _db_watcher(self) -> None:
-        last_sig = _stat_signature(self.state_dir)
+        last_stat = _stat_signature(self.state_dir)
+        last_sig = _visible_state_signature(self.state_dir)
         while not self._stop.wait(1.0):
-            cur_sig = _stat_signature(self.state_dir)
+            cur_stat = _stat_signature(self.state_dir)
+            if cur_stat == last_stat:
+                continue
+            cur_sig = _visible_state_signature(self.state_dir)
+            if cur_sig is None:
+                continue  # Unreadable right now; keep last_stat so the next pass retries.
+            last_stat = cur_stat
             if cur_sig != last_sig:
                 last_sig = cur_sig
                 self.notify("state")
 
     def _hc_watcher(self) -> None:
         backoff = 0.5
+        last_terminals: str | None = None
         while not self._stop.is_set():
             try:
                 with HcClient(
@@ -95,13 +148,21 @@ class WebEventHub:
                     socket_path=self.socket_path,
                     timeout=5.0,
                 ) as sub:
-                    _, events = sub.subscribe_events(docs=["hcc.*"], event_timeout=1.5)
+                    snapshot, events = sub.subscribe_events(event_timeout=_HC_EVENT_TIMEOUT)
                     backoff = 0.5
+                    # Events between two subscriptions are lost, so compare the snapshots.
+                    current = _terminals_signature(snapshot.get("terminals") or [])
+                    if last_terminals is not None and current != last_terminals:
+                        self.notify("hc")
+                    last_terminals = current
                     for ev in events:
                         if self._stop.is_set():
                             return
-                        if ev.get("type") != "heartbeat":
+                        if ev.get("type") not in _QUIET_HC_EVENTS:
+                            last_terminals = ""
                             self.notify("hc")
+            except TimeoutError:
+                continue  # A quiet period; subscribe again to refresh the snapshot.
             except Exception:
                 if self._stop.is_set():
                     return

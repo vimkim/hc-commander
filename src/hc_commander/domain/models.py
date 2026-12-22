@@ -155,6 +155,8 @@ class Target:
     created_ms: int = 0
     finished_ms: int | None = None
     title: str = ""
+    cols: int = 0
+    rows: int = 0
 
     @property
     def terminal_key(self) -> str:

@@ -149,6 +149,8 @@ def parse_target(core_id: str, raw: Mapping[str, Any]) -> Target:
         created_ms=int(raw.get("created_ms", 0) or 0),
         finished_ms=int(finished_ms_raw) if isinstance(finished_ms_raw, int) else None,
         title=str(raw.get("title", "") or ""),
+        cols=int(raw.get("cols", 0) or 0),
+        rows=int(raw.get("rows", 0) or 0),
     )
 
 

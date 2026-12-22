@@ -1245,8 +1245,16 @@
     .pty-stage {
       flex: 1 1 auto;
       min-height: 0;
+      overflow: auto;
+    }
+    .pty-stage .xterm {
+      width: max-content;
+      min-width: 100%;
       padding: 6px;
-      overflow: hidden;
+    }
+    .screen-mode-hint {
+      font-size: 12px;
+      color: var(--muted);
     }
     .mode-select {
       padding: 2px 6px;
@@ -1689,11 +1697,11 @@
         </div>
         <div class="controls">
           <div class="tab-bar" role="tablist" aria-label="Terminal view mode">
-            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="screen-tab-snapshot">Screen</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="screen-tab-pty">Live PTY</button>
+            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="screen-tab-snapshot">View</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="screen-tab-pty">Control</button>
           </div>
           <select id="screen-lines" aria-label="History lines">
-            <option value="0">Screen only</option>
+            <option value="0">Visible screen</option>
             <option value="120" selected>120 lines</option>
             <option value="400">400 lines</option>
           </select>
@@ -1701,10 +1709,13 @@
             <input type="checkbox" id="screen-auto" checked> Auto (3s)
           </label>
           <button id="screen-refresh-btn" type="button" class="sm">Refresh</button>
+          <button id="screen-pty-fit-btn" type="button" class="sm" style="display:none" title="Resize the real terminal to this window. Everyone attached to it sees the new size.">Fit to window</button>
+          <button id="screen-pty-reconnect-btn" type="button" class="sm" style="display:none">Reconnect</button>
           <button id="screen-wide-btn" type="button" class="sm">Wide</button>
           <button id="screen-close-btn" type="button" class="sm">Close</button>
         </div>
       </div>
+      <div id="screen-mode-hint" class="screen-mode-hint"></div>
       <div class="screen-submeta">
         <span id="screen-cwd" class="mono muted screen-cwd"></span>
         <div class="controls" id="screen-term-actions"></div>
@@ -1814,20 +1825,29 @@
       let copyResetTimer = null;
       let toastTimer = null;
 
+      const VIEW_HINT = "Read the output. Text and keys go through the daemon and its safety rules.";
+      const CONTROL_HINT = "Type directly into the terminal. Safety rules do not apply; each connection is logged.";
+      const PTY_FONT_MAX = 13;
+      const PTY_FONT_MIN = 8;
+
       let selectedTerminalKey = null;
       let selectedTerminalGroup = null;
       let closeArmedKey = null;
       let screenTimer = null;
-      let screenInFlight = false;
+      let screenRequest = null;
+      let screenReadFailed = false;
+      let sendInFlight = false;
       let screenFollowBottom = true;
       let screenMode = "snapshot";
       let ptySocket = null;
       let ptyTerm = null;
       let ptyFitAddon = null;
       let ptyResizeObserver = null;
+      let ptyResizeTimer = null;
+      let ptyFitted = false;
+      let ptyAuthenticated = false;
       let xtermLoadPromise = null;
       let pushSubscribed = false;
-      let followUpTimer = null;
 
       let sseSource = null;
       let sseLive = false;
@@ -1838,6 +1858,7 @@
       let authLoadedOnce = false;
       let lastPluginAutoRefreshMs = 0;
       let pluginViewReqSeq = 0;
+      let renderedPluginView = null;
       let pluginViewInFlight = false;
       let unregInitAllInFlight = false;
 
@@ -2015,6 +2036,81 @@
         return data;
       }
 
+      const renderedHtml = new WeakMap();
+
+      // Replace el's content only when it changed, and keep keyboard focus on the same control.
+      // Returns false when nothing was replaced, so existing event listeners are still attached.
+      function replaceHtml(el, html) {
+        if (renderedHtml.get(el) === html) return false;
+        const active = document.activeElement;
+        let selector = "";
+        let position = -1;
+        if (active && active !== el && el.contains(active)) {
+          const attr = Array.from(active.attributes).find(function (a) {
+            return a.name.indexOf("data-") === 0;
+          });
+          if (attr) {
+            selector = "[" + attr.name + '="' + CSS.escape(attr.value) + '"]';
+            position = Array.from(el.querySelectorAll(selector)).indexOf(active);
+          }
+        }
+        el.innerHTML = html;
+        renderedHtml.set(el, html);
+        if (position >= 0) {
+          const next = el.querySelectorAll(selector)[position];
+          if (next) next.focus({ preventScroll: true });
+        }
+        return true;
+      }
+
+      // Wait for the daemon to run a queued command. Resolves to { status, error }.
+      async function waitForCommand(commandId) {
+        const deadline = Date.now() + 20000;
+        while (Date.now() < deadline) {
+          await new Promise(function (resolve) { setTimeout(resolve, 700); });
+          try {
+            const data = await fetch("/api/commands").then(function (res) { return res.json(); });
+            const cmd = (data.commands || []).find(function (c) { return c.id === commandId; });
+            if (cmd && ["done", "failed", "cancelled"].indexOf(cmd.status) !== -1) {
+              return { status: cmd.status, error: cmd.error || "" };
+            }
+          } catch (e) {}
+        }
+        return { status: "pending", error: "" };
+      }
+
+      async function trackCommand(commandId, label, report) {
+        report(label + ": queued (#" + commandId + ")", "muted");
+        const result = await waitForCommand(commandId);
+        if (result.status === "done") {
+          report(label + ": done", "ok");
+        } else if (result.status === "failed") {
+          report(label + " failed: " + (result.error || "unknown error"), "danger");
+        } else if (result.status === "cancelled") {
+          report(label + ": cancelled", "warn");
+        } else {
+          report(label + ": still queued. Check that the daemon is running.", "warn");
+        }
+        refresh();
+        return result.status;
+      }
+
+      function trackDrawerCommand(commandId, label) {
+        const targetKey = selectedTerminalKey;
+        return trackCommand(commandId, label, function (msg, tone) {
+          if (selectedTerminalKey === targetKey) {
+            setScreenFeedback(msg, tone === "muted" ? "muted" : "state-" + tone);
+            if (tone === "ok") loadScreen();
+          } else if (tone === "danger" || tone === "warn") {
+            showToast(stripCorePrefix(targetKey) + " " + msg, tone);
+          }
+        });
+      }
+
+      function trackToastCommand(commandId, label) {
+        return trackCommand(commandId, label, showToast);
+      }
+
       function setAuthFeedback(msg, cls) {
         const el = document.getElementById("auth-feedback");
         el.textContent = msg || "";
@@ -2038,6 +2134,9 @@
         document.getElementById("mnav-spawn-btn").style.display = authenticated ? "" : "none";
         document.getElementById("auto-mode-select").disabled = !authenticated;
         updateScreenAuthControls();
+        if (screenMode === "pty" && selectedTerminalKey && ptyAuthenticated !== authenticated) {
+          connectPty();
+        }
       }
 
       function openAuthPanel() {
@@ -2121,12 +2220,12 @@
       function renderScreenTerminalActions() {
         const box = document.getElementById("screen-term-actions");
         if (!selectedTerminalKey) {
-          box.innerHTML = "";
+          replaceHtml(box, "");
           return;
         }
         const t = latestTerminalByKey[selectedTerminalKey];
         if (!authenticated || !t) {
-          box.innerHTML = "";
+          replaceHtml(box, "");
           return;
         }
         const pauseBtnHtml = t.paused
@@ -2138,7 +2237,7 @@
           ? '<button type="button" class="sm danger-btn" id="screen-close-confirm-btn">Confirm close</button>'
           : '<button type="button" class="sm" id="screen-close-term-btn">Close term</button>';
 
-        box.innerHTML = pauseBtnHtml + interruptBtnHtml + closeBtnHtml;
+        if (!replaceHtml(box, pauseBtnHtml + interruptBtnHtml + closeBtnHtml)) return;
 
         if (t.paused) {
           document.getElementById("screen-resume-btn").addEventListener("click", async function () {
@@ -2147,8 +2246,7 @@
               {}
             );
             if (res && res.ok) {
-              setScreenFeedback("Queued resume command #" + res.command_id, "state-ok");
-              scheduleFollowUpRefresh();
+              trackDrawerCommand(res.command_id, "Resume");
             }
           });
         } else {
@@ -2158,8 +2256,7 @@
               {}
             );
             if (res && res.ok) {
-              setScreenFeedback("Queued pause command #" + res.command_id, "state-ok");
-              scheduleFollowUpRefresh();
+              trackDrawerCommand(res.command_id, "Pause");
             }
           });
         }
@@ -2172,8 +2269,7 @@
             payload
           );
           if (res && res.ok) {
-            setScreenFeedback("Queued interrupt #" + res.command_id, "state-ok");
-            scheduleFollowUpRefresh();
+            trackDrawerCommand(res.command_id, "Stop");
           }
         });
 
@@ -2195,9 +2291,8 @@
               payload
             );
             if (res && res.ok) {
-              setScreenFeedback("Queued CloseGate close #" + res.command_id, "state-ok");
+              trackDrawerCommand(res.command_id, "Close");
               renderScreenTerminalActions();
-              scheduleFollowUpRefresh();
             }
           });
         }
@@ -2211,6 +2306,7 @@
           return;
         }
         const t = latestTerminalByKey[selectedTerminalKey];
+        if (t) setScreenStatus(t.effective_status || t.state);
         const parts = [];
         if (t && t.paused) {
           parts.push('<span class="state-warn">[paused: ' + esc(t.pause_reason || "manual") + ']</span>');
@@ -2230,7 +2326,14 @@
         ctxEl.innerHTML = parts.join(" &middot; ");
       }
 
+      function setScreenStatus(status) {
+        const el = document.getElementById("screen-status");
+        el.textContent = status || "-";
+        el.className = "status-pill " + stateClass(status || "-");
+      }
+
       function setScreenFeedback(msg, cls) {
+        screenReadFailed = false;
         const el = document.getElementById("screen-feedback");
         el.textContent = msg || "";
         el.className = "screen-feedback" + (cls ? " " + cls : "");
@@ -2248,37 +2351,40 @@
         if (!selectedTerminalKey) return;
         if (!document.getElementById("screen-auto").checked) return;
         screenTimer = setInterval(function () {
-          loadScreen(false);
+          loadScreen();
         }, 3000);
       }
 
-      async function loadScreen(isInitial) {
-        if (!selectedTerminalKey || screenInFlight) return;
-        const targetKey = selectedTerminalKey;
-        const lines = document.getElementById("screen-lines").value || "120";
-        const pre = document.getElementById("screen-pre");
-        const nearBottom = isInitial || screenFollowBottom || (pre.scrollHeight - pre.scrollTop - pre.clientHeight < 48);
-        screenInFlight = true;
+      function cancelScreenRequest() {
+        if (screenRequest) screenRequest.controller.abort();
+        screenRequest = null;
+      }
+
+      async function loadScreen() {
+        if (!selectedTerminalKey || screenMode !== "snapshot") return;
+        const url = "/api/terminals/" + encodeURIComponent(selectedTerminalKey) +
+          "/screen?lines=" + encodeURIComponent(document.getElementById("screen-lines").value || "120");
+        if (screenRequest && screenRequest.url === url) return;
+        cancelScreenRequest();
+        const request = { url: url, controller: new AbortController() };
+        screenRequest = request;
+        const fail = function (msg) {
+          setScreenFeedback(msg, "state-danger");
+          screenReadFailed = true;
+        };
         try {
-          const res = await fetch(
-            "/api/terminals/" + encodeURIComponent(targetKey) + "/screen?lines=" + encodeURIComponent(lines)
-          );
+          const res = await fetch(url, { signal: request.controller.signal });
           const data = await res.json().catch(function () { return {}; });
-          if (selectedTerminalKey !== targetKey) return;
+          if (screenRequest !== request) return;
           if (!res.ok || !data.ok) {
-            setScreenFeedback(
-              (data.error && data.error.message) || ("Screen read failed: " + res.status),
-              "state-danger"
-            );
+            fail((data.error && data.error.message) || ("Screen read failed: " + res.status));
             return;
           }
+          if (screenReadFailed) setScreenFeedback("");
           selectedTerminalGroup = data.group || null;
-          document.getElementById("screen-addr").textContent = data.address || stripCorePrefix(targetKey);
+          document.getElementById("screen-addr").textContent = data.address || stripCorePrefix(selectedTerminalKey);
           document.getElementById("screen-group").textContent = data.group || "-";
-          const stText = data.effective_status || data.state || "-";
-          const stEl = document.getElementById("screen-status");
-          stEl.textContent = stText;
-          stEl.className = "status-pill " + stateClass(stText);
+          setScreenStatus(data.effective_status || data.state);
           document.getElementById("screen-cwd").textContent = data.cwd || "";
           document.getElementById("screen-cwd").title = data.cwd || "";
           const metaParts = [data.how || "screen"];
@@ -2286,17 +2392,17 @@
             metaParts.push("incomplete" + (data.why ? ": " + data.why : ""));
           }
           document.getElementById("screen-read-meta").textContent = "(" + metaParts.join(", ") + ")";
-          pre.textContent = data.text || "";
-          if (nearBottom) {
-            pre.scrollTop = pre.scrollHeight;
-            screenFollowBottom = true;
+          const pre = document.getElementById("screen-pre");
+          const text = data.text || "";
+          if (pre.textContent !== text) {
+            const follow = screenFollowBottom;
+            pre.textContent = text;
+            if (follow) pre.scrollTop = pre.scrollHeight;
           }
         } catch (err) {
-          if (selectedTerminalKey === targetKey) {
-            setScreenFeedback("Screen read error: " + err, "state-danger");
-          }
+          if (screenRequest === request) fail("Screen read error: " + err);
         } finally {
-          screenInFlight = false;
+          if (screenRequest === request) screenRequest = null;
         }
       }
 
@@ -2324,6 +2430,14 @@
           ptyTerm = null;
         }
         ptyFitAddon = null;
+        ptyFitted = false;
+        if (ptyResizeTimer !== null) {
+          clearTimeout(ptyResizeTimer);
+          ptyResizeTimer = null;
+        }
+        document.getElementById("screen-pty-fit-btn").style.display = "none";
+        document.getElementById("screen-pty-fit-btn").textContent = "Fit to window";
+        document.getElementById("screen-pty-reconnect-btn").style.display = "none";
         const stage = document.getElementById("screen-pty-stage");
         if (stage) stage.innerHTML = "";
       }
@@ -2336,14 +2450,14 @@
         xtermLoadPromise = new Promise(function (resolve, reject) {
           const css = document.createElement("link");
           css.rel = "stylesheet";
-          css.href = "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css";
+          css.href = "/vendor/xterm.css";
           document.head.appendChild(css);
 
           const s1 = document.createElement("script");
-          s1.src = "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js";
+          s1.src = "/vendor/xterm.js";
           s1.onload = function () {
             const s2 = document.createElement("script");
-            s2.src = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js";
+            s2.src = "/vendor/addon-fit.js";
             s2.onload = function () { resolve(); };
             s2.onerror = function () { reject(new Error("Failed to load xterm fit addon")); };
             document.head.appendChild(s2);
@@ -2377,100 +2491,131 @@
         return true;
       }
 
+      // Show the terminal at its real size: shrink the font until its columns fit, then scroll.
+      function scalePtyFont() {
+        if (!ptyTerm) return;
+        const stage = document.getElementById("screen-pty-stage");
+        const grid = stage.querySelector(".xterm-screen");
+        if (!grid || !grid.offsetWidth) return;
+        const widthPerPx = grid.offsetWidth / ptyTerm.options.fontSize;
+        const room = stage.clientWidth - 30; // padding and the xterm scrollbar
+        const size = Math.floor((room / widthPerPx) * 2) / 2;
+        ptyTerm.options.fontSize = Math.max(PTY_FONT_MIN, Math.min(PTY_FONT_MAX, size));
+      }
+
+      function fitTerminalToWindow() {
+        if (!ptyTerm || !ptyFitAddon || !ptySocket || ptySocket.readyState !== 1) return;
+        ptyTerm.options.fontSize = PTY_FONT_MAX;
+        const dims = ptyFitAddon.proposeDimensions();
+        if (!dims || (dims.cols === ptyTerm.cols && dims.rows === ptyTerm.rows)) return;
+        ptySocket.send(JSON.stringify({ type: "resize", cols: dims.cols, rows: dims.rows }));
+      }
+
+      function togglePtyFit() {
+        if (!ptySocket || ptySocket.readyState !== 1) return;
+        ptyFitted = !ptyFitted;
+        document.getElementById("screen-pty-fit-btn").textContent = ptyFitted ? "Original size" : "Fit to window";
+        if (ptyFitted) fitTerminalToWindow();
+        else ptySocket.send(JSON.stringify({ type: "original" }));
+        ptyTerm.focus();
+      }
+
+      function applyPtySize(size) {
+        ptyTerm.resize(size.cols, size.rows);
+        if (ptyFitted) return;
+        const term = ptyTerm;
+        requestAnimationFrame(function () {
+          if (ptyTerm !== term) return;
+          scalePtyFont();
+          const stage = document.getElementById("screen-pty-stage");
+          stage.scrollTop = stage.scrollHeight;
+        });
+      }
+
       async function connectPty() {
         if (!selectedTerminalKey) return;
         const targetKey = selectedTerminalKey;
         disconnectPty();
+        ptyAuthenticated = authenticated;
         const stage = document.getElementById("screen-pty-stage");
-        stage.textContent = "Loading live PTY...";
+        stage.textContent = "Connecting...";
         try {
           await ensureXtermLoaded();
         } catch (err) {
           if (selectedTerminalKey === targetKey && screenMode === "pty") {
             stage.textContent = "";
             setScreenFeedback("Cannot load xterm.js: " + err.message, "state-danger");
+            document.getElementById("screen-pty-reconnect-btn").style.display = "";
           }
           return;
         }
         if (selectedTerminalKey !== targetKey || screenMode !== "pty") return;
-        stage.textContent = "";
+        disconnectPty(); // Another connect may have finished while xterm.js was loading.
+        const interactive = authenticated;
+        ptyAuthenticated = interactive;
 
         const FitCtor = (window.FitAddon && window.FitAddon.FitAddon) || window.FitAddon;
         ptyTerm = new window.Terminal({
-          cursorBlink: authenticated,
-          fontSize: 13,
+          cursorBlink: interactive,
+          disableStdin: !interactive,
+          fontSize: PTY_FONT_MAX,
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
           theme: xtermTheme()
         });
         ptyFitAddon = FitCtor ? new FitCtor() : null;
         if (ptyFitAddon) ptyTerm.loadAddon(ptyFitAddon);
         ptyTerm.open(stage);
-        if (ptyFitAddon) {
-          try { ptyFitAddon.fit(); } catch (e) {}
-        }
-
-        const cols = ptyTerm.cols || 80;
-        const rows = ptyTerm.rows || 24;
         const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-        const observeFlag = authenticated ? "0" : "1";
+        const observeFlag = interactive ? "0" : "1";
         const wsUrl = proto + "//" + window.location.host +
           "/api/terminals/" + encodeURIComponent(targetKey) +
-          "/ws?cols=" + encodeURIComponent(cols) +
-          "&rows=" + encodeURIComponent(rows) +
-          "&observe=" + observeFlag;
+          "/ws?observe=" + observeFlag;
 
         const ws = new WebSocket(wsUrl);
         ws.binaryType = "arraybuffer";
         ptySocket = ws;
 
         ws.addEventListener("open", function () {
+          if (ptySocket !== ws) return;
           setScreenFeedback(
-            authenticated ? "Live PTY connected" : "Live PTY connected (read-only observe)",
-            "state-ok"
+            interactive ? "Control connected" : "Control connected, read-only until you sign in",
+            interactive ? "state-ok" : "state-warn"
           );
-          if (ptyFitAddon) {
-            try {
-              ptyFitAddon.fit();
-              ws.send(JSON.stringify({ type: "resize", cols: ptyTerm.cols, rows: ptyTerm.rows }));
-            } catch (e) {}
-          }
-          if (authenticated) ptyTerm.focus();
+          document.getElementById("screen-pty-fit-btn").style.display = (interactive && ptyFitAddon) ? "" : "none";
+          if (interactive) ptyTerm.focus();
         });
 
+        // Binary frames are terminal output; text frames are control messages.
         ws.addEventListener("message", function (ev) {
-          if (!ptyTerm) return;
+          if (ptySocket !== ws) return;
           if (ev.data instanceof ArrayBuffer) {
             ptyTerm.write(new Uint8Array(ev.data));
-          } else if (typeof ev.data === "string") {
-            ptyTerm.write(ev.data);
+            return;
           }
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "size") applyPtySize(msg);
         });
 
+        // A failed connection also ends in "close", so this covers both.
         ws.addEventListener("close", function () {
-          if (selectedTerminalKey === targetKey && screenMode === "pty") {
-            setScreenFeedback("Live PTY disconnected", "muted");
-          }
-        });
-
-        ws.addEventListener("error", function () {
-          if (selectedTerminalKey === targetKey && screenMode === "pty") {
-            setScreenFeedback("Live PTY connection error", "state-danger");
-          }
+          if (ptySocket !== ws) return;
+          setScreenFeedback("Control disconnected", "state-warn");
+          document.getElementById("screen-pty-fit-btn").style.display = "none";
+          document.getElementById("screen-pty-reconnect-btn").style.display = "";
         });
 
         ptyTerm.onData(function (data) {
-          if (authenticated && ws.readyState === 1) {
-            ws.send(JSON.stringify({ type: "input", data: data }));
-          }
+          if (interactive) sendPtyInput(data);
         });
 
-        if (typeof ResizeObserver !== "undefined" && ptyFitAddon) {
+        if (typeof ResizeObserver !== "undefined") {
           ptyResizeObserver = new ResizeObserver(function () {
-            if (!ptyFitAddon || !ptyTerm || ws.readyState !== 1) return;
-            try {
-              ptyFitAddon.fit();
-              ws.send(JSON.stringify({ type: "resize", cols: ptyTerm.cols, rows: ptyTerm.rows }));
-            } catch (e) {}
+            if (ptyResizeTimer !== null) clearTimeout(ptyResizeTimer);
+            ptyResizeTimer = setTimeout(function () {
+              ptyResizeTimer = null;
+              if (ptyFitted) fitTerminalToWindow();
+              else scalePtyFont();
+            }, 150);
           });
           ptyResizeObserver.observe(stage);
         }
@@ -2488,14 +2633,17 @@
         document.getElementById("screen-lines").style.display = isPty ? "none" : "";
         document.getElementById("screen-auto-label").style.display = isPty ? "none" : "flex";
         document.getElementById("screen-refresh-btn").style.display = isPty ? "none" : "";
+        document.getElementById("screen-mode-hint").textContent = isPty ? CONTROL_HINT : VIEW_HINT;
+        document.getElementById("screen-read-meta").textContent = "";
         renderPtyBanner();
         if (isPty) {
           stopScreenTimer();
+          cancelScreenRequest();
           if (selectedTerminalKey) connectPty();
         } else {
           disconnectPty();
           if (selectedTerminalKey) {
-            loadScreen(false);
+            loadScreen();
             startScreenTimerIfNeeded();
           }
         }
@@ -2512,10 +2660,7 @@
         document.getElementById("screen-backdrop").classList.add("active");
         document.getElementById("screen-addr").textContent = (live && live.address) || stripCorePrefix(terminalKey);
         document.getElementById("screen-group").textContent = resolvedGroup || "-";
-        const stText = (live && (live.effective_status || live.state)) || "-";
-        const stEl = document.getElementById("screen-status");
-        stEl.textContent = stText;
-        stEl.className = "status-pill " + stateClass(stText);
+        setScreenStatus(live && (live.effective_status || live.state));
         document.getElementById("screen-cwd").textContent = (live && live.cwd) || "";
         document.getElementById("screen-pre").textContent = "Loading screen...";
         setScreenFeedback("");
@@ -2527,15 +2672,12 @@
 
       function closeScreen() {
         disconnectPty();
+        cancelScreenRequest();
         screenMode = "snapshot";
         selectedTerminalKey = null;
         selectedTerminalGroup = null;
         closeArmedKey = null;
         stopScreenTimer();
-        if (followUpTimer !== null) {
-          clearTimeout(followUpTimer);
-          followUpTimer = null;
-        }
         document.getElementById("screen-panel").style.display = "none";
         document.getElementById("screen-backdrop").classList.remove("active");
         setScreenFeedback("");
@@ -2557,38 +2699,42 @@
         });
       }
 
-      function scheduleFollowUpRefresh() {
-        if (followUpTimer !== null) clearTimeout(followUpTimer);
-        followUpTimer = setTimeout(function () {
-          followUpTimer = null;
-          loadScreen(false);
-          refresh();
-        }, 2000);
-      }
-
+      // Returns the queued command id, or null when it could not be queued.
       async function queueTerminalText(rawText) {
-        if (!authenticated || !selectedTerminalKey) return;
         const text = String(rawText || "").trim();
-        if (!text) return;
+        if (!authenticated || !selectedTerminalKey || !text) return null;
         const payload = { text: text };
         if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
-        const res = await postJson(
-          "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/send",
-          payload
-        );
-        if (res && res.ok) {
-          setScreenFeedback("Queued command #" + res.command_id, "state-ok");
-          scheduleFollowUpRefresh();
+        try {
+          const res = await postJson(
+            "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/send",
+            payload
+          );
+          return res && res.ok ? res.command_id : null;
+        } catch (err) {
+          setScreenFeedback("Send failed: " + err.message, "state-danger");
+          return null;
         }
       }
 
       async function queueTerminalSend() {
-        if (!authenticated || !selectedTerminalKey) return;
         const input = document.getElementById("screen-send-input");
-        const text = input.value.trim();
-        if (!text) return;
-        input.value = "";
-        await queueTerminalText(text);
+        const draft = input.value;
+        const targetKey = selectedTerminalKey;
+        if (sendInFlight) return;
+        sendInFlight = true;
+        let commandId = null;
+        try {
+          commandId = await queueTerminalText(draft);
+        } finally {
+          sendInFlight = false;
+        }
+        if (commandId === null) return;
+        if (input.value === draft) input.value = "";
+        const status = await trackDrawerCommand(commandId, "Send");
+        if (status === "failed" && selectedTerminalKey === targetKey && !input.value) {
+          input.value = draft;
+        }
       }
 
       async function queueTerminalKey(keyName) {
@@ -2607,8 +2753,7 @@
           payload
         );
         if (res && res.ok) {
-          setScreenFeedback("Queued command #" + res.command_id + " (" + keyName + ")", "state-ok");
-          scheduleFollowUpRefresh();
+          trackDrawerCommand(res.command_id, "Key " + keyName);
         }
       }
 
@@ -2625,7 +2770,7 @@
         emptyEl.textContent = filterVal === "open" ? "No open decisions." : "No decisions.";
         emptyEl.style.display = latestDecisions.length ? "none" : "block";
 
-        bodyEl.innerHTML = latestDecisions.map(function (d) {
+        const html = latestDecisions.map(function (d) {
           const meta = terminalDisplayMeta(d.terminal_key);
           const groupHint = meta.sub || (d.group_key ? d.group_key : "");
           const isOpen = d.status === "open";
@@ -2687,6 +2832,7 @@
             replyBox +
           '</div>';
         }).join("");
+        if (!replaceHtml(bodyEl, html)) return;
 
         bodyEl.querySelectorAll("[data-view]").forEach(function (el) {
           el.addEventListener("click", function () {
@@ -2698,7 +2844,7 @@
             const decId = el.getAttribute("data-dec-accept");
             const res = await postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
             if (res && res.ok) {
-              showToast("Queued accept for decision #" + decId, "ok");
+              trackToastCommand(res.command_id, "Accept decision #" + decId);
               await refresh();
             }
           });
@@ -2742,7 +2888,7 @@
             if (res && res.ok) {
               delete replyDrafts[decId];
               activeReplyDecisionId = null;
-              showToast("Queued reply for decision #" + decId, "ok");
+              trackToastCommand(res.command_id, "Reply to decision #" + decId);
               await refresh();
             }
           });
@@ -2752,7 +2898,7 @@
             const decId = el.getAttribute("data-dec-resolve");
             const res = await postJson("/api/decisions/" + decId + "/act", { action: "resolve_only" });
             if (res && res.ok) {
-              showToast("Queued resolve for decision #" + decId, "ok");
+              trackToastCommand(res.command_id, "Resolve decision #" + decId);
               await refresh();
             }
           });
@@ -2797,7 +2943,7 @@
           : "No live terminals.";
         emptyEl.style.display = filtered.length ? "none" : "block";
 
-        bodyEl.innerHTML = filtered.map(function (t) {
+        const html = filtered.map(function (t) {
           const whereLabel = [t.where, t.name && t.name !== t.group ? t.name : ""].filter(Boolean).join(" · ");
           const groupLabel = t.group || (t.cwd ? basename(t.cwd) : "unmanaged");
           const groupMuted = !t.group;
@@ -2849,6 +2995,7 @@
             '<td class="actions-cell"><div class="actions-stack">' + viewBtn + pauseBtn + '</div></td>' +
           '</tr>';
         }).join("");
+        if (!replaceHtml(bodyEl, html)) return;
 
         bodyEl.querySelectorAll("[data-view]").forEach(function (el) {
           el.addEventListener("click", function () {
@@ -2868,7 +3015,7 @@
             const tkey = el.getAttribute("data-pause");
             const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/pause", {});
             if (res && res.ok) {
-              showToast("Queued pause for " + stripCorePrefix(tkey), "ok");
+              trackToastCommand(res.command_id, "Pause " + stripCorePrefix(tkey));
               await refresh();
             }
           });
@@ -2878,7 +3025,7 @@
             const tkey = el.getAttribute("data-resume");
             const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
             if (res && res.ok) {
-              showToast("Queued resume for " + stripCorePrefix(tkey), "ok");
+              trackToastCommand(res.command_id, "Resume " + stripCorePrefix(tkey));
               await refresh();
             }
           });
@@ -2922,7 +3069,7 @@
 
         const cmdSlice = activityShowAll ? latestCommands : latestCommands.slice(0, 15);
         document.getElementById("commands-empty").style.display = cmdSlice.length ? "none" : "block";
-        document.getElementById("commands-body").innerHTML = cmdSlice.map(function (c) {
+        const commandsHtml = cmdSlice.map(function (c) {
           const meta = terminalDisplayMeta(c.terminal_key);
           const extra = summarizeCommandAction(c);
           const cancelBtn = (authenticated && c.status === "pending")
@@ -2938,10 +3085,11 @@
             '<td>' + cancelBtn + '</td>' +
           '</tr>';
         }).join("");
+        const commandsChanged = replaceHtml(document.getElementById("commands-body"), commandsHtml);
 
         const auditSlice = activityShowAll ? latestAudit : latestAudit.slice(0, 15);
         document.getElementById("audit-empty").style.display = auditSlice.length ? "none" : "block";
-        document.getElementById("audit-body").innerHTML = auditSlice.map(function (a) {
+        const auditHtml = auditSlice.map(function (a) {
           const targetKey = a.terminal_key || a.group_key || "-";
           const meta = a.terminal_key ? terminalDisplayMeta(a.terminal_key) : null;
           return '<tr>' +
@@ -2952,7 +3100,9 @@
             '<td><span class="mono" title="' + esc(targetKey) + '">' + esc(meta ? meta.short : targetKey) + '</span>' + (meta && meta.sub ? '<div class="muted" style="font-size:11.5px;">' + esc(meta.sub) + '</div>' : "") + '</td>' +
           '</tr>';
         }).join("");
+        replaceHtml(document.getElementById("audit-body"), auditHtml);
 
+        if (!commandsChanged) return;
         document.querySelectorAll("[data-cmd-cancel]").forEach(function (el) {
           el.addEventListener("click", async function () {
             const cmdId = el.getAttribute("data-cmd-cancel");
@@ -2971,6 +3121,8 @@
       document.getElementById("screen-tab-pty").addEventListener("click", function () {
         setScreenMode("pty");
       });
+      document.getElementById("screen-pty-fit-btn").addEventListener("click", togglePtyFit);
+      document.getElementById("screen-pty-reconnect-btn").addEventListener("click", connectPty);
       document.getElementById("screen-pty-pause-btn").addEventListener("click", async function () {
         if (!authenticated || !selectedTerminalKey) return;
         const res = await postJson(
@@ -2978,8 +3130,7 @@
           { reason: "live pty interactive session" }
         );
         if (res && res.ok) {
-          setScreenFeedback("Queued pause #" + res.command_id, "state-ok");
-          scheduleFollowUpRefresh();
+          trackDrawerCommand(res.command_id, "Pause");
         }
       });
 
@@ -3019,8 +3170,7 @@
           );
           if (res && res.ok) {
             if (composerText) composer.value = "";
-            setScreenFeedback("Queued attachment " + file.name + " (#" + res.command_id + ")", "state-ok");
-            scheduleFollowUpRefresh();
+            trackDrawerCommand(res.command_id, "Attach " + file.name);
           }
         };
         reader.readAsDataURL(file);
@@ -3031,11 +3181,11 @@
         screenFollowBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 48;
       });
       document.getElementById("screen-lines").addEventListener("change", function () {
-        loadScreen(false);
+        loadScreen();
       });
       document.getElementById("screen-auto").addEventListener("change", startScreenTimerIfNeeded);
       document.getElementById("screen-refresh-btn").addEventListener("click", function () {
-        loadScreen(false);
+        loadScreen();
       });
       document.getElementById("screen-wide-btn").addEventListener("click", function () {
         const panel = document.getElementById("screen-panel");
@@ -3058,7 +3208,10 @@
       });
       document.querySelectorAll("[data-send-text]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          queueTerminalText(btn.getAttribute("data-send-text"));
+          const text = btn.getAttribute("data-send-text");
+          queueTerminalText(text).then(function (commandId) {
+            if (commandId !== null) trackDrawerCommand(commandId, "Send " + text);
+          });
         });
       });
 
@@ -3512,9 +3665,9 @@
           const bannerItems = []
             .concat((statusRes.banners || []).map(function (b) { return b.label || b.text || JSON.stringify(b); }))
             .concat(statusRes.warnings || []);
-          bannerEl.innerHTML = bannerItems.map(function (msg) {
+          replaceHtml(bannerEl, bannerItems.map(function (msg) {
             return '<div class="banner">' + esc(msg) + '</div>';
-          }).join("");
+          }).join(""));
 
           latestTerminals = termRes.terminals || [];
           latestTerminalByKey = {};
@@ -3673,6 +3826,7 @@
         pluginViewInFlight = true;
         lastPluginAutoRefreshMs = Date.now();
         if (!latestPluginViewData || latestPluginViewData.view_id !== activeMainView) {
+          renderedPluginView = null;
           container.innerHTML = '<div class="empty">Loading ' + esc(activeMainView) + '...</div>';
         }
         const sp = new URLSearchParams();
@@ -3688,10 +3842,16 @@
           const payload = await res.json().catch(function () { return {}; });
           if (reqSeq !== pluginViewReqSeq) return;
           if (!res.ok) {
+            renderedPluginView = null;
             container.innerHTML = '<div class="banner">' + esc((payload.error && payload.error.message) || ("View failed: " + res.status)) + '</div>';
             return;
           }
           latestPluginViewData = payload;
+          const viewState = JSON.stringify(
+            [authenticated, activeViewParams, Object.assign({}, payload, { generated_at: "" })]
+          );
+          if (viewState === renderedPluginView) return;
+          renderedPluginView = viewState;
           if (payload.kind === "kanban") {
             renderKanbanView(payload, container);
           } else if (payload.kind === "state_graph") {
@@ -3701,6 +3861,7 @@
           }
         } catch (err) {
           if (reqSeq === pluginViewReqSeq) {
+            renderedPluginView = null;
             container.innerHTML = '<div class="banner">Failed to load view: ' + esc(err) + '</div>';
           }
         } finally {
@@ -3722,11 +3883,9 @@
             params || {}
           );
           if (res && res.ok) {
-            showToast("Queued " + actionId + " (#" + res.command_id + ")", "ok");
-            setTimeout(function () {
-              refresh();
+            trackToastCommand(res.command_id, actionId).then(function () {
               loadActivePluginView(true);
-            }, 1200);
+            });
           }
         } finally {
           if (btn) btn.disabled = false;
@@ -3744,8 +3903,8 @@
           const openDec = sp.open_decisions > 0 ? '<span class="status-pill state-warn">dec:' + esc(sp.open_decisions) + '</span>' : "";
           const btns = tkey
             ? '<div style="display:flex;gap:4px;">' +
-                '<button type="button" class="sm primary" data-open-pty="' + esc(tkey) + '">Live PTY</button>' +
-                '<button type="button" class="sm" data-open-screen="' + esc(tkey) + '">Screen</button>' +
+                '<button type="button" class="sm primary" data-open-pty="' + esc(tkey) + '" title="' + CONTROL_HINT + '">Control</button>' +
+                '<button type="button" class="sm" data-open-screen="' + esc(tkey) + '" title="' + VIEW_HINT + '">View</button>' +
               '</div>'
             : "";
           return '<div class="space-row">' +
@@ -4159,7 +4318,7 @@
                 '<td><span class="status-pill ' + stateClass(st) + '">' + esc(st) + '</span></td>' +
                 '<td><select data-unreg-state="' + idx + '">' + stateOpts.replace('value="' + esc(defState) + '"', 'value="' + esc(defState) + '" selected') + '</select></td>' +
                 '<td><div style="display:flex;gap:5px;">' +
-                  (tkey ? '<button type="button" class="sm" data-open-pty="' + esc(tkey) + '">Live PTY</button>' : "") +
+                  (tkey ? '<button type="button" class="sm" data-open-pty="' + esc(tkey) + '" title="' + CONTROL_HINT + '">Control</button>' : "") +
                   (initAction ? '<button type="button" class="sm primary" data-unreg-init="' + idx + '"' + (authenticated ? "" : ' disabled title="Sign in required"') + '>Track</button>' : "") +
                 '</div></td>' +
               '</tr>';
@@ -4470,7 +4629,7 @@
             sseDebounceTimer = setTimeout(function () {
               sseDebounceTimer = null;
               refresh({ fromSse: true });
-              if (selectedTerminalKey) loadScreen(false);
+              if (selectedTerminalKey) loadScreen();
             }, 500);
           });
           sseSource.onerror = function () {
@@ -4496,7 +4655,7 @@
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState === "visible") {
           refresh();
-          if (selectedTerminalKey) loadScreen(false);
+          if (selectedTerminalKey) loadScreen();
         }
       });
 
@@ -4506,6 +4665,10 @@
       setInterval(function () {
         if (!sseLive && document.visibilityState === "visible") refresh();
       }, 15000);
+      // Relative times and daemon liveness change without an event.
+      setInterval(function () {
+        if (sseLive && document.visibilityState === "visible") refresh({ fromSse: true });
+      }, 60000);
     })();
   </script>
 </body>

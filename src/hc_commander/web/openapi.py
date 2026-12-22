@@ -14,7 +14,11 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/terminals", "Live terminals with state overlays and plugin badges"),
     ("POST", "/api/terminals/spawn", "Queue spawning a new managed terminal"),
     ("GET", "/api/terminals/{key}/screen", "Read current screen and scrollback for a terminal"),
-    ("GET", "/api/terminals/{key}/ws", "Live PTY WebSocket stream wrapping hc attach"),
+    (
+        "GET",
+        "/api/terminals/{key}/ws",
+        "Interactive terminal WebSocket (Control) wrapping hc attach",
+    ),
     ("POST", "/api/terminals/{key}/send", "Queue text input for a terminal"),
     ("POST", "/api/terminals/{key}/keys", "Queue named key presses for a terminal"),
     ("POST", "/api/terminals/{key}/put", "Stage and upload a file beside a live terminal"),
