@@ -518,6 +518,7 @@
       .graph-inspector { position: static; max-height: none; }
     }
     .graph-canvas-wrap {
+      position: relative;
       background: var(--surface);
       border: 1px solid var(--line-strong);
       border-radius: 4px;
@@ -537,7 +538,8 @@
     .graph-legend {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
+      align-items: center;
+      gap: 8px;
       font-size: 11.5px;
       color: var(--muted);
     }
@@ -546,10 +548,71 @@
       align-items: center;
       gap: 5px;
     }
+    .graph-legend-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .graph-legend-btn:hover {
+      border-color: var(--line-strong);
+      background: var(--hover);
+    }
+    .graph-legend-btn.is-off {
+      opacity: 0.44;
+      text-decoration: line-through;
+      color: var(--muted);
+    }
     .legend-line {
       width: 18px;
       height: 2px;
       display: inline-block;
+    }
+    .graph-canvas-tools {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .graph-label-mode {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      background: var(--recessed);
+    }
+    .graph-label-mode-title {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0 5px;
+    }
+    .graph-label-mode button {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+    .graph-label-mode button:hover {
+      color: var(--ink-strong);
+      background: var(--hover);
+    }
+    .graph-label-mode button.active-view {
+      background: var(--surface);
+      border-color: var(--line-strong);
+      color: var(--accent);
+      font-weight: 600;
     }
     .graph-zoom-controls {
       display: inline-flex;
@@ -589,38 +652,82 @@
     }
     .graph-phase-title {
       fill: var(--muted);
-      font-size: 11px;
+      font-size: 12.5px;
       font-weight: 700;
       letter-spacing: 0.04em;
       text-transform: uppercase;
     }
     .graph-edge {
       fill: none;
-      stroke-width: 1.5;
-      opacity: 0.52;
-      transition: opacity 0.15s, stroke-width 0.15s;
+      stroke-width: 1.75;
+      opacity: 0.58;
+      transition: opacity 0.14s, stroke-width 0.14s;
+      pointer-events: none;
     }
     .graph-edge.kind-forward { stroke: var(--muted); }
-    .graph-edge.kind-rework { stroke: var(--warn); stroke-dasharray: 5 3; }
+    .graph-edge.kind-rework { stroke: var(--warn); stroke-dasharray: 6 3; }
     .graph-edge.kind-escalate { stroke: var(--danger); stroke-dasharray: 3 3; }
-    .graph-edge.kind-reopen { stroke: var(--done); stroke-dasharray: 6 3; }
+    .graph-edge.kind-reopen { stroke: var(--done); stroke-dasharray: 7 3; }
+    .graph-edge-hit {
+      fill: none;
+      stroke: transparent;
+      stroke-width: 16;
+      cursor: pointer;
+    }
     .graph-edge.is-outgoing {
       stroke: var(--accent);
-      stroke-width: 2.4;
+      stroke-width: 2.5;
       opacity: 1;
     }
     .graph-edge.is-incoming {
-      opacity: 0.85;
-      stroke-width: 2;
+      opacity: 0.88;
+      stroke-width: 2.1;
     }
     .graph-edge.is-dimmed { opacity: 0.14; }
+    .graph-edge-group.is-hovered .graph-edge,
+    .graph-edge-group.is-selected .graph-edge {
+      stroke-width: 3.1;
+      opacity: 1;
+    }
+    .graph-svg.has-edge-hover .graph-edge-group:not(.is-hovered) .graph-edge {
+      opacity: 0.14;
+    }
+    .graph-svg.has-edge-hover .graph-edge-label:not(.is-hovered) {
+      opacity: 0.22;
+    }
+    .graph-edge-label {
+      cursor: pointer;
+      transition: opacity 0.14s;
+    }
+    .graph-edge-label rect {
+      fill: var(--surface);
+      stroke: var(--line-strong);
+      stroke-width: 1;
+    }
+    .graph-edge-label.kind-rework rect { stroke: var(--warn); }
+    .graph-edge-label.kind-escalate rect { stroke: var(--danger); }
+    .graph-edge-label.kind-reopen rect { stroke: var(--done); }
+    .graph-edge-label.is-outgoing rect,
+    .graph-edge-label.is-selected rect,
+    .graph-edge-label.is-hovered rect {
+      stroke: var(--accent);
+      stroke-width: 1.6;
+      fill: var(--bg);
+    }
+    .graph-edge-label text {
+      fill: var(--ink-strong);
+      font-size: 10.5px;
+      font-weight: 600;
+      pointer-events: none;
+    }
     .graph-node-box {
       fill: var(--surface);
       stroke: var(--line-strong);
       stroke-width: 1.3;
       cursor: pointer;
     }
-    .graph-node-box.is-selected {
+    .graph-node-box.is-selected,
+    .graph-node-box.is-edge-endpoint {
       stroke: var(--accent);
       stroke-width: 2.4;
       fill: var(--accent-soft);
@@ -632,14 +739,68 @@
     .graph-node-box.is-compound { stroke-dasharray: 4 2; }
     .graph-node-title {
       fill: var(--ink-strong);
-      font-size: 11.5px;
+      font-size: 12.5px;
       font-weight: 700;
       pointer-events: none;
     }
     .graph-node-sub {
       fill: var(--muted);
-      font-size: 10px;
+      font-size: 10.5px;
       pointer-events: none;
+    }
+    .graph-edge-tooltip {
+      position: absolute;
+      z-index: 30;
+      pointer-events: none;
+      max-width: 340px;
+      min-width: 220px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 5px;
+      padding: 9px 11px;
+      box-shadow: var(--shadow-drawer);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--ink);
+    }
+    .graph-edge-tooltip[hidden] { display: none; }
+    .graph-edge-tooltip-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .graph-edge-tooltip-route {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink-strong);
+    }
+    .graph-edge-tooltip-title {
+      font-weight: 600;
+      color: var(--ink-strong);
+    }
+    .graph-edge-tooltip-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .selected-edge-card {
+      background: var(--recessed);
+      border: 1px solid var(--accent-border);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .transition-row.is-edge-selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
     }
     .graph-item-chip {
       display: inline-flex;
@@ -2549,9 +2710,12 @@
       let latestPluginViewData = null;
       let selectedGraphNode = null;
       let selectedGraphItemKey = null;
+      let selectedGraphEdgeKey = null;
       let graphInspectorMode = "auto";
       let graphGuideOpen = false;
       let graphShowEmpty = true;
+      let graphLabelMode = "focus";
+      let graphVisibleKinds = { forward: true, rework: true, escalate: true, reopen: true };
       let graphZoomMode = "fit";
       let graphZoom = 1.0;
       let graphLastLayout = null;
@@ -5393,6 +5557,7 @@
         if (activeViewParams.item) {
           selectedGraphItemKey = activeViewParams.item;
           selectedGraphNode = null;
+          selectedGraphEdgeKey = null;
           graphInspectorMode = "auto";
         }
         if (!skipHash) {
@@ -5676,51 +5841,133 @@
         wireSpaceAndGraphTriggers(container);
       }
 
-      function computeGraphLayout(phases, nodes) {
-        const colW = 205;
-        const colGap = 24;
-        const rowH = 88;
-        const rowGap = 22;
-        const padX = 16;
-        const padY = 44;
+      function computeGraphLayout(phases, nodes, edges) {
+        const nodeW = 196;
+        const rowH = 92;
+        const rowGap = 64;
+        const colGap = 88;
+        const padX = 24;
+        const padY = 56;
+        const bottomPad = 48;
+        const laneBase = 22;
+        const laneStep = 22;
+        const minSidePad = 20;
 
         const phaseOrder = {};
         phases.forEach(function (p, i) { phaseOrder[p.id] = p.order != null ? p.order : i; });
+        const nodeMeta = {};
         const maxRowsByPhase = {};
-        nodes.forEach(function (n) {
-          const r = Number(n.row || 0) + 1;
-          maxRowsByPhase[n.phase] = Math.max(maxRowsByPhase[n.phase] || 1, r);
-        });
-        const maxRows = Math.max(1, Math.max.apply(null, Object.values(maxRowsByPhase)));
-
-        const pos = {};
         nodes.forEach(function (n) {
           const col = phaseOrder[n.phase] != null ? phaseOrder[n.phase] : 0;
           const row = Number(n.row || 0);
-          const x = padX + col * (colW + colGap) + 10;
-          const y = padY + row * (rowH + rowGap);
-          pos[n.id] = { x: x, y: y, w: colW - 20, h: rowH, col: col, row: row };
+          nodeMeta[n.id] = { col: col, row: row };
+          maxRowsByPhase[col] = Math.max(maxRowsByPhase[col] || 1, row + 1);
+        });
+        const maxRows = Math.max(1, Math.max.apply(null, [1].concat(Object.values(maxRowsByPhase))));
+
+        const sameColBuckets = {};
+        (edges || []).forEach(function (e, idx) {
+          const sm = nodeMeta[e.src];
+          const dm = nodeMeta[e.dst];
+          if (!sm || !dm || sm.col !== dm.col) return;
+          const kind = e.kind || "forward";
+          if (dm.row === sm.row + 1 && kind === "forward") return;
+          const side = (kind === "rework" || kind === "reopen") ? -1 : 1;
+          const key = sm.col + ":" + side;
+          if (!sameColBuckets[key]) sameColBuckets[key] = [];
+          sameColBuckets[key].push({
+            idx: idx,
+            col: sm.col,
+            side: side,
+            minRow: Math.min(sm.row, dm.row),
+            maxRow: Math.max(sm.row, dm.row),
+            span: Math.abs(dm.row - sm.row)
+          });
         });
 
-        const totalW = padX * 2 + Math.max(1, phases.length) * colW + Math.max(0, phases.length - 1) * colGap;
-        const totalH = padY + maxRows * rowH + Math.max(0, maxRows - 1) * rowGap + 48;
-        const minY = -64;
-        const vbHeight = totalH - minY;
-        return { pos: pos, width: totalW, height: totalH, minY: minY, vbHeight: vbHeight, colW: colW, colGap: colGap, padX: padX };
+        const sameColLanes = {};
+        const maxLanes = {};
+        Object.keys(sameColBuckets).forEach(function (key) {
+          const list = sameColBuckets[key].slice().sort(function (a, b) {
+            if (a.span !== b.span) return a.span - b.span;
+            if (a.minRow !== b.minRow) return a.minRow - b.minRow;
+            return a.idx - b.idx;
+          });
+          const lanes = [];
+          list.forEach(function (item) {
+            let assigned = -1;
+            for (let l = 0; l < lanes.length; l++) {
+              const conflict = lanes[l].some(function (other) {
+                return !(other.maxRow <= item.minRow || item.maxRow <= other.minRow);
+              });
+              if (!conflict) {
+                assigned = l;
+                lanes[l].push(item);
+                break;
+              }
+            }
+            if (assigned === -1) {
+              assigned = lanes.length;
+              lanes.push([item]);
+            }
+            sameColLanes[item.idx] = { side: item.side, laneIdx: assigned };
+          });
+          maxLanes[key] = lanes.length;
+        });
+
+        const colCount = Math.max(1, phases.length);
+        const phaseBoxes = {};
+        const colLeftPad = {};
+        let curX = padX;
+        for (let c = 0; c < colCount; c++) {
+          const leftCount = maxLanes[c + ":-1"] || 0;
+          const rightCount = maxLanes[c + ":1"] || 0;
+          const leftPad = Math.max(minSidePad, leftCount > 0 ? laneBase + (leftCount - 1) * laneStep + 22 : minSidePad);
+          const rightPad = Math.max(minSidePad, rightCount > 0 ? laneBase + (rightCount - 1) * laneStep + 22 : minSidePad);
+          const colW = leftPad + nodeW + rightPad;
+          phaseBoxes[c] = { x: curX, w: colW, leftPad: leftPad, rightPad: rightPad };
+          colLeftPad[c] = leftPad;
+          curX += colW + (c < colCount - 1 ? colGap : 0);
+        }
+
+        const pos = {};
+        nodes.forEach(function (n) {
+          const meta = nodeMeta[n.id] || { col: 0, row: 0 };
+          const pBox = phaseBoxes[meta.col] || { x: padX, leftPad: minSidePad };
+          const x = pBox.x + pBox.leftPad;
+          const y = padY + meta.row * (rowH + rowGap);
+          pos[n.id] = { x: x, y: y, w: nodeW, h: rowH, col: meta.col, row: meta.row };
+        });
+
+        const totalW = curX + padX;
+        const totalH = padY + maxRows * rowH + Math.max(0, maxRows - 1) * rowGap + bottomPad;
+        return {
+          pos: pos,
+          phaseBoxes: phaseBoxes,
+          sameColLanes: sameColLanes,
+          laneBase: laneBase,
+          laneStep: laneStep,
+          width: totalW,
+          height: totalH,
+          minX: 0,
+          minY: -40,
+          vbWidth: totalW,
+          vbHeight: totalH + 40
+        };
       }
 
       function applyGraphZoom() {
         const vp = document.getElementById("graph-viewport");
         const svg = document.getElementById("graph-svg");
         if (!vp || !svg || !graphLastLayout) return 1.0;
-        const vbW = graphLastLayout.width;
+        const vbW = graphLastLayout.vbWidth || graphLastLayout.width;
         const vbH = graphLastLayout.vbHeight;
         const availW = Math.max(320, vp.clientWidth - 16);
-        const availH = Math.max(260, Math.min(window.innerHeight - 250, 760));
-        const fitScale = Math.max(0.35, Math.min(1.0, availW / vbW, availH / vbH));
+        const availH = Math.max(260, Math.min(window.innerHeight - 220, 820));
+        const fitScale = Math.max(0.3, Math.min(1.0, availW / vbW, availH / vbH));
         const effectiveScale = graphZoomMode === "fit"
           ? fitScale
-          : Math.max(0.35, Math.min(2.0, graphZoom));
+          : Math.max(0.3, Math.min(2.2, graphZoom));
         svg.style.width = Math.round(vbW * effectiveScale) + "px";
         svg.style.height = Math.round(vbH * effectiveScale) + "px";
         const label = document.getElementById("graph-zoom-label");
@@ -5734,29 +5981,260 @@
         return effectiveScale;
       }
 
-      function edgePathD(srcBox, dstBox, edge, idx) {
-        const x1 = srcBox.x + srcBox.w;
-        const y1 = srcBox.y + srcBox.h / 2;
-        const x2 = dstBox.x;
-        const y2 = dstBox.y + dstBox.h / 2;
-        if (srcBox.col === dstBox.col) {
-          const side = edge.kind === "forward" ? srcBox.x + srcBox.w : srcBox.x;
-          const dir = edge.kind === "forward" ? 1 : -1;
-          const bulge = 28 + (idx % 3) * 10;
-          return "M " + side + " " + (srcBox.y + srcBox.h / 2) +
-            " C " + (side + dir * bulge) + " " + (srcBox.y + srcBox.h / 2) +
-            ", " + (side + dir * bulge) + " " + (dstBox.y + dstBox.h / 2) +
-            ", " + side + " " + (dstBox.y + dstBox.h / 2);
+      function buildRoundedOrthoPath(points, radius) {
+        if (!points || points.length < 2) return "";
+        if (points.length === 2) {
+          return "M " + points[0].x + " " + points[0].y + " L " + points[1].x + " " + points[1].y;
         }
-        if (edge.kind === "forward" && dstBox.col > srcBox.col) {
-          const dx = Math.max(36, (x2 - x1) * 0.5);
-          return "M " + x1 + " " + y1 + " C " + (x1 + dx) + " " + y1 + ", " + (x2 - dx) + " " + y2 + ", " + x2 + " " + y2;
+        const cmds = ["M " + points[0].x + " " + points[0].y];
+        for (let i = 1; i < points.length - 1; i++) {
+          const p0 = points[i - 1];
+          const p1 = points[i];
+          const p2 = points[i + 1];
+          const d1x = p1.x - p0.x;
+          const d1y = p1.y - p0.y;
+          const len1 = Math.hypot(d1x, d1y);
+          const d2x = p2.x - p1.x;
+          const d2y = p2.y - p1.y;
+          const len2 = Math.hypot(d2x, d2y);
+          if (len1 < 0.5 || len2 < 0.5) {
+            cmds.push("L " + p1.x + " " + p1.y);
+            continue;
+          }
+          const r = Math.min(radius, len1 / 2, len2 / 2);
+          const ax = Math.round((p1.x - (d1x / len1) * r) * 10) / 10;
+          const ay = Math.round((p1.y - (d1y / len1) * r) * 10) / 10;
+          const bx = Math.round((p1.x + (d2x / len2) * r) * 10) / 10;
+          const by = Math.round((p1.y + (d2y / len2) * r) * 10) / 10;
+          cmds.push("L " + ax + " " + ay + " Q " + p1.x + " " + p1.y + " " + bx + " " + by);
         }
-        const sx = srcBox.x + srcBox.w / 2;
-        const dxCenter = dstBox.x + dstBox.w / 2;
-        const arcOffset = edge.kind === "reopen" ? 130 : (55 + (idx % 4) * 14);
-        const topY = Math.min(srcBox.y, dstBox.y) - arcOffset;
-        return "M " + sx + " " + srcBox.y + " C " + sx + " " + topY + ", " + dxCenter + " " + topY + ", " + dxCenter + " " + dstBox.y;
+        const last = points[points.length - 1];
+        cmds.push("L " + last.x + " " + last.y);
+        return cmds.join(" ");
+      }
+
+      function routeGraphEdges(layout, nodes, edges) {
+        const pos = layout.pos || {};
+        const hasAbove = {};
+        nodes.forEach(function (n) {
+          const b = pos[n.id];
+          if (!b) return;
+          hasAbove[n.id] = nodes.some(function (other) {
+            const ob = pos[other.id];
+            return ob && ob.col === b.col && ob.row < b.row;
+          });
+        });
+
+        const portGroups = {};
+        function addPort(nodeId, side, edgeIdx, isSrc, otherBox, edge) {
+          const key = nodeId + ":" + side;
+          if (!portGroups[key]) portGroups[key] = [];
+          const otherCy = otherBox.y + otherBox.h / 2;
+          const dirKey = pos[edge.dst] && pos[edge.src]
+            ? (pos[edge.dst].col > pos[edge.src].col ? 0 : (pos[edge.dst].col < pos[edge.src].col ? 1 : (pos[edge.dst].row > pos[edge.src].row ? 0 : 1)))
+            : 0;
+          portGroups[key].push({
+            edgeIdx: edgeIdx,
+            isSrc: isSrc,
+            otherCy: otherCy,
+            dirKey: dirKey
+          });
+        }
+
+        const classified = [];
+        let longIdxCounter = 0;
+        edges.forEach(function (e, idx) {
+          const sb = pos[e.src];
+          const db = pos[e.dst];
+          if (!sb || !db) return;
+          const kind = e.kind || "forward";
+          let mode = "";
+          let side = 1;
+          let laneInfo = null;
+          let longIdx = 0;
+          if (sb.col === db.col) {
+            if (db.row === sb.row + 1 && kind === "forward") {
+              mode = "vertical";
+            } else {
+              mode = "same_col";
+              laneInfo = (layout.sameColLanes && layout.sameColLanes[idx]) || {
+                side: (kind === "rework" || kind === "reopen") ? -1 : 1,
+                laneIdx: 0
+              };
+              side = laneInfo.side;
+              const sideName = side > 0 ? "right" : "left";
+              addPort(e.src, sideName, idx, true, db, e);
+              addPort(e.dst, sideName, idx, false, sb, e);
+            }
+          } else if (Math.abs(db.col - sb.col) === 1) {
+            mode = "adjacent";
+            const dir = db.col > sb.col ? 1 : -1;
+            addPort(e.src, dir > 0 ? "right" : "left", idx, true, db, e);
+            addPort(e.dst, dir > 0 ? "left" : "right", idx, false, sb, e);
+          } else {
+            mode = "long";
+            longIdx = longIdxCounter++;
+          }
+          classified.push({
+            edge: e,
+            idx: idx,
+            sb: sb,
+            db: db,
+            mode: mode,
+            laneInfo: laneInfo,
+            longIdx: longIdx
+          });
+        });
+
+        const portY = {};
+        Object.keys(portGroups).forEach(function (key) {
+          const nodeId = key.split(":")[0];
+          const box = pos[nodeId];
+          const list = portGroups[key].slice().sort(function (a, b) {
+            if (a.otherCy !== b.otherCy) return a.otherCy - b.otherCy;
+            if (a.dirKey !== b.dirKey) return a.dirKey - b.dirKey;
+            return a.edgeIdx - b.edgeIdx;
+          });
+          const count = list.length;
+          const pad = 16;
+          const span = Math.max(0, box.h - pad * 2);
+          list.forEach(function (entry, i) {
+            const y = count === 1
+              ? box.y + box.h / 2
+              : box.y + pad + (span * i) / (count - 1);
+            portY[entry.edgeIdx + ":" + (entry.isSrc ? "src" : "dst")] = Math.round(y * 10) / 10;
+          });
+        });
+
+        return classified.map(function (c) {
+          const e = c.edge;
+          const sb = c.sb;
+          const db = c.db;
+          let d = "";
+          let labelX = 0;
+          let labelY = 0;
+          let minX = Math.min(sb.x, db.x);
+          let maxX = Math.max(sb.x + sb.w, db.x + db.w);
+          let minY = Math.min(sb.y, db.y);
+          let maxY = Math.max(sb.y + sb.h, db.y + db.h);
+
+          if (c.mode === "vertical") {
+            const cx = sb.x + sb.w / 2;
+            const y1 = sb.y + sb.h;
+            const y2 = db.y;
+            d = "M " + cx + " " + y1 + " L " + cx + " " + y2;
+            labelX = cx;
+            labelY = (y1 + y2) / 2;
+          } else if (c.mode === "same_col") {
+            const dir = c.laneInfo.side;
+            const xStart = dir > 0 ? sb.x + sb.w : sb.x;
+            const xEnd = dir > 0 ? db.x + db.w : db.x;
+            const y1 = portY[c.idx + ":src"] != null ? portY[c.idx + ":src"] : (sb.y + sb.h / 2);
+            const y2 = portY[c.idx + ":dst"] != null ? portY[c.idx + ":dst"] : (db.y + db.h / 2);
+            const laneOffset = layout.laneBase + c.laneInfo.laneIdx * layout.laneStep;
+            const laneX = xStart + dir * laneOffset;
+            d = buildRoundedOrthoPath([
+              { x: xStart, y: y1 },
+              { x: laneX, y: y1 },
+              { x: laneX, y: y2 },
+              { x: xEnd, y: y2 }
+            ], 10);
+            labelX = laneX;
+            labelY = (y1 + y2) / 2;
+            minX = Math.min(minX, laneX);
+            maxX = Math.max(maxX, laneX);
+          } else if (c.mode === "adjacent") {
+            const dir = db.col > sb.col ? 1 : -1;
+            const x1 = dir > 0 ? sb.x + sb.w : sb.x;
+            const x2 = dir > 0 ? db.x : db.x + db.w;
+            const y1 = portY[c.idx + ":src"] != null ? portY[c.idx + ":src"] : (sb.y + sb.h / 2);
+            const y2 = portY[c.idx + ":dst"] != null ? portY[c.idx + ":dst"] : (db.y + db.h / 2);
+            const dx = Math.max(36, Math.abs(x2 - x1) * 0.45);
+            d = "M " + x1 + " " + y1 +
+              " C " + (x1 + dir * dx) + " " + y1 + ", " + (x2 - dir * dx) + " " + y2 + ", " + x2 + " " + y2;
+            labelX = (x1 + x2) / 2;
+            labelY = (y1 + y2) / 2;
+          } else {
+            const channelY = -28 - c.longIdx * 30;
+            const pts = [];
+            if (!hasAbove[e.src]) {
+              const sx = sb.x + sb.w / 2;
+              pts.push({ x: sx, y: sb.y });
+              pts.push({ x: sx, y: channelY });
+            } else {
+              const srcSide = sb.col > db.col ? 1 : -1;
+              const pBox = (layout.phaseBoxes && layout.phaseBoxes[sb.col]) || { x: sb.x, w: sb.w };
+              const riserX = srcSide > 0
+                ? pBox.x + pBox.w + 18 + c.longIdx * 16
+                : pBox.x - 18 - c.longIdx * 16;
+              const sy = sb.y + sb.h / 2;
+              pts.push({ x: srcSide > 0 ? sb.x + sb.w : sb.x, y: sy });
+              pts.push({ x: riserX, y: sy });
+              pts.push({ x: riserX, y: channelY });
+            }
+            if (!hasAbove[e.dst]) {
+              const dxCenter = db.x + db.w / 2;
+              pts.push({ x: dxCenter, y: channelY });
+              pts.push({ x: dxCenter, y: db.y });
+            } else {
+              const dstSide = db.col > sb.col ? 1 : -1;
+              const pBox = (layout.phaseBoxes && layout.phaseBoxes[db.col]) || { x: db.x, w: db.w };
+              const riserX = dstSide > 0
+                ? pBox.x + pBox.w + 18 + c.longIdx * 16
+                : pBox.x - 18 - c.longIdx * 16;
+              const dy = db.y + db.h / 2;
+              pts.push({ x: riserX, y: channelY });
+              pts.push({ x: riserX, y: dy });
+              pts.push({ x: dstSide > 0 ? db.x + db.w : db.x, y: dy });
+            }
+            d = buildRoundedOrthoPath(pts, 10);
+            const topPts = pts.filter(function (p) { return p.y === channelY; });
+            labelX = topPts.length >= 2 ? (topPts[0].x + topPts[topPts.length - 1].x) / 2 : (sb.x + db.x) / 2;
+            labelY = channelY;
+            pts.forEach(function (p) {
+              minX = Math.min(minX, p.x);
+              maxX = Math.max(maxX, p.x);
+              minY = Math.min(minY, p.y);
+              maxY = Math.max(maxY, p.y);
+            });
+          }
+
+          return {
+            edge: e,
+            idx: c.idx,
+            d: d,
+            labelX: Math.round(labelX * 10) / 10,
+            labelY: Math.round(labelY * 10) / 10,
+            bounds: { minX: minX, maxX: maxX, minY: minY, maxY: maxY }
+          };
+        });
+      }
+
+      function placeEdgeLabelPills(candidates) {
+        const placed = [];
+        return candidates.map(function (cand) {
+          const text = String(cand.text || "");
+          const shortText = text.length > 22 ? text.slice(0, 20) + ".." : text;
+          const w = Math.max(46, Math.min(168, shortText.length * 6.5 + 16));
+          const h = 19;
+          const x = cand.x;
+          let y = cand.y;
+          for (let step = 0; step < 8; step++) {
+            const box = { left: x - w / 2 - 3, right: x + w / 2 + 3, top: y - h / 2 - 2, bottom: y + h / 2 + 2 };
+            const hit = placed.some(function (p) {
+              return !(box.right < p.left || box.left > p.right || box.bottom < p.top || box.top > p.bottom);
+            });
+            if (!hit) {
+              placed.push(box);
+              break;
+            }
+            const dir = step % 2 === 0 ? -1 : 1;
+            const mult = Math.floor(step / 2) + 1;
+            y = cand.y + dir * mult * (h + 4);
+            if (step === 7) placed.push(box);
+          }
+          return Object.assign({}, cand, { shortText: shortText, w: w, h: h, x: x, y: y });
+        });
       }
 
       function renderStateGraphView(viewPayload, container) {
@@ -5802,6 +6280,10 @@
         });
 
         const selectedItem = selectedGraphItemKey ? itemByKey[selectedGraphItemKey] : null;
+        const selectedEdge = selectedGraphEdgeKey ? (edgeByPair[selectedGraphEdgeKey] || null) : null;
+        if (selectedGraphEdgeKey && !selectedEdge) {
+          selectedGraphEdgeKey = null;
+        }
         const activeFocusNode = selectedGraphNode || (selectedItem ? selectedItem.state : null);
         const focusedNodeId = selectedGraphNode || (selectedItem ? selectedItem.state : (nodes[0] ? nodes[0].id : null));
         const focusedNode = focusedNodeId ? (nodeById[focusedNodeId] || null) : null;
@@ -5811,7 +6293,7 @@
           activeInspectorMode = "state";
         } else if (graphInspectorMode === "ticket" && selectedItem) {
           activeInspectorMode = "ticket";
-        } else if (selectedGraphNode && focusedNode) {
+        } else if ((selectedGraphNode || selectedEdge) && focusedNode) {
           activeInspectorMode = "state";
         } else if (selectedItem) {
           activeInspectorMode = "ticket";
@@ -5819,41 +6301,126 @@
           activeInspectorMode = "state";
         }
 
-        const layout = computeGraphLayout(phases, nodes);
+        const layout = computeGraphLayout(phases, nodes, edges);
+        const routedEdges = routeGraphEdges(layout, nodes, edges);
+        const visibleRouted = routedEdges.filter(function (r) {
+          const k = r.edge.kind || "forward";
+          return graphVisibleKinds[k] !== false;
+        });
+
+        const labelCandidates = visibleRouted.filter(function (r) {
+          const e = r.edge;
+          const eKey = e.src + "->" + e.dst;
+          if (selectedGraphEdgeKey && eKey === selectedGraphEdgeKey) return true;
+          if (graphLabelMode === "off") return false;
+          if (graphLabelMode === "all") return true;
+          if (activeFocusNode) {
+            return e.src === activeFocusNode || e.dst === activeFocusNode;
+          }
+          return (e.kind || "forward") === "forward";
+        }).map(function (r) {
+          const e = r.edge;
+          const isOut = Boolean(activeFocusNode && e.src === activeFocusNode);
+          const isIn = Boolean(activeFocusNode && e.dst === activeFocusNode);
+          const isSel = Boolean(selectedGraphEdgeKey && (e.src + "->" + e.dst) === selectedGraphEdgeKey);
+          return {
+            idx: r.idx,
+            edge: e,
+            text: e.label || e.dst,
+            x: r.labelX,
+            y: r.labelY,
+            isOut: isOut,
+            isIn: isIn,
+            isSel: isSel
+          };
+        });
+        const placedLabels = placeEdgeLabelPills(labelCandidates);
+
+        let boundMinX = 0;
+        let boundMaxX = layout.width;
+        let boundMinY = 0;
+        let boundMaxY = layout.height;
+        routedEdges.forEach(function (r) {
+          boundMinX = Math.min(boundMinX, r.bounds.minX);
+          boundMaxX = Math.max(boundMaxX, r.bounds.maxX);
+          boundMinY = Math.min(boundMinY, r.bounds.minY);
+          boundMaxY = Math.max(boundMaxY, r.bounds.maxY);
+        });
+        placedLabels.forEach(function (lbl) {
+          boundMinX = Math.min(boundMinX, lbl.x - lbl.w / 2);
+          boundMaxX = Math.max(boundMaxX, lbl.x + lbl.w / 2);
+          boundMinY = Math.min(boundMinY, lbl.y - lbl.h / 2);
+          boundMaxY = Math.max(boundMaxY, lbl.y + lbl.h / 2);
+        });
+        layout.minX = Math.floor(boundMinX - 24);
+        layout.minY = Math.floor(boundMinY - 24);
+        layout.vbWidth = Math.ceil(boundMaxX + 24) - layout.minX;
+        layout.vbHeight = Math.ceil(boundMaxY + 24) - layout.minY;
         graphLastLayout = layout;
+
         const phaseRects = phases.map(function (p, idx) {
-          const px = layout.padX + idx * (layout.colW + layout.colGap);
+          const pBox = (layout.phaseBoxes && layout.phaseBoxes[idx]) || { x: 24 + idx * 240, w: 220 };
+          const px = pBox.x;
+          const pw = pBox.w;
           const pExt = p.external_statuses || p.jira_statuses || [];
           const pTitleParts = [p.label];
           if (p.description) pTitleParts.push(p.description);
           if (pExt.length) pTitleParts.push(externalStatusLabel + ": " + pExt.join(", "));
           return '<g><title>' + esc(pTitleParts.join(" | ")) + '</title>' +
-            '<rect class="graph-phase-bg" x="' + px + '" y="8" width="' + layout.colW + '" height="' + (layout.height - 16) + '" rx="4" />' +
-            '<text class="graph-phase-title" x="' + (px + 10) + '" y="26">' + esc(p.label) + '</text></g>';
+            '<rect class="graph-phase-bg" x="' + px + '" y="8" width="' + pw + '" height="' + (layout.height - 16) + '" rx="5" />' +
+            '<text class="graph-phase-title" x="' + (px + 12) + '" y="30">' + esc(p.label) + '</text></g>';
         }).join("");
 
         const outgoingTargets = {};
         if (activeFocusNode) {
           edges.forEach(function (e) {
-            if (e.src === activeFocusNode) outgoingTargets[e.dst] = true;
+            const k = e.kind || "forward";
+            if (e.src === activeFocusNode && graphVisibleKinds[k] !== false) {
+              outgoingTargets[e.dst] = true;
+            }
           });
         }
 
-        const edgesSvg = edges.map(function (e, idx) {
-          const sb = layout.pos[e.src];
-          const db = layout.pos[e.dst];
-          if (!sb || !db) return "";
-          const isOut = activeFocusNode && e.src === activeFocusNode;
-          const isIn = activeFocusNode && e.dst === activeFocusNode;
-          const isDim = activeFocusNode && !isOut && !isIn;
-          const cls = "graph-edge kind-" + esc(e.kind) +
+        const edgesSvg = visibleRouted.map(function (r) {
+          const e = r.edge;
+          const eKey = e.src + "->" + e.dst;
+          const eKind = e.kind || "forward";
+          const isOut = Boolean(activeFocusNode && e.src === activeFocusNode);
+          const isIn = Boolean(activeFocusNode && e.dst === activeFocusNode);
+          const isSelEdge = Boolean(selectedGraphEdgeKey && selectedGraphEdgeKey === eKey);
+          const isDim = Boolean(
+            (selectedGraphEdgeKey && !isSelEdge) ||
+            (!selectedGraphEdgeKey && activeFocusNode && !isOut && !isIn)
+          );
+          const cls = "graph-edge kind-" + esc(eKind) +
             (isOut ? " is-outgoing" : (isIn ? " is-incoming" : (isDim ? " is-dimmed" : "")));
-          const marker = isOut ? "url(#arrow-accent)" : (e.kind === "rework" ? "url(#arrow-warn)" : (e.kind === "escalate" ? "url(#arrow-danger)" : "url(#arrow-muted)"));
-          const tipParts = [e.src + " -> " + e.dst + " (" + e.label + ", " + (e.kind || "forward") + ")"];
-          if (e.description) tipParts.push(e.description);
-          if ((e.guards || []).length) tipParts.push("Guards: " + e.guards.join(", "));
-          return '<path class="' + cls + '" d="' + edgePathD(sb, db, e, idx) + '" marker-end="' + marker + '">' +
-            '<title>' + esc(tipParts.join("\n")) + '</title></path>';
+          const grpCls = "graph-edge-group" + (isSelEdge ? " is-selected" : "");
+          const marker = isOut
+            ? "url(#arrow-accent)"
+            : (eKind === "rework"
+              ? "url(#arrow-warn)"
+              : (eKind === "escalate"
+                ? "url(#arrow-danger)"
+                : (eKind === "reopen" ? "url(#arrow-done)" : "url(#arrow-muted)")));
+          return '<g class="' + grpCls + '" data-edge-idx="' + r.idx + '" data-edge-key="' + esc(eKey) + '" data-edge-src="' + esc(e.src) + '" data-edge-dst="' + esc(e.dst) + '">' +
+            '<path class="' + cls + '" d="' + r.d + '" marker-end="' + marker + '" />' +
+            '<path class="graph-edge-hit" d="' + r.d + '" />' +
+          '</g>';
+        }).join("");
+
+        const edgeLabelsSvg = placedLabels.map(function (lbl) {
+          const e = lbl.edge;
+          const eKind = e.kind || "forward";
+          const eKey = e.src + "->" + e.dst;
+          const cls = "graph-edge-label kind-" + esc(eKind) +
+            (lbl.isOut ? " is-outgoing" : "") +
+            (lbl.isSel ? " is-selected" : "");
+          const rx = Math.round((lbl.x - lbl.w / 2) * 10) / 10;
+          const ry = Math.round((lbl.y - lbl.h / 2) * 10) / 10;
+          return '<g class="' + cls + '" data-edge-idx="' + lbl.idx + '" data-edge-key="' + esc(eKey) + '" data-edge-src="' + esc(e.src) + '" data-edge-dst="' + esc(e.dst) + '">' +
+            '<rect x="' + rx + '" y="' + ry + '" width="' + lbl.w + '" height="' + lbl.h + '" rx="9" />' +
+            '<text x="' + lbl.x + '" y="' + (lbl.y + 3.5) + '" text-anchor="middle">' + esc(lbl.shortText) + '</text>' +
+          '</g>';
         }).join("");
 
         const nodesSvg = nodes.map(function (n) {
@@ -5878,7 +6445,7 @@
           const extList = n.external_statuses || n.expected_jira_statuses || [];
           if (extList.length) nodeTipParts.push(externalStatusLabel + ": " + extList.join(", "));
 
-          return '<g data-graph-node="' + esc(n.id) + '">' +
+          return '<g data-graph-node="' + esc(n.id) + '" data-graph-node-id="' + esc(n.id) + '">' +
             '<title>' + esc(nodeTipParts.join("\n")) + '</title>' +
             '<rect class="' + cls + '" x="' + box.x + '" y="' + box.y + '" width="' + box.w + '" height="' + box.h + '" rx="4" />' +
             '<text class="graph-node-title" x="' + (box.x + 8) + '" y="' + (box.y + 16) + '">' + esc(n.id) + '</text>' +
@@ -5929,7 +6496,8 @@
                   return '<div class="guard-explain-item"><code>' + esc(gid) + '</code>: ' + esc(guardDescriptions[gid]) + '</div>';
                 }).join("");
                 const why = e.description || (dstNode && dstNode.description) || "";
-                return '<div class="transition-row">' +
+                const isEdgeSel = selectedGraphEdgeKey === (e.src + "->" + e.dst);
+                return '<div class="transition-row' + (isEdgeSel ? " is-edge-selected" : "") + '">' +
                   '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
                     '<span style="font-size:12px;">' +
                       '<span class="edge-kind-pill kind-' + esc(edgeKind) + '">' + esc(edgeKind) + '</span> ' +
@@ -5944,10 +6512,11 @@
               }).join("")
             : '<div class="muted" style="font-size:12px;">No outgoing transitions from this state.</div>';
 
-          const inHtml = inEdges.length
+            const inHtml = inEdges.length
             ? inEdges.map(function (e) {
                 const edgeKind = e.kind || "forward";
-                return '<div class="transition-row">' +
+                const isEdgeSel = selectedGraphEdgeKey === (e.src + "->" + e.dst);
+                return '<div class="transition-row' + (isEdgeSel ? " is-edge-selected" : "") + '">' +
                   '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
                     '<button type="button" class="state-jump-btn" data-focus-node="' + esc(e.src) + '">' + esc(e.src) + ' &rarr;</button>' +
                     '<span style="font-size:12px;">' +
@@ -5969,7 +6538,42 @@
               '</div>'
             : '<div class="muted" style="font-size:12px;">No tracked items currently in this state.</div>';
 
-          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+          const selectedEdgeHtml = selectedEdge
+            ? (function () {
+                const ek = selectedEdge.kind || "forward";
+                const gHtml = (selectedEdge.guards || []).map(function (gid) {
+                  const gDesc = guardDescriptions[gid] || "";
+                  return '<span class="guard-pill" title="' + esc(gDesc) + '">' + esc(gid) + '</span>';
+                }).join("");
+                const gExplain = (selectedEdge.guards || []).filter(function (gid) {
+                  return Boolean(guardDescriptions[gid]);
+                }).map(function (gid) {
+                  return '<div class="guard-explain-item"><code>' + esc(gid) + '</code>: ' + esc(guardDescriptions[gid]) + '</div>';
+                }).join("");
+                return '<div class="selected-edge-card">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                    '<span class="mono" style="font-size:12px;font-weight:700;color:var(--ink-strong);">' +
+                      esc(selectedEdge.src) + ' &rarr; ' + esc(selectedEdge.dst) +
+                    '</span>' +
+                    '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+                      '<span class="edge-kind-pill kind-' + esc(ek) + '">' + esc(ek) + '</span>' +
+                      '<button type="button" class="sm" data-clear-edge="1">Clear</button>' +
+                    '</span>' +
+                  '</div>' +
+                  '<div style="font-size:12.5px;font-weight:600;color:var(--ink-strong);">' + esc(selectedEdge.label || "") + '</div>' +
+                  (selectedEdge.description ? '<div class="muted" style="font-size:11.5px;line-height:1.45;">' + esc(selectedEdge.description) + '</div>' : "") +
+                  (gHtml ? '<div class="guard-list">' + gHtml + '</div>' : "") +
+                  (gExplain ? '<div class="guard-explain-list">' + gExplain + '</div>' : "") +
+                  '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">' +
+                    '<button type="button" class="state-jump-btn" data-focus-node="' + esc(selectedEdge.src) + '">Focus ' + esc(selectedEdge.src) + '</button>' +
+                    '<button type="button" class="state-jump-btn" data-focus-node="' + esc(selectedEdge.dst) + '">Focus ' + esc(selectedEdge.dst) + '</button>' +
+                  '</div>' +
+                '</div>';
+              })()
+            : "";
+
+          return selectedEdgeHtml +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
               '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
                 '<span class="wf-pill" style="font-size:12.5px;">' + esc(node.id) + '</span>' +
                 '<strong style="color:var(--ink-strong);font-size:13.5px;">' + esc(node.label || node.id) + '</strong>' +
@@ -6044,7 +6648,42 @@
             '</div>';
           }).join("") || '<div class="muted" style="font-size:12px;">No recorded transitions.</div>';
 
-          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+          const selectedEdgeHtml = selectedEdge
+            ? (function () {
+                const ek = selectedEdge.kind || "forward";
+                const gHtml = (selectedEdge.guards || []).map(function (gid) {
+                  const gDesc = guardDescriptions[gid] || "";
+                  return '<span class="guard-pill" title="' + esc(gDesc) + '">' + esc(gid) + '</span>';
+                }).join("");
+                const gExplain = (selectedEdge.guards || []).filter(function (gid) {
+                  return Boolean(guardDescriptions[gid]);
+                }).map(function (gid) {
+                  return '<div class="guard-explain-item"><code>' + esc(gid) + '</code>: ' + esc(guardDescriptions[gid]) + '</div>';
+                }).join("");
+                return '<div class="selected-edge-card">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                    '<span class="mono" style="font-size:12px;font-weight:700;color:var(--ink-strong);">' +
+                      esc(selectedEdge.src) + ' &rarr; ' + esc(selectedEdge.dst) +
+                    '</span>' +
+                    '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+                      '<span class="edge-kind-pill kind-' + esc(ek) + '">' + esc(ek) + '</span>' +
+                      '<button type="button" class="sm" data-clear-edge="1">Clear</button>' +
+                    '</span>' +
+                  '</div>' +
+                  '<div style="font-size:12.5px;font-weight:600;color:var(--ink-strong);">' + esc(selectedEdge.label || "") + '</div>' +
+                  (selectedEdge.description ? '<div class="muted" style="font-size:11.5px;line-height:1.45;">' + esc(selectedEdge.description) + '</div>' : "") +
+                  (gHtml ? '<div class="guard-list">' + gHtml + '</div>' : "") +
+                  (gExplain ? '<div class="guard-explain-list">' + gExplain + '</div>' : "") +
+                  '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">' +
+                    '<button type="button" class="state-jump-btn" data-focus-node="' + esc(selectedEdge.src) + '">Focus ' + esc(selectedEdge.src) + '</button>' +
+                    '<button type="button" class="state-jump-btn" data-focus-node="' + esc(selectedEdge.dst) + '">Focus ' + esc(selectedEdge.dst) + '</button>' +
+                  '</div>' +
+                '</div>';
+              })()
+            : "";
+
+          return selectedEdgeHtml +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
               '<a class="kcard-key" style="font-size:15px;" href="' + esc(item.url || "#") + '" target="_blank" rel="noopener">' + esc(item.key) + '</a>' +
               '<div style="display:flex;gap:4px;">' +
                 '<span class="wf-pill">' + esc(item.state) + '</span>' +
@@ -6238,34 +6877,44 @@
             '</div>' +
           '</div>' +
           '<div class="graph-split">' +
-            '<div class="graph-canvas-wrap">' +
+            '<div class="graph-canvas-wrap" id="graph-canvas-wrap">' +
               '<div class="graph-canvas-bar">' +
                 '<div class="graph-legend">' +
                   '<span class="graph-legend-item"><span class="legend-line" style="background:var(--accent)"></span> Allowed outgoing</span>' +
-                  '<span class="graph-legend-item"><span class="legend-line" style="background:var(--muted)"></span> Forward</span>' +
-                  '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--warn)"></span> Rework</span>' +
-                  '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--danger)"></span> Escalate</span>' +
-                  '<span class="graph-legend-item"><span class="legend-line" style="border-top:2px dashed var(--done)"></span> Reopen</span>' +
+                  '<button type="button" class="graph-legend-btn' + (graphVisibleKinds.forward === false ? " is-off" : "") + '" data-edge-kind-toggle="forward" title="Toggle forward transitions"><span class="legend-line" style="background:var(--muted)"></span> Forward</button>' +
+                  '<button type="button" class="graph-legend-btn' + (graphVisibleKinds.rework === false ? " is-off" : "") + '" data-edge-kind-toggle="rework" title="Toggle rework transitions"><span class="legend-line" style="border-top:2px dashed var(--warn)"></span> Rework</button>' +
+                  '<button type="button" class="graph-legend-btn' + (graphVisibleKinds.escalate === false ? " is-off" : "") + '" data-edge-kind-toggle="escalate" title="Toggle escalate transitions"><span class="legend-line" style="border-top:2px dashed var(--danger)"></span> Escalate</button>' +
+                  '<button type="button" class="graph-legend-btn' + (graphVisibleKinds.reopen === false ? " is-off" : "") + '" data-edge-kind-toggle="reopen" title="Toggle reopen transitions"><span class="legend-line" style="border-top:2px dashed var(--done)"></span> Reopen</button>' +
                 '</div>' +
-                '<div class="graph-zoom-controls" role="group" aria-label="Graph zoom controls">' +
-                  '<button type="button" class="sm" id="graph-zoom-out" title="Zoom out">-</button>' +
-                  '<span class="graph-zoom-pct" id="graph-zoom-label">Fit</span>' +
-                  '<button type="button" class="sm" id="graph-zoom-in" title="Zoom in">+</button>' +
-                  '<button type="button" class="sm" id="graph-zoom-fit" title="Fit entire graph to view">Fit</button>' +
-                  '<button type="button" class="sm" id="graph-zoom-reset" title="Reset to 100%">100%</button>' +
+                '<div class="graph-canvas-tools">' +
+                  '<div class="graph-label-mode" id="graph-label-mode" role="group" aria-label="Edge label visibility">' +
+                    '<span class="graph-label-mode-title">Labels</span>' +
+                    '<button type="button" class="' + (graphLabelMode === "focus" ? "active-view" : "") + '" data-label-mode="focus" title="Show labels for focused transitions">Focus</button>' +
+                    '<button type="button" class="' + (graphLabelMode === "all" ? "active-view" : "") + '" data-label-mode="all" title="Show all visible edge labels">All</button>' +
+                    '<button type="button" class="' + (graphLabelMode === "off" ? "active-view" : "") + '" data-label-mode="off" title="Hide edge labels except pinned edge">Off</button>' +
+                  '</div>' +
+                  '<div class="graph-zoom-controls" role="group" aria-label="Graph zoom controls">' +
+                    '<button type="button" class="sm" id="graph-zoom-out" title="Zoom out">-</button>' +
+                    '<span class="graph-zoom-pct" id="graph-zoom-label">Fit</span>' +
+                    '<button type="button" class="sm" id="graph-zoom-in" title="Zoom in">+</button>' +
+                    '<button type="button" class="sm" id="graph-zoom-fit" title="Fit entire graph to view">Fit</button>' +
+                    '<button type="button" class="sm" id="graph-zoom-reset" title="Reset to 100%">100%</button>' +
+                  '</div>' +
                 '</div>' +
               '</div>' +
               '<div class="graph-viewport" id="graph-viewport">' +
-                '<svg id="graph-svg" class="graph-svg" viewBox="0 ' + layout.minY + ' ' + layout.width + ' ' + layout.vbHeight + '" role="img" aria-label="Workflow state machine graph">' +
+                '<svg id="graph-svg" class="graph-svg" viewBox="' + layout.minX + ' ' + layout.minY + ' ' + layout.vbWidth + ' ' + layout.vbHeight + '" role="img" aria-label="Workflow state machine graph">' +
                   '<defs>' +
-                    '<marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/></marker>' +
-                    '<marker id="arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/></marker>' +
-                    '<marker id="arrow-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warn)"/></marker>' +
-                    '<marker id="arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--danger)"/></marker>' +
+                    '<marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--muted)"/></marker>' +
+                    '<marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--accent)"/></marker>' +
+                    '<marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--warn)"/></marker>' +
+                    '<marker id="arrow-danger" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--danger)"/></marker>' +
+                    '<marker id="arrow-done" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--done)"/></marker>' +
                   '</defs>' +
-                  phaseRects + edgesSvg + nodesSvg +
+                  phaseRects + edgesSvg + nodesSvg + edgeLabelsSvg +
                 '</svg>' +
               '</div>' +
+              '<div id="graph-edge-tooltip" class="graph-edge-tooltip" hidden></div>' +
             '</div>' +
             '<aside class="graph-inspector">' + inspectorHtml + '</aside>' +
           '</div>' +
@@ -6276,13 +6925,13 @@
         document.getElementById("graph-zoom-out").addEventListener("click", function () {
           const cur = applyGraphZoom();
           graphZoomMode = "manual";
-          graphZoom = Math.max(0.35, Math.round((cur - 0.15) * 100) / 100);
+          graphZoom = Math.max(0.3, Math.round((cur - 0.15) * 100) / 100);
           applyGraphZoom();
         });
         document.getElementById("graph-zoom-in").addEventListener("click", function () {
           const cur = applyGraphZoom();
           graphZoomMode = "manual";
-          graphZoom = Math.min(2.0, Math.round((cur + 0.15) * 100) / 100);
+          graphZoom = Math.min(2.2, Math.round((cur + 0.15) * 100) / 100);
           applyGraphZoom();
         });
         document.getElementById("graph-zoom-fit").addEventListener("click", function () {
@@ -6294,6 +6943,23 @@
           graphZoom = 1.0;
           applyGraphZoom();
         });
+        container.querySelectorAll("[data-edge-kind-toggle]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const k = btn.getAttribute("data-edge-kind-toggle");
+            if (!k) return;
+            graphVisibleKinds[k] = graphVisibleKinds[k] === false;
+            renderStateGraphView(viewPayload, container);
+          });
+        });
+        container.querySelectorAll("[data-label-mode]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const mode = btn.getAttribute("data-label-mode");
+            if (mode === "focus" || mode === "all" || mode === "off") {
+              graphLabelMode = mode;
+              renderStateGraphView(viewPayload, container);
+            }
+          });
+        });
         const vpEl = document.getElementById("graph-viewport");
         if (vpEl) {
           vpEl.addEventListener("wheel", function (ev) {
@@ -6302,7 +6968,7 @@
             const cur = applyGraphZoom();
             graphZoomMode = "manual";
             const step = ev.deltaY < 0 ? 0.1 : -0.1;
-            graphZoom = Math.max(0.35, Math.min(2.0, Math.round((cur + step) * 100) / 100));
+            graphZoom = Math.max(0.3, Math.min(2.2, Math.round((cur + step) * 100) / 100));
             applyGraphZoom();
           }, { passive: false });
           let panActive = false;
@@ -6312,7 +6978,7 @@
           let panScrollTop = 0;
           vpEl.addEventListener("mousedown", function (ev) {
             if (ev.button !== 0) return;
-            if (ev.target && ev.target.closest && ev.target.closest("[data-graph-node], [data-graph-item], button, a")) {
+            if (ev.target && ev.target.closest && ev.target.closest("[data-graph-node], [data-graph-item], [data-edge-idx], .graph-edge-hit, .graph-edge-label, button, a")) {
               return;
             }
             panActive = true;
@@ -6336,11 +7002,96 @@
           vpEl.addEventListener("mouseleave", stopPan);
         }
 
+        const canvasWrapEl = document.getElementById("graph-canvas-wrap");
+        const svgEl = document.getElementById("graph-svg");
+        const edgeTooltipEl = document.getElementById("graph-edge-tooltip");
+        function positionEdgeTooltip(ev) {
+          if (!edgeTooltipEl || !canvasWrapEl || edgeTooltipEl.hidden) return;
+          const rect = canvasWrapEl.getBoundingClientRect();
+          const tipW = edgeTooltipEl.offsetWidth || 280;
+          const tipH = edgeTooltipEl.offsetHeight || 110;
+          let left = ev.clientX - rect.left + 14;
+          let top = ev.clientY - rect.top + 14;
+          if (left + tipW > rect.width - 10) {
+            left = Math.max(10, ev.clientX - rect.left - tipW - 14);
+          }
+          if (top + tipH > rect.height - 10) {
+            top = Math.max(10, ev.clientY - rect.top - tipH - 14);
+          }
+          edgeTooltipEl.style.left = Math.round(left) + "px";
+          edgeTooltipEl.style.top = Math.round(top) + "px";
+        }
+        function clearEdgeHover() {
+          if (svgEl) {
+            svgEl.classList.remove("has-edge-hover");
+            svgEl.querySelectorAll(".is-hovered").forEach(function (el) { el.classList.remove("is-hovered"); });
+            svgEl.querySelectorAll(".graph-node-box.is-edge-endpoint").forEach(function (el) { el.classList.remove("is-edge-endpoint"); });
+          }
+          if (edgeTooltipEl) edgeTooltipEl.hidden = true;
+        }
+        container.querySelectorAll("[data-edge-idx]").forEach(function (el) {
+          el.addEventListener("mouseenter", function (ev) {
+            const idx = Number(el.getAttribute("data-edge-idx"));
+            const edge = edges[idx];
+            if (!edge || !svgEl) return;
+            clearEdgeHover();
+            svgEl.classList.add("has-edge-hover");
+            svgEl.querySelectorAll('[data-edge-idx="' + idx + '"]').forEach(function (match) {
+              match.classList.add("is-hovered");
+            });
+            [edge.src, edge.dst].forEach(function (nid) {
+              const nodeGrp = svgEl.querySelector('[data-graph-node-id="' + nid + '"]');
+              const box = nodeGrp ? nodeGrp.querySelector(".graph-node-box") : null;
+              if (box) box.classList.add("is-edge-endpoint");
+            });
+            if (edgeTooltipEl) {
+              const ek = edge.kind || "forward";
+              const gHtml = (edge.guards || []).map(function (gid) {
+                const gd = guardDescriptions[gid] || "";
+                return '<div class="guard-explain-item"><code>' + esc(gid) + '</code>' + (gd ? ': ' + esc(gd) : "") + '</div>';
+              }).join("");
+              edgeTooltipEl.innerHTML =
+                '<div class="graph-edge-tooltip-head">' +
+                  '<span class="graph-edge-tooltip-route">' + esc(edge.src) + ' &rarr; ' + esc(edge.dst) + '</span>' +
+                  '<span class="edge-kind-pill kind-' + esc(ek) + '">' + esc(ek) + '</span>' +
+                '</div>' +
+                '<div class="graph-edge-tooltip-title">' + esc(edge.label || "") + '</div>' +
+                (edge.description ? '<div class="graph-edge-tooltip-desc">' + esc(edge.description) + '</div>' : "") +
+                (gHtml ? '<div class="guard-explain-list">' + gHtml + '</div>' : "") +
+                '<div class="muted" style="font-size:10.5px;">Click arrow to inspect</div>';
+              edgeTooltipEl.hidden = false;
+              positionEdgeTooltip(ev);
+            }
+          });
+          el.addEventListener("mousemove", function (ev) {
+            positionEdgeTooltip(ev);
+          });
+          el.addEventListener("mouseleave", function () {
+            clearEdgeHover();
+          });
+          el.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            const idx = Number(el.getAttribute("data-edge-idx"));
+            const edge = edges[idx];
+            if (!edge) return;
+            const eKey = edge.src + "->" + edge.dst;
+            if (selectedGraphEdgeKey === eKey) {
+              selectedGraphEdgeKey = null;
+            } else {
+              selectedGraphEdgeKey = eKey;
+              selectedGraphNode = edge.src;
+              graphInspectorMode = "state";
+            }
+            renderStateGraphView(viewPayload, container);
+          });
+        });
+
         const selEl = document.getElementById("graph-item-select");
         if (selEl) {
           selEl.addEventListener("change", function () {
             selectedGraphItemKey = selEl.value;
             selectedGraphNode = null;
+            selectedGraphEdgeKey = null;
             graphInspectorMode = "ticket";
             activeViewParams = Object.assign({}, activeViewParams, { item: selectedGraphItemKey });
             setHashRoute(activeMainView, activeViewParams);
@@ -6367,11 +7118,18 @@
         }
         document.getElementById("graph-clear-focus-btn").addEventListener("click", function () {
           selectedGraphNode = null;
+          selectedGraphEdgeKey = null;
           graphInspectorMode = "auto";
           renderStateGraphView(viewPayload, container);
         });
         document.getElementById("graph-refresh-btn").addEventListener("click", function () {
           loadActivePluginView(true);
+        });
+        container.querySelectorAll("[data-clear-edge]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            selectedGraphEdgeKey = null;
+            renderStateGraphView(viewPayload, container);
+          });
         });
         container.querySelectorAll("[data-inspector-tab]").forEach(function (btn) {
           btn.addEventListener("click", function () {
@@ -6387,6 +7145,7 @@
             ev.stopPropagation();
             selectedGraphItemKey = btn.getAttribute("data-graph-item");
             selectedGraphNode = null;
+            selectedGraphEdgeKey = null;
             graphInspectorMode = "ticket";
             activeViewParams = Object.assign({}, activeViewParams, { item: selectedGraphItemKey });
             setHashRoute(activeMainView, activeViewParams);
@@ -6396,6 +7155,7 @@
         container.querySelectorAll("[data-graph-node]").forEach(function (g) {
           g.addEventListener("click", function () {
             const nid = g.getAttribute("data-graph-node");
+            selectedGraphEdgeKey = null;
             if (selectedGraphNode === nid) {
               selectedGraphNode = null;
               graphInspectorMode = "auto";
@@ -6410,6 +7170,7 @@
           btn.addEventListener("click", function () {
             const nid = btn.getAttribute("data-focus-node");
             if (!nid) return;
+            selectedGraphEdgeKey = null;
             selectedGraphNode = nid;
             graphInspectorMode = "state";
             renderStateGraphView(viewPayload, container);
