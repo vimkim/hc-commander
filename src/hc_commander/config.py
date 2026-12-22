@@ -111,6 +111,9 @@ class WebConfig:
     tailscale_auth: bool = False
     tailscale_allowed_users: tuple[str, ...] = ()
     trusted_proxy_ips: tuple[str, ...] = ("127.0.0.1", "::1")
+    cwd_history_command: tuple[str, ...] = ()
+    cwd_history_limit: int = 100
+    spawn_roles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -288,6 +291,13 @@ def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig
         if raw_proxies is None
         else _as_str_tuple(raw_proxies, "web.trusted_proxy_ips")
     )
+    cwd_history_limit = int(web_raw.get("cwd_history_limit", 100))
+    if cwd_history_limit < 1:
+        raise CommanderError(
+            "INVALID_CONFIG",
+            "config field 'web.cwd_history_limit' must be at least 1",
+            exit_code=EXIT_CONFIG,
+        )
     web = WebConfig(
         host=str(web_raw.get("host", "0.0.0.0")),
         port=int(web_raw.get("port", 8779)),
@@ -296,6 +306,11 @@ def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig
             web_raw.get("tailscale_allowed_users"), "web.tailscale_allowed_users"
         ),
         trusted_proxy_ips=trusted_proxies,
+        cwd_history_command=_as_str_tuple(
+            web_raw.get("cwd_history_command"), "web.cwd_history_command"
+        ),
+        cwd_history_limit=cwd_history_limit,
+        spawn_roles=_as_str_tuple(web_raw.get("spawn_roles"), "web.spawn_roles"),
     )
 
     return CommanderConfig(
@@ -400,4 +415,7 @@ port = 8779
 # tailscale_auth = false
 # tailscale_allowed_users = []
 # trusted_proxy_ips = ["127.0.0.1", "::1"]
+# cwd_history_command = ["zoxide", "query", "-l"]
+# cwd_history_limit = 100
+# spawn_roles = []
 """

@@ -285,3 +285,44 @@ def test_send_target_clears_if_idle_only_when_reported_done(tmp_path: Path) -> N
         c_work = _FakeSendClient(_make_target("working", reported=True))
         send_target(c_work, repo, cfg, reg, terminal="t1", text="hi", if_status="idle")
         assert c_work.sent == [("t1", "hi", "idle")]
+
+
+def test_spawn_target_create_cwd_creates_directory_and_rejects_file(tmp_path: Path) -> None:
+    import pytest
+
+    from hc_commander.domain.models import CommanderError
+
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    client = _FakeSpawnClient()
+    new_dir = tmp_path / "nested" / "workspace"
+    file_path = tmp_path / "not-a-dir"
+    file_path.write_text("x", encoding="utf-8")
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        res = spawn_target(
+            client,
+            repo,
+            cfg,
+            reg,
+            group="grp-new-dir",
+            cwd=str(new_dir),
+            create_cwd=True,
+        )
+        assert new_dir.is_dir()
+        assert res["target"]["cwd"] == str(new_dir)
+        audit = repo.list_audit(limit=5)
+        detail = json.loads(audit[0]["detail_json"])
+        assert detail["created_cwd"] is True
+
+        with pytest.raises(CommanderError) as exc_info:
+            spawn_target(
+                client,
+                repo,
+                cfg,
+                reg,
+                group="grp-bad-dir",
+                cwd=str(file_path),
+                create_cwd=True,
+            )
+        assert exc_info.value.code == "INVALID_CWD"

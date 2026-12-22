@@ -62,6 +62,7 @@ from hc_commander.web.snapshot import (
     load_web_view_data,
     load_web_views,
 )
+from hc_commander.web.spawn_options import list_directory_entries, load_spawn_options
 
 __all__ = ["WebServerContext", "create_server", "create_servers", "main"]
 
@@ -429,6 +430,43 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         "launchers": sorted(names),
                     },
                 )
+                return
+            if path == "/api/spawn/options":
+                auth = self._require_auth()
+                if auth is None:
+                    return
+                self._send_json(
+                    HTTPStatus.OK,
+                    load_spawn_options(
+                        ctx.config,
+                        ctx.registry,
+                        state_dir=ctx.state_dir,
+                        session=ctx.session,
+                        socket_path=ctx.socket_path,
+                    ),
+                )
+                return
+            if path == "/api/fs/list":
+                auth = self._require_auth()
+                if auth is None:
+                    return
+                raw_path = qs.get("path", [""])[0].strip() or None
+                include_hidden = qs.get("hidden", ["0"])[0].lower() in ("1", "true", "yes")
+                try:
+                    payload = list_directory_entries(raw_path, include_hidden=include_hidden)
+                except CommanderError as exc:
+                    if exc.code == "NOT_FOUND":
+                        status = HTTPStatus.NOT_FOUND
+                    elif exc.code == "PERMISSION_DENIED":
+                        status = HTTPStatus.FORBIDDEN
+                    else:
+                        status = HTTPStatus.BAD_REQUEST
+                    self._send_json(
+                        status,
+                        {"ok": False, "error": {"code": exc.code, "message": exc.message}},
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, payload)
                 return
             if path == "/api/auth/status":
                 display_path = format_display_token_path(ctx.token_path)
@@ -814,6 +852,8 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                     "role": str(body.get("role") or "lead").strip() or "lead",
                     "on_existing": on_existing,
                 }
+                if bool(body.get("create_cwd", False)):
+                    spawn_payload["create_cwd"] = True
                 for opt_key in ("cwd", "name", "launcher", "template", "prompt"):
                     val = body.get(opt_key)
                     if isinstance(val, str) and val.strip():

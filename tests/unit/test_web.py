@@ -91,6 +91,13 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
         'navigator.serviceWorker.register("/sw.js")',
         'id="live-dot"',
         'id="open-spawn-btn"',
+        'id="spawn-group-select"',
+        'id="spawn-cwd-select"',
+        'id="spawn-cwd-browse-btn"',
+        'id="spawn-cwd-nav"',
+        'id="spawn-create-cwd"',
+        'id="spawn-role-select"',
+        'id="spawn-role-custom"',
         'id="auto-mode-select"',
         'id="mobile-nav"',
         'id="screen-tab-pty"',
@@ -1401,3 +1408,246 @@ def test_index_html_close_terminal_modal_protection() -> None:
         "function closeCloseModal",
     ):
         assert marker in index_html
+
+
+def test_parse_web_spawn_config_options() -> None:
+    cfg = parse_config_text(
+        """
+[web]
+cwd_history_command = ["dir-history", "list", "--json"]
+cwd_history_limit = 42
+spawn_roles = ["planner", "verifier"]
+"""
+    )
+    assert cfg.web.cwd_history_command == ("dir-history", "list", "--json")
+    assert cfg.web.cwd_history_limit == 42
+    assert cfg.web.spawn_roles == ("planner", "verifier")
+
+    with pytest.raises(CommanderError) as exc_info:
+        parse_config_text(
+            """
+[web]
+cwd_history_limit = 0
+"""
+        )
+    assert exc_info.value.code == "INVALID_CONFIG"
+
+
+def test_web_spawn_options_fs_list_and_create_cwd(monkeypatch, tmp_path: Path) -> None:
+    import sys
+
+    dir_a = tmp_path / "repo-a"
+    dir_b = tmp_path / "repo-b"
+    dir_hidden = tmp_path / ".secret-dir"
+    dir_active = tmp_path / "active-only"
+    dir_root = tmp_path / "trusted-root"
+    file_x = tmp_path / "notes.txt"
+    for d in (dir_a, dir_b, dir_hidden, dir_active, dir_root):
+        d.mkdir()
+    file_x.write_text("hello", encoding="utf-8")
+
+    missing_dir = tmp_path / "does-not-exist"
+    hist_script = tmp_path / "hist.py"
+    hist_script.write_text(
+        "\n".join(
+            [
+                "import json, sys",
+                "mode = sys.argv[1]",
+                "if mode == 'json':",
+                "    items = [",
+                f"        {str(dir_b)!r}, {str(missing_dir)!r},",
+                f"        {str(dir_a)!r}, {str(dir_b)!r},",
+                "    ]",
+                "    print(json.dumps(items))",
+                "elif mode == 'lines':",
+                f"    print({str(dir_a)!r})",
+                f"    print({str(dir_b)!r})",
+                "else:",
+                "    sys.exit(2)",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    fake_rows = [
+        {
+            "terminal_key": "core1:t1",
+            "address": "t1",
+            "name": "t1",
+            "group": "alpha-task",
+            "role": "custom-op",
+            "owner": "user",
+            "launcher": "claude",
+            "managed": True,
+            "state": "live",
+            "effective_status": "idle",
+            "attention_rank": 3,
+            "reported": True,
+            "turn": 1,
+            "cwd": str(dir_active),
+            "where": None,
+            "space_hint": None,
+        },
+        {
+            "terminal_key": "core1:t2",
+            "address": "t2",
+            "name": "t2",
+            "group": "alpha-task",
+            "role": "lead",
+            "owner": "user",
+            "launcher": "codex",
+            "managed": True,
+            "state": "live",
+            "effective_status": "working",
+            "attention_rank": 4,
+            "reported": True,
+            "turn": 2,
+            "cwd": str(dir_a),
+            "where": None,
+            "space_hint": None,
+        },
+    ]
+
+    from hc_commander.web import spawn_options as web_spawn_options
+
+    monkeypatch.setattr(
+        web_spawn_options,
+        "_fetch_live_terminals",
+        lambda _s, _p: (fake_rows, [], ""),
+    )
+
+    cfg = parse_config_text(
+        f"""
+[core]
+trusted_cwd_prefixes = [{str(dir_root)!r}]
+
+[web]
+cwd_history_command = [{sys.executable!r}, {str(hist_script)!r}, "json"]
+cwd_history_limit = 50
+spawn_roles = ["triage"]
+"""
+    )
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    server = create_server(
+        cfg,
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        auth_headers = {"Authorization": f"Bearer {token}"}
+
+        # Unauthenticated requests are rejected.
+        for route in ("/api/spawn/options", f"/api/fs/list?path={quote(str(tmp_path))}"):
+            with pytest.raises(urllib.error.HTTPError) as exc_unauth:
+                urllib.request.urlopen(f"{base}{route}", timeout=5)
+            assert exc_unauth.value.code == 401
+
+        # Authenticated /api/spawn/options returns groups, roles, launchers, and directory lists.
+        req_opts = urllib.request.Request(f"{base}/api/spawn/options", headers=auth_headers)
+        with urllib.request.urlopen(req_opts, timeout=5) as resp:
+            opts = json.loads(resp.read().decode())
+        assert opts["groups"] == [
+            {"name": "alpha-task", "live_count": 2, "cwds": [str(dir_active), str(dir_a)]}
+        ]
+        assert opts["roles"][:6] == ["lead", "worker", "review", "research", "shell", "triage"]
+        assert "custom-op" in opts["roles"]
+        assert "claude" in opts["launchers"]
+        assert [item["path"] for item in opts["cwd_history"]] == [str(dir_b), str(dir_a)]
+        assert [item["path"] for item in opts["active_cwds"]] == [str(dir_active)]
+        assert [item["path"] for item in opts["trusted_roots"]] == [str(dir_root)]
+        assert opts["cwd_history_configured"] is True
+
+        # Authenticated /api/fs/list hides dotfiles by default and shows them with hidden=1.
+        req_fs = urllib.request.Request(
+            f"{base}/api/fs/list?path={quote(str(tmp_path))}", headers=auth_headers
+        )
+        with urllib.request.urlopen(req_fs, timeout=5) as resp:
+            fs_data = json.loads(resp.read().decode())
+        names = [e["name"] for e in fs_data["entries"]]
+        assert "repo-a" in names
+        assert "repo-b" in names
+        assert ".secret-dir" not in names
+        assert "notes.txt" not in names
+        assert fs_data["parent"] == str(tmp_path.parent)
+
+        req_fs_hidden = urllib.request.Request(
+            f"{base}/api/fs/list?path={quote(str(tmp_path))}&hidden=1", headers=auth_headers
+        )
+        with urllib.request.urlopen(req_fs_hidden, timeout=5) as resp:
+            fs_hidden = json.loads(resp.read().decode())
+        assert ".secret-dir" in [e["name"] for e in fs_hidden["entries"]]
+
+        # Missing path -> 404, regular file -> 400.
+        with pytest.raises(urllib.error.HTTPError) as exc_404:
+            urllib.request.urlopen(
+                urllib.request.Request(
+                    f"{base}/api/fs/list?path={quote(str(missing_dir))}", headers=auth_headers
+                ),
+                timeout=5,
+            )
+        assert exc_404.value.code == 404
+
+        with pytest.raises(urllib.error.HTTPError) as exc_400:
+            urllib.request.urlopen(
+                urllib.request.Request(
+                    f"{base}/api/fs/list?path={quote(str(file_x))}", headers=auth_headers
+                ),
+                timeout=5,
+            )
+        assert exc_400.value.code == 400
+
+        # POST /api/terminals/spawn persists create_cwd in operator_commands payload.
+        new_dir = tmp_path / "brand-new"
+        req_spawn = urllib.request.Request(
+            f"{base}/api/terminals/spawn",
+            data=json.dumps(
+                {
+                    "group": "new-grp",
+                    "role": "worker",
+                    "cwd": str(new_dir),
+                    "create_cwd": True,
+                }
+            ).encode(),
+            headers={**auth_headers, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_spawn, timeout=5) as resp:
+            spawn_res = json.loads(resp.read().decode())
+            assert spawn_res["ok"] is True
+
+        with StateRepo(state_dir / "state.db", readonly=True) as ro:
+            cmds = ro.list_commands(status="pending")
+            assert len(cmds) == 1
+            payload = json.loads(cmds[0].payload_json)
+            assert payload["create_cwd"] is True
+            assert payload["cwd"] == str(new_dir)
+            assert payload["role"] == "worker"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    # Newline fallback and fail-open error handling in load_cwd_history.
+    paths, err = web_spawn_options.load_cwd_history([sys.executable, str(hist_script), "lines"])
+    assert err is None
+    assert paths == [str(dir_a), str(dir_b)]
+
+    paths_fail, err_fail = web_spawn_options.load_cwd_history(
+        [sys.executable, str(hist_script), "fail"]
+    )
+    assert paths_fail == []
+    assert err_fail is not None and "exited with code 2" in err_fail
+
+    paths_missing, err_missing = web_spawn_options.load_cwd_history(["no-such-binary-xyz"])
+    assert paths_missing == []
+    assert err_missing is not None and "FileNotFoundError" in err_missing

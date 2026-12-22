@@ -11,6 +11,16 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/events", "Server-Sent Events stream for state and terminal updates"),
     ("GET", "/api/status", "Daemon and core status summary"),
     ("GET", "/api/launchers", "Available interactive launchers for spawn"),
+    (
+        "GET",
+        "/api/spawn/options",
+        "Available groups, roles, launchers, and recent directories for spawn",
+    ),
+    (
+        "GET",
+        "/api/fs/list",
+        "Read-only directory listing for the spawn working directory navigator",
+    ),
     ("GET", "/api/terminals", "Live terminals with state overlays and plugin badges"),
     ("POST", "/api/terminals/spawn", "Queue spawning a new managed terminal"),
     ("GET", "/api/terminals/{key}/screen", "Read current screen and scrollback for a terminal"),
@@ -58,6 +68,8 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
         "/api/push/subscribe",
         "/api/push/unsubscribe",
         "/api/push/test",
+        "/api/spawn/options",
+        "/api/fs/list",
         "/api/terminals/spawn",
         "/api/decisions/{id}/act",
         "/api/plugins/{plugin_id}/actions/{action_id}",
@@ -256,6 +268,21 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                     }
                 },
             }
+        elif route == "/api/fs/list":
+            op["parameters"] = [
+                {
+                    "name": "path",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "string"},
+                },
+                {
+                    "name": "hidden",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "boolean", "default": False},
+                },
+            ]
         elif route == "/api/terminals/spawn":
             op["requestBody"] = {
                 "required": True,
@@ -267,6 +294,7 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                             "properties": {
                                 "group": {"type": "string"},
                                 "cwd": {"type": "string"},
+                                "create_cwd": {"type": "boolean"},
                                 "name": {"type": "string"},
                                 "role": {"type": "string"},
                                 "launcher": {"type": "string"},

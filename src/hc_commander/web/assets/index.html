@@ -1567,7 +1567,7 @@
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
-      width: min(520px, calc(100vw - 24px));
+      width: min(580px, calc(100vw - 24px));
       max-height: calc(100dvh - 32px);
       overflow-y: auto;
       background: var(--surface);
@@ -1609,6 +1609,155 @@
     }
     .form-field input, .form-field select, .form-field textarea {
       width: 100%;
+    }
+    .field-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .input-with-btn {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .input-with-btn input {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .inline-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink);
+      cursor: pointer;
+      user-select: none;
+    }
+    .form-field label.inline-check {
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .inline-check input[type="checkbox"] {
+      width: auto;
+      margin: 0;
+    }
+    .dir-nav {
+      margin-top: 4px;
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      background: var(--recessed);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .dir-nav-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 6px;
+    }
+    .dir-nav-tab-group {
+      display: flex;
+      gap: 6px;
+    }
+    .dir-nav-tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .dir-nav-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .dir-nav-pathbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      font-size: 12px;
+    }
+    .dir-nav-pathbar code {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: var(--font-mono);
+      color: var(--ink-strong);
+    }
+    .dir-nav-list {
+      max-height: 220px;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      display: flex;
+      flex-direction: column;
+    }
+    .dir-nav-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--line);
+      font-size: 12.5px;
+    }
+    .dir-nav-row:last-child {
+      border-bottom: none;
+    }
+    .dir-nav-row:hover {
+      background: var(--hover);
+    }
+    .dir-nav-open {
+      flex: 1 1 auto;
+      min-width: 0;
+      text-align: left;
+      background: transparent;
+      border: none;
+      padding: 2px 0;
+      color: var(--ink-strong);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .dir-nav-open:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+    .dir-nav-sub {
+      color: var(--muted);
+      font-size: 11px;
+      margin-left: 6px;
+      font-family: var(--font-sans);
+    }
+    .dir-nav-empty {
+      padding: 12px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dir-nav-new {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      border-top: 1px solid var(--line);
+      padding-top: 6px;
+    }
+    .dir-nav-new input {
+      flex: 1 1 auto;
+      min-width: 0;
     }
     .modal-actions {
       display: flex;
@@ -2029,8 +2178,13 @@
     <form id="spawn-form">
       <div class="form-grid">
         <div class="form-field">
-          <label for="spawn-group">Group *</label>
-          <input type="text" id="spawn-group" required placeholder="e.g. task-123">
+          <label for="spawn-group-select">Group *</label>
+          <div class="field-stack">
+            <select id="spawn-group-select">
+              <option value="__new__">+ New group...</option>
+            </select>
+            <input type="text" id="spawn-group" required placeholder="e.g. task-123" autocomplete="off">
+          </div>
         </div>
         <div class="form-field">
           <label for="spawn-launcher">Launcher</label>
@@ -2039,12 +2193,72 @@
           </select>
         </div>
         <div class="form-field full">
-          <label for="spawn-cwd">Working directory (optional)</label>
-          <input type="text" id="spawn-cwd" placeholder="/path/to/repo">
+          <label for="spawn-cwd-select">Working directory (optional)</label>
+          <div class="field-stack">
+            <select id="spawn-cwd-select">
+              <option value="">Default (daemon cwd)</option>
+              <option value="__new__">+ Custom / New path...</option>
+            </select>
+            <div class="input-with-btn">
+              <input type="text" id="spawn-cwd" placeholder="/path/to/repo" autocomplete="off">
+              <button type="button" class="sm" id="spawn-cwd-browse-btn">Browse...</button>
+            </div>
+            <label class="inline-check">
+              <input type="checkbox" id="spawn-create-cwd">
+              <span>Create directory if missing</span>
+            </label>
+            <div id="spawn-cwd-nav" class="dir-nav" style="display:none">
+              <div class="dir-nav-tabs">
+                <div class="dir-nav-tab-group">
+                  <button type="button" class="sm dir-nav-tab active" id="spawn-nav-tab-browse">Browse</button>
+                  <button type="button" class="sm dir-nav-tab" id="spawn-nav-tab-history">History (0)</button>
+                </div>
+                <button type="button" class="sm" id="spawn-nav-close-btn">Hide</button>
+              </div>
+              <div id="spawn-nav-history-pane" style="display:none">
+                <div class="field-stack">
+                  <input type="text" id="spawn-nav-history-filter" placeholder="Filter recent directories..." autocomplete="off">
+                  <div id="spawn-nav-history-list" class="dir-nav-list"></div>
+                </div>
+              </div>
+              <div id="spawn-nav-browse-pane">
+                <div class="field-stack">
+                  <div class="dir-nav-toolbar">
+                    <div id="spawn-nav-roots" class="dir-nav-tab-group" style="flex-wrap:wrap;"></div>
+                    <button type="button" class="sm" id="spawn-nav-up-btn">Up</button>
+                    <label class="inline-check" style="margin-left:auto;">
+                      <input type="checkbox" id="spawn-nav-hidden">
+                      <span>Hidden</span>
+                    </label>
+                  </div>
+                  <div class="dir-nav-pathbar">
+                    <code id="spawn-nav-current-path">~</code>
+                    <button type="button" class="sm primary" id="spawn-nav-use-current">Use this folder</button>
+                  </div>
+                  <input type="text" id="spawn-nav-browse-filter" placeholder="Filter folders in current directory..." autocomplete="off">
+                  <div id="spawn-nav-entries" class="dir-nav-list"></div>
+                  <div class="dir-nav-new">
+                    <input type="text" id="spawn-nav-new-folder" placeholder="New subfolder name" autocomplete="off">
+                    <button type="button" class="sm" id="spawn-nav-new-folder-btn">+ Use new folder</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="form-field">
-          <label for="spawn-role">Role</label>
-          <input type="text" id="spawn-role" value="lead" placeholder="lead">
+          <label for="spawn-role-select">Role</label>
+          <div class="field-stack">
+            <select id="spawn-role-select">
+              <option value="lead">lead</option>
+              <option value="worker">worker</option>
+              <option value="review">review</option>
+              <option value="research">research</option>
+              <option value="shell">shell</option>
+              <option value="__custom__">+ Custom role...</option>
+            </select>
+            <input type="text" id="spawn-role-custom" placeholder="custom-role" style="display:none" autocomplete="off">
+          </div>
         </div>
         <div class="form-field">
           <label for="spawn-existing">On existing</label>
@@ -2152,7 +2366,16 @@
       let sseSource = null;
       let sseLive = false;
       let sseDebounceTimer = null;
-      let launchersLoaded = false;
+      let spawnOptionsData = null;
+      let spawnGroupTouched = false;
+      let spawnExistingTouched = false;
+      let spawnCwdTouched = false;
+      let spawnRoleTouched = false;
+      let spawnNavOpen = false;
+      let spawnNavTab = "browse";
+      let spawnNavData = null;
+      let spawnNavCurrentPath = "";
+      let spawnModalOpen = false;
       let refreshInFlight = false;
       let refreshPending = false;
       let authLoadedOnce = false;
@@ -3761,30 +3984,389 @@
       document.getElementById("alerts-btn").addEventListener("click", toggleAlerts);
       updateAlertsButton();
 
-      async function loadLaunchersOnce() {
-        if (launchersLoaded) return;
+      function buildFallbackSpawnOptions() {
+        const groupMap = {};
+        const roleSet = new Set(["lead", "worker", "review", "research", "shell"]);
+        const cwdSeen = new Set();
+        const activeCwds = [];
+        latestTerminals.forEach(function (t) {
+          if (t.group) {
+            if (!groupMap[t.group]) groupMap[t.group] = { name: t.group, live_count: 0, cwds: [] };
+            groupMap[t.group].live_count += 1;
+            if (t.cwd && groupMap[t.group].cwds.indexOf(t.cwd) < 0) {
+              groupMap[t.group].cwds.push(t.cwd);
+            }
+          }
+          if (t.role) roleSet.add(t.role);
+          if (t.cwd && !cwdSeen.has(t.cwd)) {
+            cwdSeen.add(t.cwd);
+            activeCwds.push({ path: t.cwd, label: t.cwd });
+          }
+        });
+        const groups = Object.keys(groupMap).sort(function (a, b) {
+          return a.toLowerCase().localeCompare(b.toLowerCase());
+        }).map(function (k) { return groupMap[k]; });
+        return {
+          default_launcher: "",
+          launchers: [],
+          groups: groups,
+          roles: Array.from(roleSet),
+          default_role: "lead",
+          home: "",
+          cwd_history_configured: false,
+          cwd_history: [],
+          active_cwds: activeCwds,
+          trusted_roots: [],
+          warnings: []
+        };
+      }
+
+      function populateSpawnGroupSelect(options) {
+        const sel = document.getElementById("spawn-group-select");
+        const input = document.getElementById("spawn-group");
+        const prev = sel.value || "__new__";
+        const groups = Array.isArray(options.groups) ? options.groups : [];
+        let html = '<option value="__new__">+ New group...</option>';
+        if (groups.length) {
+          html += '<optgroup label="Existing groups">' +
+            groups.map(function (g) {
+              const countLabel = g.live_count + (g.live_count === 1 ? " terminal" : " terminals");
+              return '<option value="' + esc(g.name) + '">' + esc(g.name) + " (" + esc(countLabel) + ")</option>";
+            }).join("") +
+            "</optgroup>";
+        }
+        sel.innerHTML = html;
+        if (spawnGroupTouched && (prev === "__new__" || groups.some(function (g) { return g.name === prev; }))) {
+          sel.value = prev;
+        } else {
+          sel.value = "__new__";
+        }
+        syncSpawnGroupInputVisibility(false);
+      }
+
+      function syncSpawnGroupInputVisibility(focusInput) {
+        const sel = document.getElementById("spawn-group-select");
+        const input = document.getElementById("spawn-group");
+        const isNew = sel.value === "__new__";
+        input.style.display = isNew ? "" : "none";
+        input.required = isNew;
+        if (isNew && focusInput) {
+          input.focus();
+        }
+      }
+
+      function populateSpawnLauncherSelect(options) {
+        const sel = document.getElementById("spawn-launcher");
+        const prev = sel.value;
+        const def = options.default_launcher || "";
+        const list = Array.isArray(options.launchers) ? options.launchers : [];
+        if (!list.length && sel.options.length > 1) return;
+        sel.innerHTML = '<option value="">default' + (def ? " (" + esc(def) + ")" : "") + "</option>" +
+          list.map(function (name) {
+            return '<option value="' + esc(name) + '">' + esc(name) + "</option>";
+          }).join("");
+        if (prev && list.indexOf(prev) >= 0) sel.value = prev;
+      }
+
+      function populateSpawnRoleSelect(options) {
+        const sel = document.getElementById("spawn-role-select");
+        const customInput = document.getElementById("spawn-role-custom");
+        const prev = sel.value || options.default_role || "lead";
+        const roles = Array.isArray(options.roles) && options.roles.length
+          ? options.roles
+          : ["lead", "worker", "review", "research", "shell"];
+        sel.innerHTML = roles.map(function (roleName) {
+          return '<option value="' + esc(roleName) + '">' + esc(roleName) + "</option>";
+        }).join("") + '<option value="__custom__">+ Custom role...</option>';
+        if (spawnRoleTouched && (prev === "__custom__" || roles.indexOf(prev) >= 0)) {
+          sel.value = prev;
+        } else {
+          sel.value = roles.indexOf(options.default_role || "lead") >= 0 ? (options.default_role || "lead") : roles[0];
+        }
+        const isCustom = sel.value === "__custom__";
+        customInput.style.display = isCustom ? "" : "none";
+        customInput.required = isCustom;
+      }
+
+      function allKnownCwdOptions(options) {
+        const known = [];
+        const seen = new Set();
+        ["cwd_history", "active_cwds", "trusted_roots"].forEach(function (key) {
+          const arr = Array.isArray(options && options[key]) ? options[key] : [];
+          arr.forEach(function (item) {
+            if (item && item.path && !seen.has(item.path)) {
+              seen.add(item.path);
+              known.push(item.path);
+            }
+          });
+        });
+        return known;
+      }
+
+      function syncCwdSelectFromInput() {
+        const input = document.getElementById("spawn-cwd");
+        const sel = document.getElementById("spawn-cwd-select");
+        const val = input.value.trim();
+        if (!val) {
+          sel.value = "";
+          return;
+        }
+        const known = allKnownCwdOptions(spawnOptionsData);
+        sel.value = known.indexOf(val) >= 0 ? val : "__new__";
+      }
+
+      function populateSpawnCwdSelect(options) {
+        const sel = document.getElementById("spawn-cwd-select");
+        let html = '<option value="">Default (daemon cwd)</option>' +
+          '<option value="__new__">+ Custom / New path...</option>';
+        function renderGroup(label, items) {
+          if (!Array.isArray(items) || !items.length) return "";
+          return '<optgroup label="' + esc(label) + '">' +
+            items.map(function (item) {
+              const title = item.path === item.label ? item.path : (item.label + " (" + item.path + ")");
+              return '<option value="' + esc(item.path) + '" title="' + esc(title) + '">' + esc(item.label) + "</option>";
+            }).join("") +
+            "</optgroup>";
+        }
+        html += renderGroup("Recent directories", options.cwd_history);
+        html += renderGroup("Active terminal directories", options.active_cwds);
+        html += renderGroup("Trusted roots", options.trusted_roots);
+        sel.innerHTML = html;
+        syncCwdSelectFromInput();
+      }
+
+      function applySpawnOptions(options) {
+        spawnOptionsData = options;
+        populateSpawnGroupSelect(options);
+        populateSpawnLauncherSelect(options);
+        populateSpawnCwdSelect(options);
+        populateSpawnRoleSelect(options);
+        renderSpawnNavHistory();
+        renderSpawnNavRoots();
+        const histTab = document.getElementById("spawn-nav-tab-history");
+        const histItems = combinedHistoryItems();
+        histTab.textContent = "History (" + histItems.length + ")";
+      }
+
+      async function loadSpawnOptions() {
+        const fallback = buildFallbackSpawnOptions();
+        applySpawnOptions(fallback);
+        try {
+          const res = await fetch("/api/spawn/options");
+          if (res.ok) {
+            const data = await res.json();
+            applySpawnOptions(data);
+            return;
+          }
+        } catch (e) {}
         try {
           const res = await fetch("/api/launchers");
-          const data = await res.json();
-          const sel = document.getElementById("spawn-launcher");
-          const def = data.default || "";
-          const list = Array.isArray(data.launchers) ? data.launchers : [];
-          sel.innerHTML = '<option value="">default' + (def ? " (" + esc(def) + ")" : "") + "</option>" +
-            list.map(function (name) {
-              return '<option value="' + esc(name) + '">' + esc(name) + "</option>";
-            }).join("");
-          launchersLoaded = true;
+          if (res.ok) {
+            const data = await res.json();
+            fallback.default_launcher = data.default || "";
+            fallback.launchers = Array.isArray(data.launchers) ? data.launchers : [];
+            applySpawnOptions(fallback);
+          }
         } catch (e) {}
       }
 
+      function combinedHistoryItems() {
+        const opts = spawnOptionsData || {};
+        const merged = [];
+        const seen = new Set();
+        (Array.isArray(opts.cwd_history) ? opts.cwd_history : []).forEach(function (item) {
+          if (item && item.path && !seen.has(item.path)) {
+            seen.add(item.path);
+            merged.push({ path: item.path, label: item.label || item.path, source: "recent" });
+          }
+        });
+        (Array.isArray(opts.active_cwds) ? opts.active_cwds : []).forEach(function (item) {
+          if (item && item.path && !seen.has(item.path)) {
+            seen.add(item.path);
+            merged.push({ path: item.path, label: item.label || item.path, source: "active" });
+          }
+        });
+        return merged;
+      }
+
+      function selectWorkingDirectory(path, createIfMissing) {
+        const cwdInput = document.getElementById("spawn-cwd");
+        const createChk = document.getElementById("spawn-create-cwd");
+        cwdInput.value = path || "";
+        createChk.checked = Boolean(createIfMissing);
+        spawnCwdTouched = true;
+        syncCwdSelectFromInput();
+        setSpawnNavOpen(false);
+      }
+
+      function renderSpawnNavRoots() {
+        const rootsEl = document.getElementById("spawn-nav-roots");
+        const opts = spawnOptionsData || {};
+        const buttons = [];
+        const home = opts.home || "";
+        buttons.push({ label: "~", path: home });
+        (Array.isArray(opts.trusted_roots) ? opts.trusted_roots : []).forEach(function (root) {
+          if (root && root.path && root.path !== home) {
+            buttons.push({ label: root.label || basename(root.path) || root.path, path: root.path });
+          }
+        });
+        rootsEl.innerHTML = buttons.map(function (btn) {
+          return '<button type="button" class="sm" data-nav-root="' + esc(btn.path) + '">' + esc(btn.label) + "</button>";
+        }).join("");
+        rootsEl.querySelectorAll("[data-nav-root]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            browseSpawnDirectory(el.getAttribute("data-nav-root") || "");
+          });
+        });
+      }
+
+      function renderSpawnNavHistory() {
+        const listEl = document.getElementById("spawn-nav-history-list");
+        const filterVal = document.getElementById("spawn-nav-history-filter").value.trim().toLowerCase();
+        const items = combinedHistoryItems().filter(function (item) {
+          if (!filterVal) return true;
+          return item.path.toLowerCase().indexOf(filterVal) >= 0 ||
+            item.label.toLowerCase().indexOf(filterVal) >= 0;
+        });
+        if (!items.length) {
+          const msg = filterVal
+            ? "No recent directories match your filter."
+            : "No recent directories available.";
+          listEl.innerHTML = '<div class="dir-nav-empty">' + esc(msg) + "</div>";
+          return;
+        }
+        listEl.innerHTML = items.map(function (item) {
+          return '<div class="dir-nav-row">' +
+            '<button type="button" class="dir-nav-open" data-pick-history="' + esc(item.path) + '" title="' + esc(item.path) + '">' +
+              esc(item.label) +
+              '<span class="dir-nav-sub">' + esc(item.source) + "</span>" +
+            "</button>" +
+            '<button type="button" class="sm" data-pick-history="' + esc(item.path) + '">Select</button>' +
+          "</div>";
+        }).join("");
+        listEl.querySelectorAll("[data-pick-history]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            selectWorkingDirectory(el.getAttribute("data-pick-history") || "", false);
+          });
+        });
+      }
+
+      function renderSpawnNavEntries() {
+        const listEl = document.getElementById("spawn-nav-entries");
+        const data = spawnNavData;
+        if (!data) {
+          listEl.innerHTML = '<div class="dir-nav-empty">Loading...</div>';
+          return;
+        }
+        const filterVal = document.getElementById("spawn-nav-browse-filter").value.trim().toLowerCase();
+        const entries = (Array.isArray(data.entries) ? data.entries : []).filter(function (entry) {
+          if (!filterVal) return true;
+          return entry.name.toLowerCase().indexOf(filterVal) >= 0;
+        });
+        if (!entries.length) {
+          const msg = filterVal ? "No subdirectories match your filter." : "No subdirectories in this folder.";
+          listEl.innerHTML = '<div class="dir-nav-empty">' + esc(msg) + "</div>";
+          return;
+        }
+        listEl.innerHTML = entries.map(function (entry) {
+          return '<div class="dir-nav-row">' +
+            '<button type="button" class="dir-nav-open" data-browse-dir="' + esc(entry.path) + '" title="' + esc(entry.path) + '">' +
+              esc(entry.name) + "/" + (entry.is_symlink ? '<span class="dir-nav-sub">link</span>' : "") +
+            "</button>" +
+            '<button type="button" class="sm" data-select-dir="' + esc(entry.path) + '">Select</button>' +
+          "</div>";
+        }).join("") + (data.truncated ? '<div class="dir-nav-empty">Showing first ' + entries.length + " folders.</div>" : "");
+        listEl.querySelectorAll("[data-browse-dir]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            browseSpawnDirectory(el.getAttribute("data-browse-dir") || "");
+          });
+        });
+        listEl.querySelectorAll("[data-select-dir]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            selectWorkingDirectory(el.getAttribute("data-select-dir") || "", false);
+          });
+        });
+      }
+
+      async function browseSpawnDirectory(targetPath) {
+        const listEl = document.getElementById("spawn-nav-entries");
+        const pathEl = document.getElementById("spawn-nav-current-path");
+        const upBtn = document.getElementById("spawn-nav-up-btn");
+        const showHidden = document.getElementById("spawn-nav-hidden").checked;
+        listEl.innerHTML = '<div class="dir-nav-empty">Loading...</div>';
+        const params = new URLSearchParams();
+        if (targetPath) params.set("path", targetPath);
+        if (showHidden) params.set("hidden", "1");
+        try {
+          const res = await fetch("/api/fs/list?" + params.toString());
+          const data = await res.json();
+          if (!res.ok) {
+            const msg = (data && data.error && data.error.message) || ("HTTP " + res.status);
+            listEl.innerHTML = '<div class="dir-nav-empty state-danger">' + esc(msg) + "</div>";
+            return;
+          }
+          spawnNavData = data;
+          spawnNavCurrentPath = data.path || "";
+          pathEl.textContent = data.path || "~";
+          pathEl.title = data.path || "";
+          upBtn.disabled = !data.parent;
+          renderSpawnNavEntries();
+        } catch (e) {
+          listEl.innerHTML = '<div class="dir-nav-empty state-danger">Failed to list directory.</div>';
+        }
+      }
+
+      function setSpawnNavTab(tab) {
+        spawnNavTab = tab === "history" ? "history" : "browse";
+        document.getElementById("spawn-nav-tab-browse").classList.toggle("active", spawnNavTab === "browse");
+        document.getElementById("spawn-nav-tab-history").classList.toggle("active", spawnNavTab === "history");
+        document.getElementById("spawn-nav-browse-pane").style.display = spawnNavTab === "browse" ? "" : "none";
+        document.getElementById("spawn-nav-history-pane").style.display = spawnNavTab === "history" ? "" : "none";
+        if (spawnNavTab === "history") {
+          renderSpawnNavHistory();
+          document.getElementById("spawn-nav-history-filter").focus();
+        } else {
+          const startPath = spawnNavCurrentPath || document.getElementById("spawn-cwd").value.trim() || (spawnOptionsData && spawnOptionsData.home) || "";
+          browseSpawnDirectory(startPath);
+        }
+      }
+
+      function setSpawnNavOpen(open) {
+        spawnNavOpen = Boolean(open);
+        document.getElementById("spawn-cwd-nav").style.display = spawnNavOpen ? "flex" : "none";
+        document.getElementById("spawn-cwd-browse-btn").textContent = spawnNavOpen ? "Hide" : "Browse...";
+        if (spawnNavOpen) {
+          setSpawnNavTab(spawnNavTab);
+        }
+      }
+
       function openSpawnModal() {
-        loadLaunchersOnce();
+        spawnModalOpen = true;
+        spawnGroupTouched = false;
+        spawnExistingTouched = false;
+        spawnCwdTouched = false;
+        spawnRoleTouched = false;
+        spawnNavCurrentPath = "";
+        spawnNavData = null;
+        document.getElementById("spawn-group-select").value = "__new__";
+        document.getElementById("spawn-group").value = "";
+        document.getElementById("spawn-cwd").value = "";
+        document.getElementById("spawn-create-cwd").checked = false;
+        document.getElementById("spawn-existing").value = "fail";
+        document.getElementById("spawn-role-custom").value = "";
+        document.getElementById("spawn-nav-history-filter").value = "";
+        document.getElementById("spawn-nav-browse-filter").value = "";
+        document.getElementById("spawn-nav-new-folder").value = "";
+        setSpawnNavOpen(false);
+        loadSpawnOptions();
         document.getElementById("spawn-backdrop").classList.add("active");
         document.getElementById("spawn-modal").style.display = "block";
-        document.getElementById("spawn-group").focus();
+        document.getElementById("spawn-group-select").focus();
       }
 
       function closeSpawnModal() {
+        spawnModalOpen = false;
+        setSpawnNavOpen(false);
         document.getElementById("spawn-backdrop").classList.remove("active");
         document.getElementById("spawn-modal").style.display = "none";
       }
@@ -3795,24 +4377,134 @@
       document.getElementById("spawn-cancel-btn").addEventListener("click", closeSpawnModal);
       document.getElementById("spawn-backdrop").addEventListener("click", closeSpawnModal);
 
+      document.getElementById("spawn-group-select").addEventListener("change", function (ev) {
+        spawnGroupTouched = true;
+        const val = ev.target.value;
+        syncSpawnGroupInputVisibility(true);
+        if (val === "__new__") {
+          if (!spawnExistingTouched) {
+            document.getElementById("spawn-existing").value = "fail";
+          }
+          return;
+        }
+        if (!spawnExistingTouched) {
+          document.getElementById("spawn-existing").value = "new";
+        }
+        if (!spawnCwdTouched && spawnOptionsData && Array.isArray(spawnOptionsData.groups)) {
+          const match = spawnOptionsData.groups.find(function (g) { return g.name === val; });
+          if (match && Array.isArray(match.cwds) && match.cwds.length) {
+            document.getElementById("spawn-cwd").value = match.cwds[0];
+            document.getElementById("spawn-create-cwd").checked = false;
+            syncCwdSelectFromInput();
+          }
+        }
+      });
+
+      document.getElementById("spawn-existing").addEventListener("change", function () {
+        spawnExistingTouched = true;
+      });
+
+      document.getElementById("spawn-cwd-select").addEventListener("change", function (ev) {
+        spawnCwdTouched = true;
+        const val = ev.target.value;
+        const cwdInput = document.getElementById("spawn-cwd");
+        const createChk = document.getElementById("spawn-create-cwd");
+        if (val === "__new__") {
+          cwdInput.focus();
+          return;
+        }
+        cwdInput.value = val;
+        createChk.checked = false;
+      });
+
+      document.getElementById("spawn-cwd").addEventListener("input", function () {
+        spawnCwdTouched = true;
+        syncCwdSelectFromInput();
+      });
+
+      document.getElementById("spawn-cwd-browse-btn").addEventListener("click", function () {
+        setSpawnNavOpen(!spawnNavOpen);
+      });
+      document.getElementById("spawn-nav-close-btn").addEventListener("click", function () {
+        setSpawnNavOpen(false);
+      });
+      document.getElementById("spawn-nav-tab-browse").addEventListener("click", function () {
+        setSpawnNavTab("browse");
+      });
+      document.getElementById("spawn-nav-tab-history").addEventListener("click", function () {
+        setSpawnNavTab("history");
+      });
+      document.getElementById("spawn-nav-history-filter").addEventListener("input", renderSpawnNavHistory);
+      document.getElementById("spawn-nav-browse-filter").addEventListener("input", renderSpawnNavEntries);
+      document.getElementById("spawn-nav-hidden").addEventListener("change", function () {
+        browseSpawnDirectory(spawnNavCurrentPath);
+      });
+      document.getElementById("spawn-nav-up-btn").addEventListener("click", function () {
+        if (spawnNavData && spawnNavData.parent) {
+          browseSpawnDirectory(spawnNavData.parent);
+        }
+      });
+      document.getElementById("spawn-nav-use-current").addEventListener("click", function () {
+        if (spawnNavCurrentPath) {
+          selectWorkingDirectory(spawnNavCurrentPath, false);
+        }
+      });
+      document.getElementById("spawn-nav-new-folder-btn").addEventListener("click", function () {
+        const input = document.getElementById("spawn-nav-new-folder");
+        const raw = input.value.trim().replace(/\/+$/, "");
+        if (!raw || raw.startsWith("/") || raw.split("/").indexOf("..") >= 0 || raw.split("/").indexOf(".") >= 0) {
+          showToast("Enter a valid relative folder name.", "danger");
+          return;
+        }
+        const base = spawnNavCurrentPath || (spawnOptionsData && spawnOptionsData.home) || "";
+        if (!base) {
+          showToast("Navigate to a parent folder first.", "danger");
+          return;
+        }
+        const joined = (base === "/" ? "/" : base.replace(/\/+$/, "") + "/") + raw;
+        input.value = "";
+        selectWorkingDirectory(joined, true);
+        showToast("Selected new folder: " + joined, "ok");
+      });
+
+      document.getElementById("spawn-role-select").addEventListener("change", function (ev) {
+        spawnRoleTouched = true;
+        const customInput = document.getElementById("spawn-role-custom");
+        const isCustom = ev.target.value === "__custom__";
+        customInput.style.display = isCustom ? "" : "none";
+        customInput.required = isCustom;
+        if (isCustom) customInput.focus();
+      });
+
       document.getElementById("spawn-form").addEventListener("submit", async function (ev) {
         ev.preventDefault();
-        const group = document.getElementById("spawn-group").value.trim();
+        const groupSel = document.getElementById("spawn-group-select").value;
+        const group = (groupSel === "__new__"
+          ? document.getElementById("spawn-group").value
+          : groupSel).trim();
         if (!group) {
           showToast("Group is required.", "danger");
           return;
         }
+        const roleSel = document.getElementById("spawn-role-select").value;
+        const role = (roleSel === "__custom__"
+          ? document.getElementById("spawn-role-custom").value
+          : roleSel).trim() || "lead";
         const payload = {
           group: group,
-          role: document.getElementById("spawn-role").value.trim() || "lead",
+          role: role,
           on_existing: document.getElementById("spawn-existing").value || "fail"
         };
         const launcher = document.getElementById("spawn-launcher").value;
         const cwd = document.getElementById("spawn-cwd").value.trim();
+        const createCwd = document.getElementById("spawn-create-cwd").checked;
         const name = document.getElementById("spawn-name").value.trim();
         const prompt = document.getElementById("spawn-prompt").value;
         if (launcher) payload.launcher = launcher;
-        if (cwd) payload.cwd = cwd;
+        if (cwd) {
+          payload.cwd = cwd;
+          if (createCwd) payload.create_cwd = true;
+        }
         if (name) payload.name = name;
         if (prompt && prompt.trim()) payload.prompt = prompt;
 

@@ -664,3 +664,37 @@ def test_old_errors_clear_and_shutdown_errors_are_not_recorded(tmp_path, monkeyp
     killed = CommanderError("LLM_FAILED", "LLM launcher 'claude' exited 143: ")
     seen = _run_loop(tmp_path, monkeypatch, [None, None, killed])
     assert [err for _, err in seen] == ["from a previous run", "", "", ""]
+
+
+def test_process_pending_commands_spawn_forwards_create_cwd(tmp_path: Path, monkeypatch) -> None:
+    captured: list[dict[str, Any]] = []
+
+    def _fake_spawn_target(client, repo, config, registry, **kwargs):
+        captured.append(dict(kwargs))
+        return {"terminal_key": "core1:t2"}
+
+    monkeypatch.setattr(daemon_mod, "spawn_target", _fake_spawn_target)
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    client = _FakeClient(_target())
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        cmd = repo.enqueue_command(
+            actor="web",
+            terminal_key="group:new-grp",
+            expected_group="new-grp",
+            action="spawn",
+            payload={
+                "group": "new-grp",
+                "role": "worker",
+                "cwd": str(tmp_path / "fresh"),
+                "create_cwd": True,
+                "on_existing": "fail",
+            },
+        )
+        results = process_pending_commands(client, repo, cfg, reg)
+        assert any(r["id"] == cmd.id and r["status"] == "done" for r in results)
+        assert len(captured) == 1
+        assert captured[0]["group"] == "new-grp"
+        assert captured[0]["role"] == "worker"
+        assert captured[0]["create_cwd"] is True

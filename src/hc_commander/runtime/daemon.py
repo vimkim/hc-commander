@@ -435,6 +435,7 @@ def process_pending_commands(
                 template_val = payload.get("template")
                 prompt_val = payload.get("prompt")
                 on_existing_val = str(payload.get("on_existing") or "fail").strip() or "fail"
+                create_cwd_val = bool(payload.get("create_cwd", False))
                 spawn_res = spawn_target(
                     client,
                     repo,
@@ -469,6 +470,7 @@ def process_pending_commands(
                     ),
                     on_existing=on_existing_val,
                     actor=cmd.actor,
+                    create_cwd=create_cwd_val,
                 )
                 repo.mark_command(cmd.id, "done")
                 results.append(

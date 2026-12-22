@@ -254,6 +254,7 @@ def spawn_target(
     no_parent: bool = False,
     model: str | None = None,
     effort: str | None = None,
+    create_cwd: bool = False,
 ) -> dict[str, Any]:
     """Spawn a managed terminal with dedup, cap check, provisioner, and launcher hooks."""
     if on_existing not in ("fail", "reuse", "new"):
@@ -315,6 +316,25 @@ def spawn_target(
         }
 
     canonical_cwd = str(Path(resolved_cwd).expanduser().resolve())
+    created_cwd = False
+    if create_cwd:
+        cwd_path = Path(resolved_cwd)
+        existed_before = cwd_path.exists()
+        if existed_before and not cwd_path.is_dir():
+            raise CommanderError(
+                "INVALID_CWD",
+                f"working directory path is not a directory: {resolved_cwd}",
+            )
+        if not existed_before:
+            try:
+                cwd_path.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise CommanderError(
+                    "CWD_CREATE_FAILED",
+                    f"failed to create working directory {resolved_cwd}: {exc}",
+                ) from exc
+            created_cwd = True
+            canonical_cwd = str(cwd_path.resolve())
     cwd_trusted = is_cwd_trusted(canonical_cwd, config.core.trusted_cwd_prefixes)
 
     chosen_launcher = launcher or config.core.default_launcher
@@ -385,13 +405,16 @@ def spawn_target(
         wait=False,
     )
     repo.upsert_terminal(target.terminal_key, group_key=group, role=role)
+    audit_detail: dict[str, Any] = {"launcher": all_labels["hcc.launcher"], "cwd": resolved_cwd}
+    if created_cwd:
+        audit_detail["created_cwd"] = True
     repo.append_audit(
         actor=actor,
         action="spawn",
         outcome="ok",
         terminal_key=target.terminal_key,
         group_key=group,
-        detail={"launcher": all_labels["hcc.launcher"], "cwd": resolved_cwd},
+        detail=audit_detail,
     )
 
     first_message_ok: bool | None = None
