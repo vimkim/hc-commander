@@ -11,6 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/screen-renderer.css">
   <script>
     (function () {
       try {
@@ -2115,6 +2116,11 @@
             <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="screen-tab-snapshot">View</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" id="screen-tab-pty">Control</button>
           </div>
+          <select id="screen-render-mode" aria-label="Screen format">
+            <option value="auto" selected>Formatted</option>
+            <option value="screen">Parsed screen</option>
+            <option value="raw">Raw</option>
+          </select>
           <select id="screen-lines" aria-label="History lines">
             <option value="0">Visible screen</option>
             <option value="120" selected>120 lines</option>
@@ -2137,6 +2143,7 @@
       </div>
     </div>
     <div class="screen-context" id="screen-context" style="display:none"></div>
+    <div id="screen-rich" class="screen-rich" style="display:none"></div>
     <pre id="screen-pre" class="screen-pre"></pre>
     <div class="pty-wrap" id="screen-pty-wrap">
       <div class="pty-banner" id="screen-pty-banner">
@@ -2145,6 +2152,7 @@
       </div>
       <div class="pty-stage" id="screen-pty-stage"></div>
     </div>
+    <div id="screen-prompt-slot" class="sr-prompt-slot" style="display:none"></div>
     <div class="screen-controls">
       <div class="screen-keys">
         <button type="button" class="sm" data-send-key="enter">Enter</button>
@@ -2330,6 +2338,7 @@
     <button type="button" class="sm" id="toast-close-btn">Dismiss</button>
   </div>
 
+  <script src="/screen-renderer.js"></script>
   <script>
     (function () {
       let authenticated = false;
@@ -2353,6 +2362,40 @@
       let sendInFlight = false;
       let screenFollowBottom = true;
       let screenMode = "snapshot";
+      let screenRenderMode = "auto";
+      try {
+        const savedRender = localStorage.getItem("hcc-screen-render");
+        if (savedRender === "auto" || savedRender === "screen" || savedRender === "raw") {
+          screenRenderMode = savedRender;
+        }
+      } catch (e) {}
+      const renderSelectEl = document.getElementById("screen-render-mode");
+      if (renderSelectEl) renderSelectEl.value = screenRenderMode;
+      const screenRenderer = window.HccScreenRenderer
+        ? window.HccScreenRenderer.create(
+            document.getElementById("screen-rich"),
+            document.getElementById("screen-prompt-slot"),
+            {
+              onPromptOption: function (opt) {
+                if (!authenticated || !selectedTerminalKey) return;
+                if (opt.action === "keys" && Array.isArray(opt.keys) && opt.keys.length) {
+                  const payload = { keys: opt.keys };
+                  if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
+                  postJson(
+                    "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/keys",
+                    payload
+                  ).then(function (res) {
+                    if (res && res.ok) trackDrawerCommand(res.command_id, "Prompt: " + opt.label);
+                  });
+                } else if (opt.action === "send" && opt.text) {
+                  queueTerminalText(opt.text).then(function (cmdId) {
+                    if (cmdId !== null) trackDrawerCommand(cmdId, "Prompt: " + opt.label);
+                  });
+                }
+              }
+            }
+          )
+        : null;
       let ptySocket = null;
       let ptyTerm = null;
       let ptyFitAddon = null;
@@ -2740,6 +2783,7 @@
         }
         renderScreenTerminalActions();
         renderPtyBanner();
+        if (screenRenderer) screenRenderer.updateAuth(authenticated);
       }
 
       function isHighRiskClose(t) {
@@ -2965,8 +3009,12 @@
 
       async function loadScreen() {
         if (!selectedTerminalKey || screenMode !== "snapshot") return;
+        const fmt = (screenRenderMode === "auto" || screenRenderMode === "screen" || screenRenderMode === "raw")
+          ? screenRenderMode
+          : "auto";
         const url = "/api/terminals/" + encodeURIComponent(selectedTerminalKey) +
-          "/screen?lines=" + encodeURIComponent(document.getElementById("screen-lines").value || "120");
+          "/screen?lines=" + encodeURIComponent(document.getElementById("screen-lines").value || "120") +
+          "&render=" + encodeURIComponent(fmt);
         if (screenRequest && screenRequest.url === url) return;
         cancelScreenRequest();
         const request = { url: url, controller: new AbortController() };
@@ -2990,18 +3038,37 @@
           setScreenStatus(data.effective_status || data.state);
           document.getElementById("screen-cwd").textContent = data.cwd || "";
           document.getElementById("screen-cwd").title = data.cwd || "";
-          const metaParts = [data.how || "screen"];
+
+          const pre = document.getElementById("screen-pre");
+          const rich = document.getElementById("screen-rich");
+          const promptSlot = document.getElementById("screen-prompt-slot");
+          const text = data.text || "";
+          const metaParts = [];
+
+          if (fmt !== "raw" && data.view && screenRenderer) {
+            pre.style.display = "none";
+            rich.style.display = "flex";
+            screenRenderer.render(data.view, { authenticated: authenticated });
+            if (data.view.source === "transcript") {
+              metaParts.push("transcript" + (data.view.agent ? " · " + data.view.agent : ""));
+            } else {
+              metaParts.push("parsed screen" + (data.view.agent ? " · " + data.view.agent : ""));
+            }
+          } else {
+            rich.style.display = "none";
+            if (promptSlot) promptSlot.style.display = "none";
+            pre.style.display = "block";
+            metaParts.push(data.how || "screen");
+            if (pre.textContent !== text) {
+              const follow = screenFollowBottom;
+              pre.textContent = text;
+              if (follow) pre.scrollTop = pre.scrollHeight;
+            }
+          }
           if (data.complete === false) {
             metaParts.push("incomplete" + (data.why ? ": " + data.why : ""));
           }
           document.getElementById("screen-read-meta").textContent = "(" + metaParts.join(", ") + ")";
-          const pre = document.getElementById("screen-pre");
-          const text = data.text || "";
-          if (pre.textContent !== text) {
-            const follow = screenFollowBottom;
-            pre.textContent = text;
-            if (follow) pre.scrollTop = pre.scrollHeight;
-          }
         } catch (err) {
           if (screenRequest === request) fail("Screen read error: " + err);
         } finally {
@@ -3227,12 +3294,17 @@
       function setScreenMode(mode) {
         screenMode = mode === "pty" ? "pty" : "snapshot";
         const isPty = screenMode === "pty";
+        const showRawPre = !isPty && (screenRenderMode === "raw" || !screenRenderer);
         document.getElementById("screen-tab-snapshot").classList.toggle("active", !isPty);
         document.getElementById("screen-tab-pty").classList.toggle("active", isPty);
         document.getElementById("screen-tab-snapshot").setAttribute("aria-selected", !isPty ? "true" : "false");
         document.getElementById("screen-tab-pty").setAttribute("aria-selected", isPty ? "true" : "false");
-        document.getElementById("screen-pre").style.display = isPty ? "none" : "block";
+        document.getElementById("screen-pre").style.display = showRawPre ? "block" : "none";
+        document.getElementById("screen-rich").style.display = (!isPty && !showRawPre) ? "flex" : "none";
+        const promptSlot = document.getElementById("screen-prompt-slot");
+        if (promptSlot && (isPty || showRawPre)) promptSlot.style.display = "none";
         document.getElementById("screen-pty-wrap").classList.toggle("active", isPty);
+        document.getElementById("screen-render-mode").style.display = isPty ? "none" : "";
         document.getElementById("screen-lines").style.display = isPty ? "none" : "";
         document.getElementById("screen-auto-label").style.display = isPty ? "none" : "flex";
         document.getElementById("screen-refresh-btn").style.display = isPty ? "none" : "";
@@ -3259,6 +3331,7 @@
         selectedTerminalGroup = resolvedGroup || null;
         closeCloseModal();
         screenFollowBottom = true;
+        if (screenRenderer) screenRenderer.reset();
         document.getElementById("screen-panel").style.display = "flex";
         document.getElementById("screen-backdrop").classList.add("active");
         document.getElementById("screen-addr").textContent = (live && live.address) || stripCorePrefix(terminalKey);
@@ -3266,6 +3339,7 @@
         setScreenStatus(live && (live.effective_status || live.state));
         document.getElementById("screen-cwd").textContent = (live && live.cwd) || "";
         document.getElementById("screen-pre").textContent = "Loading screen...";
+        document.getElementById("screen-rich").textContent = "Loading screen...";
         setScreenFeedback("");
         renderScreenContext();
         updateScreenAuthControls();
@@ -3276,6 +3350,7 @@
       function closeScreen() {
         disconnectPty();
         cancelScreenRequest();
+        if (screenRenderer) screenRenderer.reset();
         screenMode = "snapshot";
         selectedTerminalKey = null;
         selectedTerminalGroup = null;
@@ -3782,6 +3857,13 @@
       document.getElementById("screen-pre").addEventListener("scroll", function (ev) {
         const el = ev.target;
         screenFollowBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 48;
+      });
+      document.getElementById("screen-render-mode").addEventListener("change", function (ev) {
+        const val = ev.target.value;
+        screenRenderMode = (val === "auto" || val === "screen" || val === "raw") ? val : "auto";
+        try { localStorage.setItem("hcc-screen-render", screenRenderMode); } catch (e) {}
+        if (screenRenderer) screenRenderer.reset();
+        setScreenMode(screenMode);
       });
       document.getElementById("screen-lines").addEventListener("change", function () {
         loadScreen();

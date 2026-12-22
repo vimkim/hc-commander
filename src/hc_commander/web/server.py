@@ -120,6 +120,18 @@ _STATIC_FILES: dict[str, tuple[str, str, str, dict[str, str]]] = {
         "public, max-age=86400",
         {},
     ),
+    "/screen-renderer.js": (
+        "screen-renderer.js",
+        "application/javascript; charset=utf-8",
+        "no-cache",
+        {},
+    ),
+    "/screen-renderer.css": (
+        "screen-renderer.css",
+        "text/css; charset=utf-8",
+        "no-cache",
+        {},
+    ),
 }
 
 
@@ -508,6 +520,8 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             if m_screen:
                 tkey = unquote(m_screen.group(1))
                 raw_lines = qs.get("lines", ["120"])[0]
+                render = qs.get("render", ["raw"])[0]
+                raw_max_turns = qs.get("max_turns", ["80"])[0]
                 try:
                     lines = int(raw_lines)
                 except ValueError:
@@ -522,13 +536,43 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         },
                     )
                     return
-                try:
-                    payload = load_web_terminal_screen(
-                        tkey,
-                        session=ctx.session,
-                        socket_path=ctx.socket_path,
-                        lines=lines,
+                if render not in {"raw", "auto", "screen"}:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "BAD_REQUEST",
+                                "message": "render must be raw, auto, or screen",
+                            },
+                        },
                     )
+                    return
+                try:
+                    max_turns = int(raw_max_turns)
+                except ValueError:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "BAD_REQUEST",
+                                "message": "max_turns must be an integer",
+                            },
+                        },
+                    )
+                    return
+                try:
+                    screen_kwargs: dict[str, Any] = {
+                        "session": ctx.session,
+                        "socket_path": ctx.socket_path,
+                        "lines": lines,
+                    }
+                    if render != "raw":
+                        screen_kwargs["render"] = render
+                    if max_turns != 80:
+                        screen_kwargs["max_turns"] = max_turns
+                    payload = load_web_terminal_screen(tkey, **screen_kwargs)
                 except CommanderError as exc:
                     if exc.code == "HC_NOT_FOUND":
                         status = HTTPStatus.NOT_FOUND

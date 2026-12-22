@@ -6,17 +6,24 @@ import json
 import threading
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from hc_commander.config import CommanderConfig
 from hc_commander.domain.models import CommanderError, SignalEntry, Target, to_jsonable
+from hc_commander.domain.screen_blocks import (
+    detect_screen_prompt,
+    parse_screen_to_turns,
+    with_revision,
+)
 from hc_commander.plugins.api import PLUGIN_API_VERSION, PluginRegistry
 from hc_commander.runtime.daemon import get_auto_status
 from hc_commander.runtime.ops import collect_signals
 from hc_commander.store.repo import StateRepo
 from hc_commander.transport.hc_client import HcClient
 from hc_commander.transport.herdr_app import parse_herdr_app_doc
+from hc_commander.transport.transcripts import load_terminal_transcript
 
 _SIGNAL_CACHE_TTL = 60.0
 _SIGNAL_STALE_TTL = 300.0
@@ -439,8 +446,12 @@ def load_web_terminal_screen(
     session: str | None = None,
     socket_path: str | None = None,
     lines: int = 120,
+    render: str = "raw",
+    max_turns: int = 80,
 ) -> dict[str, Any]:
     clamped = max(0, min(int(lines), 1000))
+    clamped_turns = max(10, min(int(max_turns), 200))
+    render_mode = render if render in {"raw", "auto", "screen"} else "raw"
     with HcClient(session=session, socket_path=socket_path, timeout=5.0) as client:
         addr = terminal_key
         if ":" in terminal_key:
@@ -449,7 +460,9 @@ def load_web_terminal_screen(
                 addr = tail
         target = client.get_terminal(addr)
         read_res = client.read_terminal(target.address, lines=clamped)
-        return {
+        text = str(read_res.get("text", ""))
+        app = target.status.app if target.status else ""
+        payload: dict[str, Any] = {
             "ok": True,
             "terminal_key": target.terminal_key,
             "address": target.address,
@@ -458,12 +471,33 @@ def load_web_terminal_screen(
             "state": target.state,
             "effective_status": target.effective_status,
             "cwd": target.cwd,
-            "text": str(read_res.get("text", "")),
+            "app": app,
+            "cols": target.cols,
+            "rows": target.rows,
+            "text": text,
             "complete": bool(read_res.get("complete", True)),
             "how": str(read_res.get("how", "screen")),
             "why": read_res.get("why"),
             "lines": clamped,
         }
+        if render_mode == "auto":
+            view, reason = load_terminal_transcript(target, max_turns=clamped_turns)
+            if view is not None and view.turns:
+                prompt = detect_screen_prompt(text, app=app)
+                if prompt is not None:
+                    view = with_revision(replace(view, prompt=prompt))
+            else:
+                view = parse_screen_to_turns(
+                    text,
+                    app=app,
+                    cols=target.cols,
+                    fallback_reason=reason,
+                )
+            payload["view"] = to_jsonable(view)
+        elif render_mode == "screen":
+            view = parse_screen_to_turns(text, app=app, cols=target.cols)
+            payload["view"] = to_jsonable(view)
+        return payload
 
 
 def load_web_decisions(

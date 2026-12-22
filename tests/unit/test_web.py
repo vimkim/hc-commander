@@ -445,7 +445,7 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
         assert ("POST", "/api/terminals/{key}/keys") in route_set
         spec = build_openapi_spec("0.1.0")
         screen_params = spec["paths"]["/api/terminals/{key}/screen"]["get"]["parameters"]
-        assert {p["name"] for p in screen_params} == {"key", "lines"}
+        assert {p["name"] for p in screen_params} == {"key", "lines", "render", "max_turns"}
 
         # Missing socket returns 503 HC_UNAVAILABLE.
         try:
@@ -456,22 +456,42 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
             body = json.loads(exc.read().decode())
             assert body["error"]["code"] == "HC_UNAVAILABLE"
 
-        # Invalid lines returns 400.
-        try:
-            urllib.request.urlopen(
-                f"{base}/api/terminals/{encoded_key}/screen?lines=abc", timeout=5
-            )
-            raise AssertionError("expected HTTP 400")
-        except urllib.error.HTTPError as exc:
-            assert exc.code == 400
+        # Invalid lines / render / max_turns return 400.
+        for bad_qs in ("lines=abc", "render=bogus", "max_turns=xyz"):
+            try:
+                urllib.request.urlopen(
+                    f"{base}/api/terminals/{encoded_key}/screen?{bad_qs}", timeout=5
+                )
+                raise AssertionError(f"expected HTTP 400 for {bad_qs}")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+
+        # Static screen renderer assets load with expected content types.
+        for asset_path, expected_ct in (
+            ("/screen-renderer.js", "application/javascript"),
+            ("/screen-renderer.css", "text/css"),
+        ):
+            with urllib.request.urlopen(f"{base}{asset_path}", timeout=5) as resp:
+                assert resp.status == 200
+                assert expected_ct in resp.headers.get("Content-Type", "")
 
         # Valid screen read delegates to load_web_terminal_screen with parsed lines.
         seen: dict[str, object] = {}
 
-        def _fake_screen(tkey: str, *, session=None, socket_path=None, lines: int = 120):
+        def _fake_screen(
+            tkey: str,
+            *,
+            session=None,
+            socket_path=None,
+            lines: int = 120,
+            render: str = "raw",
+            max_turns: int = 80,
+        ):
             seen["tkey"] = tkey
             seen["lines"] = lines
-            return {
+            seen["render"] = render
+            seen["max_turns"] = max_turns
+            payload = {
                 "ok": True,
                 "terminal_key": tkey,
                 "address": "t1",
@@ -481,6 +501,9 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
                 "why": None,
                 "lines": lines,
             }
+            if render != "raw":
+                payload["view"] = {"source": "screen", "turns": []}
+            return payload
 
         monkeypatch.setattr(web_server, "load_web_terminal_screen", _fake_screen)
         with urllib.request.urlopen(
@@ -491,7 +514,17 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
             assert data["text"] == "hello screen"
             assert data["how"] == "screen"
             assert data["complete"] is True
-        assert seen == {"tkey": "core1:t1", "lines": 42}
+            assert "view" not in data
+        assert seen == {"tkey": "core1:t1", "lines": 42, "render": "raw", "max_turns": 80}
+
+        with urllib.request.urlopen(
+            f"{base}/api/terminals/{encoded_key}/screen?lines=80&render=auto&max_turns=50",
+            timeout=5,
+        ) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode())
+            assert data["view"]["source"] == "screen"
+        assert seen == {"tkey": "core1:t1", "lines": 80, "render": "auto", "max_turns": 50}
 
         # Unauthenticated send/keys return 401.
         for path, payload in (
@@ -1376,6 +1409,11 @@ def test_web_plugin_views_and_plugin_action_routes(tmp_path: Path) -> None:
         "buildUnregInitPayload",
         "renderKanbanView",
         "renderStateGraphView",
+        'id="screen-render-mode"',
+        'id="screen-rich"',
+        'id="screen-prompt-slot"',
+        "/screen-renderer.js",
+        "/screen-renderer.css",
     ):
         assert marker in index_html
 
@@ -1651,3 +1689,81 @@ spawn_roles = ["triage"]
     paths_missing, err_missing = web_spawn_options.load_cwd_history(["no-such-binary-xyz"])
     assert paths_missing == []
     assert err_missing is not None and "FileNotFoundError" in err_missing
+
+
+def test_load_web_terminal_screen_render_modes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hc_commander.domain.models import AgentStatus, ForegroundInfo, Target
+    from hc_commander.domain.screen_blocks import RenderPart, RenderTurn, ScreenView, with_revision
+    from hc_commander.web import snapshot as web_snapshot
+
+    fake_target = Target(
+        core_id="c1",
+        address="t1",
+        name=None,
+        state="live",
+        cwd="/tmp/repo",
+        labels={},
+        status=AgentStatus(state="blocked", app="claude-code"),
+        foreground=ForegroundInfo(pid=100, name="claude", argv=("claude",), cwd="/tmp/repo"),
+        cols=120,
+        rows=40,
+    )
+    sample_screen = "❯ Inspect\n\n● Answer\nProceed? [y/N]"
+
+    class _FakeClient:
+        core_id = "c1"
+
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> _FakeClient:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def get_terminal(self, _addr: str) -> Target:
+            return fake_target
+
+        def read_terminal(self, _addr: str, *, lines: int = 0) -> dict[str, object]:
+            return {"text": sample_screen, "complete": True, "how": "screen", "why": None}
+
+    monkeypatch.setattr(web_snapshot, "HcClient", _FakeClient)
+
+    raw_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="raw")
+    assert "view" not in raw_payload
+
+    screen_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="screen")
+    assert screen_payload["view"]["source"] == "screen"
+    assert screen_payload["view"]["prompt"]["kind"] == "approval"
+
+    transcript_view = with_revision(
+        ScreenView(
+            source="transcript",
+            agent="claude",
+            turns=(
+                RenderTurn(
+                    id="turn-0",
+                    role="user",
+                    parts=(RenderPart(kind="markdown", text="Inspect"),),
+                ),
+            ),
+        )
+    )
+    monkeypatch.setattr(
+        web_snapshot,
+        "load_terminal_transcript",
+        lambda _target, max_turns=80: (transcript_view, None),
+    )
+    auto_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="auto")
+    assert auto_payload["view"]["source"] == "transcript"
+    assert auto_payload["view"]["prompt"]["kind"] == "approval"
+
+    monkeypatch.setattr(
+        web_snapshot,
+        "load_terminal_transcript",
+        lambda _target, max_turns=80: (None, "claude_session_file_missing"),
+    )
+    fallback_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="auto")
+    assert fallback_payload["view"]["source"] == "screen"
+    assert fallback_payload["view"]["fallback_reason"] == "claude_session_file_missing"

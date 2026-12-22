@@ -199,7 +199,8 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                 },
             }
         elif route == "/api/terminals/{key}/screen":
-            op.setdefault("parameters", []).append(
+            params = op.setdefault("parameters", [])
+            params.append(
                 {
                     "name": "lines",
                     "in": "query",
@@ -209,6 +210,31 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                         "default": 120,
                         "minimum": 0,
                         "maximum": 1000,
+                    },
+                }
+            )
+            params.append(
+                {
+                    "name": "render",
+                    "in": "query",
+                    "required": False,
+                    "schema": {
+                        "type": "string",
+                        "enum": ["raw", "auto", "screen"],
+                        "default": "raw",
+                    },
+                }
+            )
+            params.append(
+                {
+                    "name": "max_turns",
+                    "in": "query",
+                    "required": False,
+                    "schema": {
+                        "type": "integer",
+                        "default": 80,
+                        "minimum": 10,
+                        "maximum": 200,
                     },
                 }
             )
