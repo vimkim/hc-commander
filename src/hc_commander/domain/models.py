@@ -536,6 +536,18 @@ def resolve_wait_state(
     return None
 
 
+def _is_guard_pause_reason(pause_reason: str) -> bool:
+    if pause_reason in ("escalate", "empty_auto_reply", "circuit_breaker"):
+        return True
+    if pause_reason.startswith("policy"):
+        return True
+    if ":" in pause_reason and not any(ch.isspace() for ch in pause_reason):
+        prefix = pause_reason.split(":", 1)[0]
+        if prefix not in ("", "manual"):
+            return True
+    return False
+
+
 def classify_attention_state(
     *,
     state: str,
@@ -554,13 +566,7 @@ def classify_attention_state(
         effective_status in ("blocked", "error", "first_message_unsent")
         or open_decisions > 0
         or breaker_tripped
-        or (
-            paused
-            and (
-                pause_reason in ("escalate", "empty_auto_reply", "circuit_breaker")
-                or pause_reason.startswith("policy")
-            )
-        )
+        or (paused and _is_guard_pause_reason(pause_reason))
     ):
         return "needs_decision", 0
     if effective_status == "working":

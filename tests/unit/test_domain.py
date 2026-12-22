@@ -216,6 +216,16 @@ def test_wait_state_classification_and_resolution() -> None:
         state="live", effective_status="done", paused=True, pause_reason="escalate"
     ) == ("needs_decision", 0)
     assert classify_attention_state(
+        state="live",
+        effective_status="done",
+        paused=True,
+        pause_reason="cubrid:no_tc_pr_manual_merge",
+        wait_state=resolved,
+    ) == ("needs_decision", 0)
+    assert classify_attention_state(
+        state="live", effective_status="done", paused=True, pause_reason="core:regex_forbid"
+    ) == ("needs_decision", 0)
+    assert classify_attention_state(
         state="live", effective_status="working", wait_state=resolved
     ) == ("working", 1)
     assert classify_attention_state(state="live", effective_status="done", wait_state=resolved) == (
@@ -224,6 +234,12 @@ def test_wait_state_classification_and_resolution() -> None:
     )
     assert classify_attention_state(
         state="live", effective_status="done", paused=True, pause_reason="manual"
+    ) == ("paused", 3)
+    assert classify_attention_state(
+        state="live", effective_status="done", paused=True, pause_reason="manual: note"
+    ) == ("paused", 3)
+    assert classify_attention_state(
+        state="live", effective_status="done", paused=True, pause_reason="debugging locally"
     ) == ("paused", 3)
     assert classify_attention_state(state="live", effective_status="done") == ("done", 4)
     assert classify_attention_state(state="finished", effective_status="done") == ("finished", 6)

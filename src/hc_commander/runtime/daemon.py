@@ -1477,7 +1477,9 @@ def get_auto_status(
     resolved_state = state_dir if state_dir is not None else default_state_dir()
     open_decisions = repo.list_decisions(status="open")
     pending_commands = repo.list_commands(status="pending")
-    paused_terminals = [row for row in repo.list_terminals() if row.get("paused")]
+    paused_terminals = [
+        row for row in repo.list_terminals() if row.get("paused") and not row.get("finished_at")
+    ]
     return {
         "effective_mode": mode,
         "auto_decide_enabled": enabled,

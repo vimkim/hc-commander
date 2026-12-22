@@ -1026,3 +1026,18 @@ def test_run_daemon_loop_wakes_immediately_on_wake_daemon(tmp_path: Path, monkey
     with StateRepo(db, readonly=True) as repo:
         cmds = repo.list_commands(limit=5)
         assert len(cmds) == 1 and cmds[0].status == "done"
+
+
+def test_get_auto_status_excludes_finished_paused_terminals(tmp_path: Path) -> None:
+    cfg = CommanderConfig()
+    with StateRepo(tmp_path / "state.db") as repo:
+        repo.upsert_terminal("core1:live_paused", paused=True, pause_reason="manual")
+        repo.upsert_terminal(
+            "core1:finished_paused",
+            paused=True,
+            pause_reason="escalate",
+            finished_at="2026-12-22T01:00:00+00:00",
+        )
+        repo.upsert_terminal("core1:live_active", paused=False)
+        st = daemon_mod.get_auto_status(repo, cfg, state_dir=tmp_path)
+    assert st["paused_terminals"] == 1
