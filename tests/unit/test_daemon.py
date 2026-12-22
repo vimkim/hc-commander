@@ -17,6 +17,7 @@ from hc_commander.domain.models import (
     WatchIntent,
 )
 from hc_commander.plugins.api import PluginRegistry
+from hc_commander.runtime import daemon as daemon_mod
 from hc_commander.runtime.daemon import (
     acquire_daemon_lock,
     process_pending_commands,
@@ -225,7 +226,7 @@ def test_process_pending_commands_covers_all_actions(tmp_path: Path) -> None:
         assert "web" in guard.seen_actors
 
 
-def test_guards_see_operator_direct_only_for_sends_typed_on_the_web(tmp_path: Path) -> None:
+def test_guards_see_operator_direct_only_for_commands_issued_on_the_web(tmp_path: Path) -> None:
     guard = _Guard()
     reg = PluginRegistry()
     reg.register_policy_guard(guard)
@@ -240,7 +241,7 @@ def test_guards_see_operator_direct_only_for_sends_typed_on_the_web(tmp_path: Pa
                 actor="web", terminal_key=target.terminal_key, action=action, payload=payload
             )
         process_pending_commands(_FakeClient(target), repo, CommanderConfig(), reg)
-    assert sorted(guard.seen_operator_direct) == [False, False, True]
+    assert sorted(guard.seen_operator_direct) == [False, True, True]
 
 
 def test_watcher_tick_isolates_errors_and_honors_interval(tmp_path: Path) -> None:
@@ -604,3 +605,62 @@ def test_process_pending_commands_plugin_action_success_failure_and_unknown(tmp_
         assert any(r["id"] == c_ok.id and r["status"] == "done" for r in results)
         audit = repo.list_audit(limit=10)
         assert any(a["action"] == "plugin:demo:ok_act" and a["outcome"] == "ok" for a in audit)
+
+
+def _run_loop(tmp_path: Path, monkeypatch, passes: list[Exception | None]) -> list[tuple]:
+    """Run the daemon loop over scripted passes; return (run_decide, last_error before) each."""
+    db = tmp_path / "state.db"
+    seen: list[tuple] = []
+    stop_events: list[Any] = []
+
+    class _Client:
+        def __init__(self, **_: Any) -> None: ...
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+
+    def _fake_events(*, stop_event: Any, **_: Any):
+        stop_events.append(stop_event)
+        thread = daemon_mod.threading.Thread(target=lambda: None)
+        thread.start()
+        return thread
+
+    def _fake_once(client, repo, config, registry, *, last_runs, run_decide):
+        seen.append((run_decide, repo.get_meta("last_error", "")))
+        outcome = passes[len(seen) - 1]
+        if len(seen) == len(passes):
+            stop_events[0].set()
+        if outcome is not None:
+            raise outcome
+
+    monkeypatch.setattr(daemon_mod, "HcClient", _Client)
+    monkeypatch.setattr(daemon_mod, "_start_event_thread", _fake_events)
+    monkeypatch.setattr(daemon_mod, "run_daemon_once", _fake_once)
+    daemon_mod.run_daemon_loop(
+        CommanderConfig(), PluginRegistry(), state_dir=tmp_path, poll_interval=0.01
+    )
+    with StateRepo(db) as repo:
+        seen.append(("final", repo.get_meta("last_error", "")))
+    return seen
+
+
+def test_failed_decide_waits_for_the_interval_and_keeps_its_error(tmp_path, monkeypatch) -> None:
+    with StateRepo(tmp_path / "state.db") as repo:
+        repo.set_meta("auto_decide_enabled", "1")
+    failure = CommanderError("LLM_FAILED", "llm broke")
+    seen = _run_loop(tmp_path, monkeypatch, [failure, None, None])
+    assert seen == [
+        (True, ""),
+        (False, "llm broke"),
+        (False, "llm broke"),
+        ("final", "llm broke"),
+    ]
+
+
+def test_old_errors_clear_and_shutdown_errors_are_not_recorded(tmp_path, monkeypatch) -> None:
+    with StateRepo(tmp_path / "state.db") as repo:
+        repo.set_meta("last_error", "from a previous run")
+    killed = CommanderError("LLM_FAILED", "LLM launcher 'claude' exited 143: ")
+    seen = _run_loop(tmp_path, monkeypatch, [None, None, killed])
+    assert [err for _, err in seen] == ["from a previous run", "", "", ""]

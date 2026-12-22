@@ -61,7 +61,7 @@ Inside `register(registry)`, call any subset of these eight registration methods
 3. **`registry.register_policy_guard(guard)`** (`PolicyGuard`)
    - Attribute: `guard_id: str`
    - Methods: `prompt_fragments(target, signals) -> list[str]`, `evaluate_action(target, *, text, action, signals) -> GuardDecision`
-   - For queued commands, `signals` also carries `actor`, and `operator_direct` is `True` only for text the user typed in the web View.
+   - For queued commands, `signals` also carries `actor`, and `operator_direct` is `True` only when the user issued it on the web page: a send, an attachment, or a decision accept or reply.
    - Precedence across all guards: `deny > escalate > rewrite > allow`. A `rewrite` passes the rewritten text to subsequent guards.
 4. **`registry.register_watcher(watcher)`** (`Watcher`)
    - Attributes: `plugin_id: str`, `interval_seconds: int`

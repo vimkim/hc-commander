@@ -277,9 +277,7 @@ def process_pending_commands(
                     text=text,
                     if_status=payload.get("if_status"),
                     force=bool(payload.get("force", False)),
-                    operator_direct=(
-                        cmd.action == "send" and payload.get("operator_direct") is True
-                    ),
+                    operator_direct=payload.get("operator_direct") is True,
                 )
                 if not ok:
                     repo.mark_command(cmd.id, "failed", error=err)
@@ -628,6 +626,7 @@ def process_pending_commands(
                             text=prompt_text,
                             if_status=payload.get("if_status"),
                             force=bool(payload.get("force", False)),
+                            operator_direct=payload.get("operator_direct") is True,
                         )
                         if not ok:
                             repo.mark_command(cmd.id, "failed", error=err)
@@ -1068,6 +1067,7 @@ def run_daemon_loop(
                 stop_event=stop_event,
             )
             last_decide_epoch = 0.0
+            decide_failed = False
             try:
                 while not stop_event.is_set():
                     enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
@@ -1080,6 +1080,12 @@ def run_daemon_loop(
                     )
                     try:
                         with HcClient(session=session, socket_path=socket_path) as client:
+                            repo.set_meta("hc_connected", "1")
+                            if should_decide:
+                                # Count the attempt, not the success, so a failing LLM waits
+                                # for the next interval instead of being called every tick.
+                                last_decide_epoch = now_epoch
+                                decide_failed = True
                             run_daemon_once(
                                 client,
                                 repo,
@@ -1089,13 +1095,17 @@ def run_daemon_loop(
                                 run_decide=should_decide,
                             )
                         if should_decide:
-                            last_decide_epoch = now_epoch
-                        repo.set_meta("hc_connected", "1")
-                    except CommanderError as exc:
-                        repo.set_meta("hc_connected", "0")
-                        repo.set_meta("last_error", exc.message)
+                            decide_failed = False
+                        if not (enabled and decide_failed) and repo.get_meta("last_error", ""):
+                            repo.set_meta("last_error", "")
                     except Exception as exc:
-                        repo.set_meta("last_error", f"{type(exc).__name__}: {exc}")
+                        # Stopping the service also kills a running LLM; that is not an error.
+                        if not stop_event.is_set():
+                            is_domain = isinstance(exc, CommanderError)
+                            if is_domain and exc.code == "HC_UNAVAILABLE":
+                                repo.set_meta("hc_connected", "0")
+                            message = exc.message if is_domain else f"{type(exc).__name__}: {exc}"
+                            repo.set_meta("last_error", message)
 
                     wake_event.wait(poll_interval)
                     wake_event.clear()
