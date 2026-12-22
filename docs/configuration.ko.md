@@ -154,7 +154,7 @@ trusted_proxy_ips = ["127.0.0.1", "::1"]
 | `tailscale_allowed_users` | `[]` | 허용할 Tailscale 로그인 목록 (비어 있으면 로컬 `tailscale status --self` 소유자만 허용, 확인 불가 시 fail-closed) |
 | `trusted_proxy_ips` | `["127.0.0.1", "::1"]` | `Tailscale-User-Login` 헤더를 신뢰할 로컬 프록시 피어 IP 목록 |
 
-`hcc web`이나 `hcc-web`을 직접 실행할 때는 `--host`, `--port`를 주지 않으면 `[web].host`와 `[web].port`(기본 `0.0.0.0:8779`)를 씁니다. `just setup`은 `HOST`/`PORT`가 비어 있을 때 `config.toml`의 `[web].host`와 `[web].port`를 읽습니다(미설정 시 `0.0.0.0`, `8776`).
+`hcc web`이나 `hcc-web`을 직접 실행할 때는 `--host`, `--port`를 주지 않으면 `[web].host`와 `[web].port`(기본 `0.0.0.0:8779`)를 씁니다. `just setup`은 `HOST`/`PORT`가 비어 있을 때 `config.toml`의 `[web].host`와 `[web].port`를 읽습니다(미설정 시 `0.0.0.0`, `8776`). `tailscale serve`가 같은 포트를 쓰면 `0.0.0.0`은 `Address already in use`로 실패하므로 주소를 직접 나열하세요.
 
 ## 환경 변수
 

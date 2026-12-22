@@ -269,6 +269,22 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                     return
                 remaining -= len(chunk)
 
+        def _require_same_origin(self) -> bool:
+            """Reject other sites' pages, which could otherwise use the browser's session."""
+            if is_same_origin(self.headers):
+                return True
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {
+                    "ok": False,
+                    "error": {
+                        "code": "CROSS_ORIGIN",
+                        "message": "this action is limited to hcc-web's own pages",
+                    },
+                },
+            )
+            return False
+
         def _require_auth(self) -> AuthResult | None:
             auth = self._current_auth()
             if auth.authenticated:
@@ -377,17 +393,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             if m_ws:
                 tkey = unquote(m_ws.group(1))
                 observe = qs.get("observe", ["0"])[0].lower() in ("1", "true", "yes")
-                if not is_same_origin(self.headers):
-                    self._send_json(
-                        HTTPStatus.FORBIDDEN,
-                        {
-                            "ok": False,
-                            "error": {
-                                "code": "CROSS_ORIGIN",
-                                "message": "terminal control is limited to this site's own pages",
-                            },
-                        },
-                    )
+                if not self._require_same_origin():
                     return
                 if not observe:
                     auth = self._require_auth()
@@ -566,7 +572,8 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802
             self._body_consumed = False
-            self._route_post()
+            if self._require_same_origin():
+                self._route_post()
             self._discard_unread_body()
 
         def _route_post(self) -> None:
@@ -934,7 +941,11 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                             terminal_key=target_dec.terminal_key,
                             expected_group=target_dec.group_key,
                             action=queue_action,
-                            payload={"decision_id": dec_id, "text": text},
+                            payload={
+                                "decision_id": dec_id,
+                                "text": text,
+                                "operator_direct": True,
+                            },
                         )
                 self._notify_change("command")
                 self._send_json(
@@ -1172,6 +1183,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                             "file_path": str(staged_path),
                             "name": safe_name,
                             "send_prompt": send_prompt,
+                            "operator_direct": True,
                         },
                     )
                 self._notify_change("command")
@@ -1289,7 +1301,16 @@ def create_servers(
     servers: list[ThreadingHTTPServer] = []
     try:
         for bind_host in bind_hosts:
-            srv = _HccHTTPServer((bind_host, bind_port), handler_cls, ctx)
+            try:
+                srv = _HccHTTPServer((bind_host, bind_port), handler_cls, ctx)
+            except OSError as exc:
+                raise CommanderError(
+                    "WEB_BIND_FAILED",
+                    f"cannot listen on {bind_host}:{bind_port}: {exc.strerror or exc}",
+                    fix="Stop the program using that port or pick another one. `tailscale serve` "
+                    "on the same port also blocks 0.0.0.0; bind specific addresses instead, "
+                    "for example --host 127.0.0.1,192.168.4.2.",
+                ) from exc
             srv.daemon_threads = True
             servers.append(srv)
     except Exception:
@@ -1355,16 +1376,20 @@ def main(argv: list[str] | None = None) -> None:
     config = load_config(cfg_path)
     registry = load_plugins(config)
     tok_path = Path(args.token_path).expanduser() if args.token_path else default_token_path()
-    servers = create_servers(
-        config,
-        registry,
-        host=args.host,
-        port=args.port,
-        session=args.session,
-        socket_path=args.socket_path,
-        token_path=tok_path,
-        tailscale_auth=args.tailscale_auth,
-    )
+    try:
+        servers = create_servers(
+            config,
+            registry,
+            host=args.host,
+            port=args.port,
+            session=args.session,
+            socket_path=args.socket_path,
+            token_path=tok_path,
+            tailscale_auth=args.tailscale_auth,
+        )
+    except CommanderError as exc:
+        sys.stderr.write(f"hcc-web: {exc.message}\n{exc.fix}\n")
+        raise SystemExit(exc.exit_code) from None
 
     stopped = False
 

@@ -306,6 +306,7 @@ def _bridge(
         sel.register(master_fd, selectors.EVENT_READ, data="pty")
         sel.register(sock, selectors.EVENT_READ, data="ws")
         next_size_check = time.monotonic() + _SIZE_POLL_SECONDS
+        last_seen = size
 
         while not shutdown_event.is_set() and proc.poll() is None:
             for key, _ in sel.select(timeout=0.5):
@@ -328,13 +329,17 @@ def _bridge(
                 elif opcode == 0x2 and not observe:
                     _write_all(master_fd, data)
 
-            # Another client may resize the shared terminal while this one is attached.
+            # Another client may resize the shared terminal while this one is attached. Follow a
+            # size only when two checks agree, because our own resize takes a moment to land.
             if not fitted and time.monotonic() >= next_size_check:
                 next_size_check = time.monotonic() + _SIZE_POLL_SECONDS
                 current = live_size()
-                if current is not None and current != size:
+                if current is None:
+                    continue
+                if current != size and current == last_seen:
                     original = current
                     apply_size(current)
+                last_seen = current
     finally:
         sel.close()
         if proc is not None and proc.poll() is None:

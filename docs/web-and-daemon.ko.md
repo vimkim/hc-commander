@@ -60,7 +60,8 @@ hcc web --host 127.0.0.1,192.168.4.2 --port 8776
 - **테마**: OS의 `prefers-color-scheme` 설정과 무관하게 기본은 라이트 테마로 열리며, Atom One Dark(`#282c34`, `data-theme="dark"`) 다크 모드를 선택할 수 있습니다.
 - **모바일 퍼스트 PWA 및 VAPID 웹 푸시**: `/manifest.webmanifest`와 `/sw.js`를 통해 iOS/Android 홈 화면에 설치할 수 있으며, 모바일 카드 레이아웃, 하단 고정 내비게이션 바, RFC 8291/8292 VAPID 웹 푸시(`~/.config/hc-commander/vapid.json`, `HCC_VAPID_PATH`로 변경)로 화면 잠금 상태에서도 에스컬레이션/정책 차단 알림을 받을 수 있습니다.
 - **실시간 SSE**: `/api/events`(`text/event-stream`)로 화면에 보이는 `state.db` 변경과 `herdr-core` 터미널 이벤트를 받습니다. 데몬 heartbeat만으로는 화면을 다시 그리지 않습니다.
-- **View와 Control**: 터미널 드로어에는 두 모드가 있습니다. **View**는 출력을 읽는 화면이며, 여기서 보내는 글과 키는 데몬 큐와 정책 가드를 거칩니다. **Control**은 `hc attach`(`/api/terminals/{key}/ws`, 내장 `xterm.js`)로 터미널에 직접 입력하므로 가드가 적용되지 않습니다. 로그인이 필요하고, 같은 Origin의 페이지만 허용하며, 접속마다 `pty_attach` 감사 로그를 남깁니다. Control을 열어도 터미널의 실제 크기는 그대로이고, **Fit to window**를 누를 때만 접속한 모두의 크기가 바뀝니다.
+- **View와 Control**: 터미널 드로어에는 두 모드가 있습니다. **View**는 출력을 읽는 화면이며, 여기서 보내는 글과 키는 데몬 큐와 정책 가드를 거칩니다. **Control**은 `hc attach`(`/api/terminals/{key}/ws`, 내장 `xterm.js`)로 터미널에 직접 입력하므로 가드가 적용되지 않습니다. 로그인이 필요하고, 접속마다 `pty_attach` 감사 로그를 남깁니다. Control을 열어도 터미널의 실제 크기는 그대로이고, **Fit to window**를 누를 때만 접속한 모두의 크기가 바뀝니다.
+- **같은 Origin만 쓰기 허용**: `POST` 경로와 Control WebSocket은 다른 사이트의 페이지에서 온 요청을 거부합니다(`CROSS_ORIGIN`). `curl`처럼 `Origin` 헤더가 없는 클라이언트는 토큰으로 계속 쓸 수 있습니다.
 - **파일·이미지 첨부**: `/api/terminals/{key}/put`(`terminal.put`)을 통해 모바일 스크린샷이나 파일을 터미널 옆에 업로드하고 선택적으로 가드 검사를 거친 프롬프트를 함께 전송할 수 있습니다.
 - **읽기 전용 스냅샷**: 상태 요약, 터미널, Decision, 명령 큐, 감사 로그, 플러그인 정보는 모두 `state.db`를 `mode=ro`로 열어 조회합니다.
 - **터미널 제어**: 터미널 화면과 스크롤백(`/api/terminals/{key}/screen`)을 보고, 텍스트·키 입력, 인터럽트, `CloseGate` 기반 종료, 새 터미널 생성(`spawn`), 자동 결정 모드 전환, 일시정지·재개·대기 중인 명령 취소·Sticky Decision 승인을 처리할 수 있습니다.

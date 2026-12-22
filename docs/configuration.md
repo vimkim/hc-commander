@@ -154,7 +154,7 @@ trusted_proxy_ips = ["127.0.0.1", "::1"]
 | `tailscale_allowed_users` | `[]` | Allowed Tailscale login names (defaults to local `tailscale status --self` owner when empty; fails closed if unknown) |
 | `trusted_proxy_ips` | `["127.0.0.1", "::1"]` | Peer proxy IPs allowed to supply `Tailscale-User-Login` |
 
-Direct `hcc web` and `hcc-web` invocations bind `[web].host` and `[web].port` (default `0.0.0.0:8779`) unless `--host` or `--port` is passed. `just setup` reads `[web].host` and `[web].port` from `config.toml` when `HOST`/`PORT` are unset (falling back to `0.0.0.0` and `8776`).
+Direct `hcc web` and `hcc-web` invocations bind `[web].host` and `[web].port` (default `0.0.0.0:8779`) unless `--host` or `--port` is passed. `just setup` reads `[web].host` and `[web].port` from `config.toml` when `HOST`/`PORT` are unset (falling back to `0.0.0.0` and `8776`). When `tailscale serve` uses the same port, `0.0.0.0` fails with `Address already in use`; list specific addresses instead.
 
 ## Environment variables
 

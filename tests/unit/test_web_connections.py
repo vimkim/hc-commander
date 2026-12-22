@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import socket
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,8 +13,10 @@ from pathlib import Path
 import pytest
 
 from hc_commander.config import CommanderConfig
+from hc_commander.domain.models import CommanderError
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.store.repo import StateRepo
+from hc_commander.web import pty_ws
 from hc_commander.web.events import _visible_state_signature
 from hc_commander.web.pty_ws import is_same_origin
 from hc_commander.web.server import create_server
@@ -106,14 +110,70 @@ def test_is_same_origin(origin: str, host: str, allowed: bool) -> None:
     assert is_same_origin({"Origin": origin, "Host": host}) is allowed
 
 
-def test_only_web_sends_are_marked_operator_direct(web) -> None:
+def test_writes_reject_other_origins(web) -> None:
+    conn, headers, state_dir = web
+    for origin, status in (
+        ("http://127.0.0.1:9999", 403),
+        (f"http://{conn.host}:{conn.port}", 200),
+    ):
+        conn.request(
+            "POST",
+            "/api/terminals/core1%3At1/send",
+            body=json.dumps({"text": "hello"}),
+            headers={**headers, "Origin": origin},
+        )
+        response = conn.getresponse()
+        response.read()
+        assert response.status == status
+    with StateRepo(state_dir / "state.db", readonly=True) as repo:
+        assert len(repo.list_commands(status=None)) == 1
+
+
+def test_port_conflict_names_the_address_and_the_fix(web, tmp_path: Path) -> None:
+    conn, _, state_dir = web
+    with pytest.raises(CommanderError) as err:
+        create_server(
+            CommanderConfig(),
+            PluginRegistry(),
+            host="127.0.0.1",
+            port=conn.port,
+            state_dir=state_dir,
+            token_path=tmp_path / "web-token",
+        )
+    assert err.value.code == "WEB_BIND_FAILED"
+    assert f"127.0.0.1:{conn.port}" in err.value.message
+    assert "tailscale serve" in err.value.fix
+
+
+def test_web_commands_are_marked_operator_direct(web) -> None:
     conn, headers, state_dir = web
     body = json.dumps({"text": "hello", "operator_direct": False})
     conn.request("POST", "/api/terminals/core1%3At1/send", body=body, headers=headers)
-    assert conn.getresponse().status == 200
-    with StateRepo(state_dir / "state.db", readonly=True) as repo:
+    response = conn.getresponse()
+    response.read()
+    assert response.status == 200
+    with StateRepo(state_dir / "state.db") as repo:
         payload = json.loads(repo.list_commands(status=None)[0].payload_json)
+        dec = repo.upsert_decision(
+            dedupe_key="d1",
+            terminal_key="core1:t1",
+            group_key=None,
+            summary="s",
+            recommendation="go",
+        )
     assert payload == {"text": "hello", "force": False, "operator_direct": True}
+
+    for path, body in (
+        (f"/api/decisions/{dec.id}/act", {"action": "accept_recommended"}),
+        ("/api/terminals/core1%3At1/put", {"name": "a.txt", "data_base64": "aGk="}),
+    ):
+        conn.request("POST", path, body=json.dumps(body), headers=headers)
+        response = conn.getresponse()
+        response.read()
+        assert response.status == 200
+    with StateRepo(state_dir / "state.db", readonly=True) as repo:
+        payloads = [json.loads(c.payload_json) for c in repo.list_commands(status=None)]
+    assert len(payloads) == 3 and all(p["operator_direct"] is True for p in payloads)
 
 
 def test_change_signature_ignores_heartbeat_but_sees_visible_changes(tmp_path: Path) -> None:
@@ -139,3 +199,53 @@ def test_control_assets_are_served_locally(web) -> None:
         conn.request("GET", path)
         response = conn.getresponse()
         assert response.status == 200 and response.read()
+
+
+def _bridge_sizes(monkeypatch, live_sizes: list[tuple[int, int]], messages: list[dict]) -> list:
+    """Run the Control bridge against `cat` with scripted live sizes; return reported sizes."""
+    monkeypatch.setattr(pty_ws, "_SIZE_POLL_SECONDS", 0.05)
+    stop = threading.Event()
+    remaining = list(live_sizes)
+    server_side, browser = socket.socketpair()
+
+    def live_size() -> tuple[int, int]:
+        if len(remaining) == 1:
+            stop.set()
+            return remaining[0]
+        return remaining.pop(0)
+
+    for msg in messages:
+        data = json.dumps(msg).encode()
+        browser.sendall(pty_ws.encode_ws_frame(0x1, data))
+    pty_ws._bridge(
+        server_side,
+        ["cat"],
+        dict(os.environ),
+        size=(200, 120),
+        live_size=live_size,
+        observe=False,
+        shutdown_event=stop,
+    )
+    server_side.close()
+    sizes = []
+    while (frame := pty_ws.read_ws_frame(browser)) is not None:
+        if frame[0] == 0x1:
+            msg = json.loads(frame[1])
+            sizes.append((msg["cols"], msg["rows"]))
+    browser.close()
+    return sizes
+
+
+def test_original_size_survives_a_size_check_that_still_sees_the_old_size(monkeypatch) -> None:
+    fitted, original = (90, 30), (200, 120)
+    sizes = _bridge_sizes(
+        monkeypatch,
+        [fitted, original, original],
+        [{"type": "resize", "cols": 90, "rows": 30}, {"type": "original"}],
+    )
+    assert sizes == [original, fitted, original]
+
+
+def test_control_follows_a_resize_made_by_another_client(monkeypatch) -> None:
+    other = (101, 52)
+    assert _bridge_sizes(monkeypatch, [other, other, other], []) == [(200, 120), other]
