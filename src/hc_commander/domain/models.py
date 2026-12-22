@@ -23,10 +23,14 @@ __all__ = [
     "GuardDecision",
     "CloseCheckItem",
     "CloseAudit",
+    "WaitState",
     "SignalEntry",
     "SignalBatch",
     "TriageVerdict",
     "DecisionRecord",
+    "AttentionState",
+    "classify_attention_state",
+    "resolve_wait_state",
     "OperatorCommand",
     "HandoffRecord",
     "CapacityResult",
@@ -48,10 +52,20 @@ EXIT_SIGINT = 130
 
 SCHEMA_VERSION = 1
 
-GuardVerdict = Literal["allow", "rewrite", "escalate", "deny"]
+GuardVerdict = Literal["allow", "rewrite", "defer", "escalate", "deny"]
 CloseVerdict = Literal["ALLOW", "RECORD", "HOLD"]
 TriageKind = Literal["decision", "routine", "wait_external", "noop"]
 DecisionStatus = Literal["open", "resolved", "dismissed"]
+AttentionState = Literal[
+    "needs_decision",
+    "working",
+    "waiting_external",
+    "paused",
+    "done",
+    "idle",
+    "unreported",
+    "finished",
+]
 
 _ATTENTION_RANKS: dict[str, int] = {
     "blocked": 0,
@@ -250,6 +264,18 @@ class CloseAudit:
 
 
 @dataclass(frozen=True)
+class WaitState:
+    """Structured external wait reason attached to a terminal."""
+
+    kind: str
+    label: str
+    detail: str = ""
+    signature: str = ""
+    since: str = ""
+    url: str = ""
+
+
+@dataclass(frozen=True)
 class SignalEntry:
     """Plugin-supplied read-only context attached to a single terminal."""
 
@@ -257,6 +283,7 @@ class SignalEntry:
     facts: dict[str, Any] = field(default_factory=dict)
     badges: tuple[dict[str, str], ...] = ()
     links: tuple[dict[str, str], ...] = ()
+    wait_state: WaitState | None = None
 
 
 @dataclass(frozen=True)
@@ -279,6 +306,8 @@ class TriageVerdict:
     reply_prompt: str = ""
     next_step: str = ""
     category: str = "general"
+    wait_kind: str = ""
+    wait_label: str = ""
 
 
 @dataclass(frozen=True)
@@ -300,6 +329,8 @@ class DecisionRecord:
     resolved_at: str | None = None
     terminal_turn: int | None = None
     terminal_status: str = ""
+    reminders_sent: tuple[int, ...] = ()
+    last_reminded_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -435,6 +466,108 @@ class WatchIntent:
     kind: Literal["spawn", "send", "notify", "decision"]
     key: str
     payload: dict[str, Any] = field(default_factory=dict)
+
+
+def _normalize_wait_mapping(raw: WaitState | Mapping[str, Any], wait_since: str) -> dict[str, str]:
+    if isinstance(raw, WaitState):
+        return {
+            "kind": str(raw.kind or "other"),
+            "label": str(raw.label or "Waiting external"),
+            "detail": str(raw.detail or ""),
+            "signature": str(raw.signature or ""),
+            "since": str(raw.since or wait_since or ""),
+            "url": str(raw.url or ""),
+        }
+    return {
+        "kind": str(raw.get("kind") or "other"),
+        "label": str(raw.get("label") or "Waiting external"),
+        "detail": str(raw.get("detail") or ""),
+        "signature": str(raw.get("signature") or ""),
+        "since": str(raw.get("since") or wait_since or ""),
+        "url": str(raw.get("url") or ""),
+    }
+
+
+def resolve_wait_state(
+    signal_wait: WaitState | Mapping[str, Any] | None,
+    persisted_wait: Mapping[str, Any] | None,
+    wait_since: str | None,
+    triage: Mapping[str, Any] | None,
+    *,
+    effective_status: str,
+) -> dict[str, str] | None:
+    """Resolve the active external wait state from live signals, persisted DB state, or triage."""
+    if effective_status == "working":
+        return None
+    since_str = str(wait_since or "")
+    if signal_wait is not None and (
+        isinstance(signal_wait, WaitState)
+        or (
+            isinstance(signal_wait, Mapping)
+            and (signal_wait.get("kind") or signal_wait.get("label"))
+        )
+    ):
+        return _normalize_wait_mapping(signal_wait, since_str)
+    if isinstance(persisted_wait, Mapping) and (
+        persisted_wait.get("kind") or persisted_wait.get("label")
+    ):
+        return _normalize_wait_mapping(persisted_wait, since_str)
+    if isinstance(triage, Mapping) and (
+        triage.get("action") == "wait_external" or triage.get("kind") == "wait_external"
+    ):
+        return {
+            "kind": str(triage.get("wait_kind") or "other"),
+            "label": str(triage.get("wait_label") or "Waiting external"),
+            "detail": str(triage.get("summary") or ""),
+            "signature": "",
+            "since": since_str,
+            "url": "",
+        }
+    return None
+
+
+def classify_attention_state(
+    *,
+    state: str,
+    effective_status: str,
+    open_decisions: int = 0,
+    paused: bool = False,
+    pause_reason: str = "",
+    breaker_tripped: bool = False,
+    wait_state: Mapping[str, Any] | WaitState | None = None,
+    triage: Mapping[str, Any] | None = None,
+) -> tuple[AttentionState, int]:
+    """Classify a terminal into an operator-centric attention state and sort priority."""
+    if state != "live" or effective_status == "finished":
+        return "finished", 6
+    if (
+        effective_status in ("blocked", "error", "first_message_unsent")
+        or open_decisions > 0
+        or breaker_tripped
+        or (
+            paused
+            and (
+                pause_reason in ("escalate", "empty_auto_reply", "circuit_breaker")
+                or pause_reason.startswith("policy")
+            )
+        )
+    ):
+        return "needs_decision", 0
+    if effective_status == "working":
+        return "working", 1
+    has_wait = bool(wait_state) or (
+        isinstance(triage, Mapping)
+        and (triage.get("action") == "wait_external" or triage.get("kind") == "wait_external")
+    )
+    if has_wait:
+        return "waiting_external", 2
+    if paused:
+        return "paused", 3
+    if effective_status == "done":
+        return "done", 4
+    if effective_status == "idle":
+        return "idle", 4
+    return "unreported", 5
 
 
 def to_jsonable(value: Any) -> Any:

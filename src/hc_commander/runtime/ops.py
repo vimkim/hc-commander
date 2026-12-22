@@ -20,6 +20,8 @@ from hc_commander.domain.models import (
     SignalEntry,
     Target,
     WorkSpec,
+    classify_attention_state,
+    resolve_wait_state,
     to_jsonable,
 )
 from hc_commander.domain.policy import evaluate_guards
@@ -85,6 +87,7 @@ def collect_signals(
                     facts={**prev.facts, **entry.facts},
                     badges=prev.badges + entry.badges,
                     links=prev.links + entry.links,
+                    wait_state=prev.wait_state or entry.wait_state,
                 )
     return merged, banners, warnings
 
@@ -150,6 +153,33 @@ def get_status(
                 triage_data = json.loads(db_row["triage_json"])
             except json.JSONDecodeError:
                 triage_data = None
+        persisted_wait = None
+        if db_row.get("wait_state_json"):
+            try:
+                persisted_wait = json.loads(db_row["wait_state_json"])
+            except json.JSONDecodeError:
+                persisted_wait = None
+        paused = bool(db_row.get("paused", 0))
+        pause_reason = str(db_row.get("pause_reason", ""))
+        breaker_tripped = bool(db_row.get("breaker_tripped", 0))
+        open_dec = open_by_terminal.get(t.terminal_key, 0)
+        wait_state = resolve_wait_state(
+            sig.wait_state if sig is not None else None,
+            persisted_wait,
+            db_row.get("wait_since"),
+            triage_data,
+            effective_status=t.effective_status,
+        )
+        attn_state, attn_prio = classify_attention_state(
+            state=t.state,
+            effective_status=t.effective_status,
+            open_decisions=open_dec,
+            paused=paused,
+            pause_reason=pause_reason,
+            breaker_tripped=breaker_tripped,
+            wait_state=wait_state,
+            triage=triage_data,
+        )
         rows.append(
             {
                 "terminal_key": t.terminal_key,
@@ -163,6 +193,9 @@ def get_status(
                 "state": t.state,
                 "effective_status": t.effective_status,
                 "attention_rank": t.attention_rank,
+                "attention_state": attn_state,
+                "attention_priority": attn_prio,
+                "wait_state": wait_state,
                 "status": to_jsonable(t.status),
                 "reported": t.reported,
                 "turn": t.turn,
@@ -170,22 +203,25 @@ def get_status(
                 "parent": t.parent,
                 "where": t.where,
                 "space_hint": to_jsonable(hint) if hint else None,
-                "paused": bool(db_row.get("paused", 0)),
-                "pause_reason": str(db_row.get("pause_reason", "")),
-                "breaker_tripped": bool(db_row.get("breaker_tripped", 0)),
-                "open_decisions": open_by_terminal.get(t.terminal_key, 0),
+                "paused": paused,
+                "pause_reason": pause_reason,
+                "breaker_tripped": breaker_tripped,
+                "open_decisions": open_dec,
                 "triage": triage_data,
                 "signals": to_jsonable(sig) if sig else None,
             }
         )
 
+    rows.sort(key=lambda r: (r["attention_priority"], r["group"] or "", r["address"]))
     commander_doc, commander_ver = client.doc_get("hcc.commander")
     return {
         "core": {"id": client.core_id, "name": client.core_name, "version": client.version},
         "commander": {"value": commander_doc, "version": commander_ver},
         "counts": {
             "total": len(rows),
-            "attention": sum(1 for r in rows if r["attention_rank"] == 0),
+            "attention": sum(1 for r in rows if r["attention_priority"] == 0),
+            "needs_decision": sum(1 for r in rows if r["attention_state"] == "needs_decision"),
+            "waiting_external": sum(1 for r in rows if r["attention_state"] == "waiting_external"),
             "done": sum(1 for r in rows if r["effective_status"] == "done"),
             "working": sum(1 for r in rows if r["effective_status"] == "working"),
             "idle": sum(1 for r in rows if r["effective_status"] == "idle"),

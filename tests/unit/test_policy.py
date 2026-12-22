@@ -142,3 +142,37 @@ def test_spawn_and_send_propagate_actor_into_guard_signals(tmp_path: Path) -> No
         )
 
     assert guard.seen == [("send", "svc-actor"), ("send", "svc-actor")]
+
+
+def test_evaluate_guards_defer_precedence() -> None:
+    class _DeferGuard:
+        guard_id = "test:defer"
+
+        def evaluate_action(
+            self, target: Target, *, text: str, action: str, signals: Mapping[str, Any]
+        ) -> GuardDecision:
+            return GuardDecision("defer", self.guard_id, "orchestrator running")
+
+    class _EscalateGuard:
+        guard_id = "test:esc"
+
+        def evaluate_action(
+            self, target: Target, *, text: str, action: str, signals: Mapping[str, Any]
+        ) -> GuardDecision:
+            return GuardDecision("escalate", self.guard_id, "needs human")
+
+    target = _target()
+    # defer > rewrite > allow
+    res_defer = evaluate_guards([_RewriteGuard(), _DeferGuard()], target, text="BAD", action="send")
+    assert res_defer.verdict == "defer"
+    # escalate > defer
+    res_esc = evaluate_guards([_DeferGuard(), _EscalateGuard()], target, text="ok", action="send")
+    assert res_esc.verdict == "escalate"
+    # deny > escalate > defer
+    res_deny = evaluate_guards(
+        [_DeferGuard(), _EscalateGuard(), RegexForbidGuard([r"ok"])],
+        target,
+        text="ok",
+        action="send",
+    )
+    assert res_deny.verdict == "deny"

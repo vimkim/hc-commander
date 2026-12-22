@@ -49,6 +49,18 @@ CHECK_RESPONSE_SCHEMA: dict[str, Any] = {
                     "reply_prompt": {"type": "string"},
                     "next_step": {"type": "string"},
                     "category": {"type": "string"},
+                    "wait_kind": {
+                        "type": "string",
+                        "enum": [
+                            "ci",
+                            "external_review",
+                            "orchestrator",
+                            "sub_workers",
+                            "remote_job",
+                            "other",
+                        ],
+                    },
+                    "wait_label": {"type": "string"},
                 },
             },
         },
@@ -155,6 +167,7 @@ def build_check_prompt(
         "- routine: clearly safe follow-up action that follows policy defaults.\n"
         "- wait_external: waiting on an external system (CI, review, remote job).\n"
         "- noop: no action needed.\n"
+        "When kind is wait_external, also provide wait_kind and a concise wait_label.\n"
         f"{lang_line}\n"
         "Return ONLY valid JSON matching the required schema.\n\n"
         "## Standing Policy\n"
@@ -200,6 +213,8 @@ def parse_check_response(raw: str) -> dict[str, Any]:
             reply_prompt=str(entry.get("reply_prompt", "")),
             next_step=str(entry.get("next_step", "")),
             category=str(entry.get("category", "general")),
+            wait_kind=str(entry.get("wait_kind", "")),
+            wait_label=str(entry.get("wait_label", "")),
         )
         parsed_items.append({"terminal_key": terminal_key, "verdict": verdict})
     return {"overview": overview, "items": parsed_items}

@@ -5,13 +5,20 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from hc_commander.config import CommanderConfig
-from hc_commander.domain.models import CommanderError, SignalEntry, Target, to_jsonable
+from hc_commander.domain.models import (
+    CommanderError,
+    SignalEntry,
+    Target,
+    classify_attention_state,
+    resolve_wait_state,
+    to_jsonable,
+)
 from hc_commander.domain.screen_blocks import (
     detect_screen_prompt,
     parse_screen_to_turns,
@@ -301,6 +308,87 @@ def _apply_web_contributors(
     return badges_map, links_map, banners, warnings
 
 
+def _enrich_terminal_rows(
+    rows: Sequence[dict[str, Any]],
+    *,
+    db_map: Mapping[str, Mapping[str, Any]],
+    open_by_term: Mapping[str, int],
+    sig_map: Mapping[str, SignalEntry],
+    badges_map: Mapping[str, list[dict[str, str]]],
+    links_map: Mapping[str, list[dict[str, str]]],
+) -> list[dict[str, Any]]:
+    enriched: list[dict[str, Any]] = []
+    for row in rows:
+        tkey = row["terminal_key"]
+        db_row = db_map.get(tkey, {})
+        sig_entry = sig_map.get(tkey)
+        badges: list[dict[str, str]] = []
+        links: list[dict[str, str]] = []
+        if sig_entry is not None:
+            badges.extend(dict(b) for b in sig_entry.badges)
+            links.extend(dict(lnk) for lnk in sig_entry.links)
+        badges.extend(badges_map.get(tkey, []))
+        links.extend(links_map.get(tkey, []))
+
+        triage_data = None
+        if db_row.get("triage_json"):
+            try:
+                triage_data = json.loads(db_row["triage_json"])
+            except json.JSONDecodeError:
+                triage_data = None
+        persisted_wait = None
+        if db_row.get("wait_state_json"):
+            try:
+                persisted_wait = json.loads(db_row["wait_state_json"])
+            except json.JSONDecodeError:
+                persisted_wait = None
+        paused = bool(db_row.get("paused", 0))
+        pause_reason = str(db_row.get("pause_reason", ""))
+        breaker_tripped = bool(db_row.get("breaker_tripped", 0))
+        open_dec = open_by_term.get(tkey, 0)
+        wait_state = resolve_wait_state(
+            sig_entry.wait_state if sig_entry is not None else None,
+            persisted_wait,
+            db_row.get("wait_since"),
+            triage_data,
+            effective_status=str(row.get("effective_status") or ""),
+        )
+        attn_state, attn_prio = classify_attention_state(
+            state=str(row.get("state") or "live"),
+            effective_status=str(row.get("effective_status") or ""),
+            open_decisions=open_dec,
+            paused=paused,
+            pause_reason=pause_reason,
+            breaker_tripped=breaker_tripped,
+            wait_state=wait_state,
+            triage=triage_data,
+        )
+        enriched.append(
+            {
+                **row,
+                "paused": paused,
+                "pause_reason": pause_reason,
+                "breaker_tripped": breaker_tripped,
+                "consecutive_auto": int(db_row.get("consecutive_auto", 0)),
+                "open_decisions": open_dec,
+                "attention_state": attn_state,
+                "attention_priority": attn_prio,
+                "wait_state": wait_state,
+                "triage": triage_data,
+                "badges": _dedupe_badges(badges),
+                "links": _dedupe_links(links),
+            }
+        )
+    enriched.sort(
+        key=lambda item: (
+            int(item.get("attention_priority", 5)),
+            str(item.get("group") or ""),
+            str(item.get("address") or ""),
+        )
+    )
+    return enriched
+
+
 def load_web_status(
     config: CommanderConfig,
     registry: PluginRegistry,
@@ -309,6 +397,8 @@ def load_web_status(
     session: str | None = None,
     socket_path: str | None = None,
 ) -> dict[str, Any]:
+    db_map: dict[str, dict[str, Any]] = {}
+    open_by_term: dict[str, int] = {}
     repo = _open_ro_if_exists(state_dir)
     if repo is None:
         auto: dict[str, Any] = {
@@ -331,6 +421,10 @@ def load_web_status(
     else:
         try:
             auto = get_auto_status(repo, config, state_dir=state_dir)
+            for item in repo.list_terminals():
+                db_map[item["terminal_key"]] = item
+            for dec in repo.list_decisions(status="open"):
+                open_by_term[dec.terminal_key] = open_by_term.get(dec.terminal_key, 0) + 1
         finally:
             repo.close()
 
@@ -339,9 +433,10 @@ def load_web_status(
     if hc_err:
         warnings.append(f"hc: {hc_err}")
 
+    sig_map: dict[str, SignalEntry] = {}
     banners: list[dict[str, Any]] = []
     if registry.signals and targets:
-        _, sig_banners, sig_warnings = _cached_collect_signals(registry, targets)
+        sig_map, sig_banners, sig_warnings = _cached_collect_signals(registry, targets)
         banners.extend(sig_banners)
         warnings.extend(sig_warnings)
 
@@ -351,11 +446,23 @@ def load_web_status(
     banners.extend(web_banners)
     warnings.extend(web_warnings)
 
+    enriched = _enrich_terminal_rows(
+        rows,
+        db_map=db_map,
+        open_by_term=open_by_term,
+        sig_map=sig_map,
+        badges_map={},
+        links_map={},
+    )
+    needs_decision_count = sum(1 for r in enriched if r["attention_state"] == "needs_decision")
+    waiting_external_count = sum(1 for r in enriched if r["attention_state"] == "waiting_external")
+
     return {
         "auto": auto,
         "hc_reachable": not bool(hc_err),
         "live_terminals": len(rows),
-        "attention_terminals": sum(1 for r in rows if r["attention_rank"] == 0),
+        "attention_terminals": needs_decision_count,
+        "waiting_external_terminals": waiting_external_count,
         "banners": _dedupe_banners(banners),
         "warnings": warnings,
     }
@@ -399,39 +506,14 @@ def load_web_terminals(
     banners.extend(web_banners)
     warnings.extend(web_warnings)
 
-    enriched: list[dict[str, Any]] = []
-    for row in rows:
-        tkey = row["terminal_key"]
-        db_row = db_map.get(tkey, {})
-        sig_entry = sig_map.get(tkey)
-        badges: list[dict[str, str]] = []
-        links: list[dict[str, str]] = []
-        if sig_entry is not None:
-            badges.extend(dict(b) for b in sig_entry.badges)
-            links.extend(dict(lnk) for lnk in sig_entry.links)
-        badges.extend(badges_map.get(tkey, []))
-        links.extend(links_map.get(tkey, []))
-
-        triage_data = None
-        if db_row.get("triage_json"):
-            try:
-                triage_data = json.loads(db_row["triage_json"])
-            except json.JSONDecodeError:
-                triage_data = None
-
-        enriched.append(
-            {
-                **row,
-                "paused": bool(db_row.get("paused", 0)),
-                "pause_reason": str(db_row.get("pause_reason", "")),
-                "breaker_tripped": bool(db_row.get("breaker_tripped", 0)),
-                "consecutive_auto": int(db_row.get("consecutive_auto", 0)),
-                "open_decisions": open_by_term.get(tkey, 0),
-                "triage": triage_data,
-                "badges": _dedupe_badges(badges),
-                "links": _dedupe_links(links),
-            }
-        )
+    enriched = _enrich_terminal_rows(
+        rows,
+        db_map=db_map,
+        open_by_term=open_by_term,
+        sig_map=sig_map,
+        badges_map=badges_map,
+        links_map=links_map,
+    )
 
     return {
         "terminals": enriched,

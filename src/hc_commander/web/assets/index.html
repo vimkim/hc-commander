@@ -208,6 +208,94 @@
       border-color: var(--done);
       background: var(--done-soft);
     }
+    .status-pill.state-wait {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+
+    /* Prominent Action Required Hero */
+    .action-hero {
+      margin-bottom: 14px;
+      border: 1px solid var(--danger);
+      border-left: 4px solid var(--danger);
+      background: var(--danger-soft);
+      border-radius: 4px;
+      padding: 12px 14px;
+    }
+    .action-hero-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .action-hero-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--danger);
+    }
+    .pulse-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--danger);
+      display: inline-block;
+      box-shadow: 0 0 0 3px var(--danger-soft);
+    }
+    .action-hero-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .action-hero-card {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .action-hero-card-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .action-hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      min-width: 0;
+    }
+    .action-hero-summary {
+      font-size: 13.5px;
+      color: var(--ink-strong);
+      line-height: 1.48;
+      word-break: break-word;
+    }
+    .action-hero-rec {
+      font-size: 12.5px;
+      color: var(--muted);
+      background: var(--bg);
+      border-left: 2px solid var(--line-strong);
+      padding: 5px 9px;
+      word-break: break-word;
+    }
+    tbody tr.row-needs-decision {
+      background: var(--danger-soft);
+      box-shadow: inset 3px 0 0 var(--danger);
+    }
+    tbody tr.row-needs-decision:hover {
+      background: var(--danger-soft);
+    }
 
     .summary-row {
       display: flex;
@@ -1947,6 +2035,7 @@
       <span class="summary-item">herdr-core: <strong id="st-hc">-</strong></span>
       <span class="summary-item">Open decisions: <strong id="st-dec">0</strong></span>
       <span class="summary-item">Attention: <strong id="st-attn">0</strong></span>
+      <span class="summary-item">Waiting external: <strong id="st-waiting">0</strong></span>
       <span class="summary-item">Live: <strong id="st-live">0</strong></span>
       <span class="summary-item">Paused: <strong id="st-paused">0</strong></span>
       <span class="summary-item">Pending commands: <strong id="st-cmd">0</strong></span>
@@ -1988,6 +2077,8 @@
 
     <div id="banners"></div>
 
+    <section id="action-hero" class="action-hero" style="display:none" aria-label="Action required"></section>
+
     <nav class="view-nav" id="view-nav" aria-label="Dashboard views">
       <button type="button" class="view-nav-btn active" data-main-view="overview">Overview</button>
     </nav>
@@ -2022,7 +2113,8 @@
         <div class="filter-bar">
           <div class="chip-group" role="group" aria-label="Filter terminals by status">
             <button type="button" class="chip-btn active" data-term-filter="all">All</button>
-            <button type="button" class="chip-btn" data-term-filter="attention">Attention</button>
+            <button type="button" class="chip-btn" data-term-filter="attention" id="chip-attention">Needs Decision</button>
+            <button type="button" class="chip-btn" data-term-filter="waiting_external" id="chip-waiting">Waiting External</button>
             <button type="button" class="chip-btn" data-term-filter="working">Working</button>
             <button type="button" class="chip-btn" data-term-filter="done">Done</button>
           </div>
@@ -2441,7 +2533,9 @@
       let activeActivityTab = "commands";
       let activityShowAll = false;
       let activeReplyDecisionId = null;
+      let activeHeroReplyKey = null;
       const replyDrafts = {};
+      const heroReplyDrafts = {};
 
       let latestTerminals = [];
       let latestTerminalByKey = {};
@@ -2476,10 +2570,12 @@
           status === "blocked" ||
           status === "error" ||
           status === "first_message_unsent" ||
-          status === "failed"
+          status === "failed" ||
+          status === "needs_decision"
         ) {
           return "state-danger";
         }
+        if (status === "waiting_external") return "state-wait";
         if (status === "done" || status === "resolved") return "state-done";
         if (status === "working" || status === "idle" || status === "ok") return "state-ok";
         if (status === "open" || status === "pending") return "state-warn";
@@ -3435,6 +3531,243 @@
         }
       }
 
+      function formatElapsed(isoStr) {
+        if (!isoStr) return "";
+        const ms = Date.parse(isoStr);
+        if (Number.isNaN(ms)) return "";
+        const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+        if (diffSec < 60) return diffSec + "s";
+        const diffMin = Math.floor(diffSec / 60);
+        if (diffMin < 60) return diffMin + "m";
+        const diffHr = Math.floor(diffMin / 60);
+        if (diffHr < 24) return diffHr + "h";
+        return Math.floor(diffHr / 24) + "d";
+      }
+
+      function renderActionHero() {
+        const heroEl = document.getElementById("action-hero");
+        if (!heroEl) return;
+
+        const openDecs = latestDecisions.filter(function (d) { return d.status === "open"; });
+        const openDecTerms = new Set(openDecs.map(function (d) { return d.terminal_key; }).filter(Boolean));
+        const extraUrgentTerms = latestTerminals.filter(function (t) {
+          return t.attention_state === "needs_decision" && !openDecTerms.has(t.terminal_key);
+        });
+
+        const totalUrgent = openDecs.length + extraUrgentTerms.length;
+        document.title = totalUrgent > 0
+          ? "(" + totalUrgent + ") Action Required · hc-commander"
+          : "hc-commander";
+
+        if (totalUrgent === 0) {
+          heroEl.style.display = "none";
+          replaceHtml(heroEl, "");
+          return;
+        }
+        heroEl.style.display = "";
+
+        const cards = [];
+        openDecs.forEach(function (d) {
+          const meta = terminalDisplayMeta(d.terminal_key);
+          const groupHint = meta.sub || (d.group_key ? d.group_key : "");
+          const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
+          const viewBtn = meta.live
+            ? '<button type="button" class="sm" data-hero-view="' + esc(d.terminal_key) + '" data-group="' + esc(meta.terminal && meta.terminal.group ? meta.terminal.group : "") + '">View</button>'
+            : "";
+          let actHtml = "";
+          if (authenticated) {
+            actHtml =
+              (hasTerminal && d.recommendation ? '<button type="button" class="sm primary" data-hero-accept="' + d.id + '">Accept</button>' : "") +
+              (hasTerminal ? '<button type="button" class="sm" data-hero-dec-reply="' + d.id + '">Reply</button>' : "") +
+              '<button type="button" class="sm" data-hero-resolve="' + d.id + '">Resolve</button>';
+          } else {
+            actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
+          }
+          const replyKey = "dec:" + d.id;
+          const showReply = authenticated && hasTerminal && activeHeroReplyKey === replyKey;
+          const draftVal = heroReplyDrafts[replyKey] || "";
+          const replyBox = showReply
+            ? '<div class="reply-composer">' +
+                '<textarea data-hero-reply-input="' + esc(replyKey) + '" placeholder="Type reply message to send to terminal...">' + esc(draftVal) + '</textarea>' +
+                '<div class="reply-composer-actions">' +
+                  '<button type="button" class="sm primary" data-hero-reply-submit="' + esc(replyKey) + '" data-dec-id="' + d.id + '">Send reply</button>' +
+                  '<button type="button" class="sm" data-hero-reply-cancel="' + esc(replyKey) + '">Cancel</button>' +
+                '</div>' +
+              '</div>'
+            : "";
+          cards.push(
+            '<div class="action-hero-card">' +
+              '<div class="action-hero-card-top">' +
+                '<div class="action-hero-meta">' +
+                  '<span class="status-pill state-danger">Decision #' + d.id + '</span>' +
+                  '<span class="term-ref">' + esc(meta.short) + '</span>' +
+                  (groupHint ? '<span class="term-sub">' + esc(groupHint) + '</span>' : "") +
+                  (d.category ? '<span class="cat-tag">' + esc(d.category) + '</span>' : "") +
+                  '<span class="muted" style="font-size:11.5px;">' + esc(formatRelTime(d.created_at)) + '</span>' +
+                '</div>' +
+                '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
+              '</div>' +
+              '<div class="action-hero-summary">' + esc(d.summary) + '</div>' +
+              (d.recommendation ? '<div class="action-hero-rec"><strong>Recommendation:</strong> ' + esc(d.recommendation) + '</div>' : "") +
+              replyBox +
+            '</div>'
+          );
+        });
+
+        extraUrgentTerms.forEach(function (t) {
+          const groupLabel = t.group || (t.cwd ? basename(t.cwd) : "");
+          const viewBtn = '<button type="button" class="sm" data-hero-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '">View</button>';
+          let actHtml = "";
+          if (authenticated) {
+            actHtml =
+              '<button type="button" class="sm primary" data-hero-term-reply="' + esc(t.terminal_key) + '">Reply</button>' +
+              (t.paused ? '<button type="button" class="sm" data-hero-resume="' + esc(t.terminal_key) + '">Resume</button>' : "");
+          } else {
+            actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
+          }
+          const replyKey = "term:" + t.terminal_key;
+          const showReply = authenticated && activeHeroReplyKey === replyKey;
+          const draftVal = heroReplyDrafts[replyKey] || "";
+          const replyBox = showReply
+            ? '<div class="reply-composer">' +
+                '<textarea data-hero-reply-input="' + esc(replyKey) + '" placeholder="Send reply to ' + esc(t.address) + '...">' + esc(draftVal) + '</textarea>' +
+                '<div class="reply-composer-actions">' +
+                  '<button type="button" class="sm primary" data-hero-reply-submit="' + esc(replyKey) + '" data-term-key="' + esc(t.terminal_key) + '" data-term-group="' + esc(t.group || "") + '">Send reply</button>' +
+                  '<button type="button" class="sm" data-hero-reply-cancel="' + esc(replyKey) + '">Cancel</button>' +
+                '</div>' +
+              '</div>'
+            : "";
+          const summary = (t.triage && t.triage.summary)
+            ? t.triage.summary
+            : ("Terminal is in state '" + t.effective_status + "'" + (t.pause_reason ? " (" + t.pause_reason + ")" : "") + ".");
+          cards.push(
+            '<div class="action-hero-card">' +
+              '<div class="action-hero-card-top">' +
+                '<div class="action-hero-meta">' +
+                  '<span class="status-pill state-danger">Needs Decision</span>' +
+                  '<span class="term-ref">' + esc(t.address) + '</span>' +
+                  (groupLabel ? '<span class="term-sub">' + esc(groupLabel) + '</span>' : "") +
+                  '<span class="cat-tag">' + esc(t.effective_status) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</span>' +
+                '</div>' +
+                '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
+              '</div>' +
+              '<div class="action-hero-summary">' + esc(summary) + '</div>' +
+              (t.triage && t.triage.recommendation ? '<div class="action-hero-rec"><strong>Recommendation:</strong> ' + esc(t.triage.recommendation) + '</div>' : "") +
+              replyBox +
+            '</div>'
+          );
+        });
+
+        const html =
+          '<div class="action-hero-head">' +
+            '<div class="action-hero-title"><span class="pulse-dot" aria-hidden="true"></span><span>Action Required (' + totalUrgent + ')</span></div>' +
+            '<span class="muted" style="font-size:12px;">Workers waiting on your decision</span>' +
+          '</div>' +
+          '<div class="action-hero-list">' + cards.join("") + '</div>';
+        if (!replaceHtml(heroEl, html)) return;
+
+        heroEl.querySelectorAll("[data-hero-view]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            openScreen(el.getAttribute("data-hero-view"), el.getAttribute("data-group") || "");
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-accept]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const decId = el.getAttribute("data-hero-accept");
+            const res = await postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
+            if (res && res.ok) {
+              trackToastCommand(res.command_id, "Accept decision #" + decId);
+              await refresh();
+            }
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-resolve]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const decId = el.getAttribute("data-hero-resolve");
+            const res = await postJson("/api/decisions/" + decId + "/act", { action: "resolve_only" });
+            if (res && res.ok) {
+              trackToastCommand(res.command_id, "Resolve decision #" + decId);
+              await refresh();
+            }
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-resume]").forEach(function (el) {
+          el.addEventListener("click", async function () {
+            const tkey = el.getAttribute("data-hero-resume");
+            const res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/resume", {});
+            if (res && res.ok) {
+              trackToastCommand(res.command_id, "Resume " + stripCorePrefix(tkey));
+              await refresh();
+            }
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-dec-reply]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            const rkey = "dec:" + el.getAttribute("data-hero-dec-reply");
+            activeHeroReplyKey = activeHeroReplyKey === rkey ? null : rkey;
+            renderActionHero();
+            if (activeHeroReplyKey === rkey) {
+              const ta = heroEl.querySelector('[data-hero-reply-input="' + rkey + '"]');
+              if (ta) ta.focus();
+            }
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-term-reply]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            const rkey = "term:" + el.getAttribute("data-hero-term-reply");
+            activeHeroReplyKey = activeHeroReplyKey === rkey ? null : rkey;
+            renderActionHero();
+            if (activeHeroReplyKey === rkey) {
+              const ta = heroEl.querySelector('[data-hero-reply-input="' + rkey + '"]');
+              if (ta) ta.focus();
+            }
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-reply-input]").forEach(function (ta) {
+          ta.addEventListener("input", function () {
+            heroReplyDrafts[ta.getAttribute("data-hero-reply-input")] = ta.value;
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-reply-cancel]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const rkey = btn.getAttribute("data-hero-reply-cancel");
+            delete heroReplyDrafts[rkey];
+            if (activeHeroReplyKey === rkey) activeHeroReplyKey = null;
+            renderActionHero();
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-reply-submit]").forEach(function (btn) {
+          btn.addEventListener("click", async function () {
+            const rkey = btn.getAttribute("data-hero-reply-submit");
+            const msg = String(heroReplyDrafts[rkey] || "").trim();
+            if (!msg) {
+              showToast("Reply message is required.", "danger");
+              return;
+            }
+            const decId = btn.getAttribute("data-dec-id");
+            const tkey = btn.getAttribute("data-term-key");
+            let res = null;
+            if (decId) {
+              res = await postJson("/api/decisions/" + decId + "/act", {
+                action: "custom_reply",
+                message: msg
+              });
+            } else if (tkey) {
+              const payload = { text: msg };
+              const grp = btn.getAttribute("data-term-group");
+              if (grp) payload.expected_group = grp;
+              res = await postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
+            }
+            if (res && res.ok) {
+              delete heroReplyDrafts[rkey];
+              activeHeroReplyKey = null;
+              trackToastCommand(res.command_id, decId ? ("Reply to decision #" + decId) : ("Send to " + stripCorePrefix(tkey)));
+              await refresh();
+            }
+          });
+        });
+      }
+
       function renderDecisions() {
         const bodyEl = document.getElementById("decisions-body");
         const emptyEl = document.getElementById("decisions-empty");
@@ -3585,11 +3918,13 @@
 
       function matchesTerminalFilter(t) {
         if (terminalFilter === "attention") {
-          if (!(t.attention_rank === 0 || t.paused || t.breaker_tripped || t.open_decisions > 0)) return false;
+          if (!(t.attention_state === "needs_decision" || t.attention_rank === 0 || t.breaker_tripped || t.open_decisions > 0)) return false;
+        } else if (terminalFilter === "waiting_external") {
+          if (t.attention_state !== "waiting_external") return false;
         } else if (terminalFilter === "working") {
-          if (t.effective_status !== "working" && t.effective_status !== "idle") return false;
+          if (t.effective_status !== "working") return false;
         } else if (terminalFilter === "done") {
-          if (t.effective_status !== "done") return false;
+          if (t.effective_status !== "done" && t.effective_status !== "idle" && t.attention_state !== "paused") return false;
         }
         if (!terminalQuery) return true;
         const q = terminalQuery.toLowerCase();
@@ -3600,6 +3935,10 @@
           t.where,
           t.cwd,
           t.effective_status,
+          t.attention_state,
+          t.wait_state && t.wait_state.kind,
+          t.wait_state && t.wait_state.label,
+          t.wait_state && t.wait_state.detail,
           t.triage && t.triage.summary,
           (t.badges || []).map(function (b) { return b.label || b.text || ""; }).join(" ")
         ].filter(Boolean).join(" ").toLowerCase();
@@ -3610,6 +3949,17 @@
         const bodyEl = document.getElementById("terminals-body");
         const emptyEl = document.getElementById("terminals-empty");
         const countPill = document.getElementById("terminals-count-pill");
+        const chipAttn = document.getElementById("chip-attention");
+        const chipWait = document.getElementById("chip-waiting");
+        const attnN = latestTerminals.filter(function (t) {
+          return t.attention_state === "needs_decision" || t.attention_rank === 0 || t.breaker_tripped || t.open_decisions > 0;
+        }).length;
+        const waitN = latestTerminals.filter(function (t) {
+          return t.attention_state === "waiting_external";
+        }).length;
+        if (chipAttn) chipAttn.textContent = attnN > 0 ? ("Needs Decision (" + attnN + ")") : "Needs Decision";
+        if (chipWait) chipWait.textContent = waitN > 0 ? ("Waiting External (" + waitN + ")") : "Waiting External";
+
         const filtered = latestTerminals.filter(matchesTerminalFilter);
 
         countPill.textContent = filtered.length === latestTerminals.length
@@ -3642,8 +3992,29 @@
             ? '<div class="status-sub state-warn">paused: ' + esc(t.pause_reason || "manual") + '</div>'
             : (t.breaker_tripped ? '<div class="status-sub state-danger">breaker tripped</div>' : "");
 
+          let statusCellHtml = "";
+          if (t.attention_state === "needs_decision") {
+            statusCellHtml =
+              '<span class="status-pill state-danger">needs decision</span>' +
+              '<div class="status-sub muted">' + esc(t.effective_status) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</div>';
+          } else if (t.attention_state === "waiting_external" && t.wait_state) {
+            const elapsed = formatElapsed(t.wait_state.since);
+            const waitLabel = (t.wait_state.label || t.wait_state.kind || "external") + (elapsed ? " · " + elapsed : "");
+            statusCellHtml =
+              '<span class="status-pill state-wait" title="' + esc(t.wait_state.detail || "") + '">wait: ' + esc(waitLabel) + '</span>' +
+              (t.wait_state.detail ? '<div class="status-sub muted" style="white-space:normal;max-width:220px;">' + esc(t.wait_state.detail) + '</div>' : "");
+          } else {
+            statusCellHtml =
+              '<span class="status-pill ' + stateClass(t.effective_status) + '">' + esc(t.effective_status) + '</span>' +
+              pauseSub;
+          }
+
           const summaryText = (t.triage && t.triage.summary) ? t.triage.summary : "";
           const isSelected = Boolean(selectedTerminalKey && t.terminal_key === selectedTerminalKey);
+          const rowClasses = [
+            isSelected ? "selected" : "",
+            t.attention_state === "needs_decision" ? "row-needs-decision" : ""
+          ].filter(Boolean).join(" ");
 
           const viewBtn = '<button type="button" class="sm' + (isSelected ? " active-view" : "") + '" data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '">View</button>';
           const pauseBtn = authenticated
@@ -3652,7 +4023,7 @@
                 : '<button type="button" class="sm" data-pause="' + esc(t.terminal_key) + '">Pause</button>')
             : "";
 
-          return '<tr data-term-key="' + esc(t.terminal_key) + '"' + (isSelected ? ' class="selected"' : "") + '>' +
+          return '<tr data-term-key="' + esc(t.terminal_key) + '"' + (rowClasses ? ' class="' + rowClasses + '"' : "") + '>' +
             '<td class="term-cell">' +
               '<button type="button" class="term-addr-btn" data-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '" title="' + esc(t.terminal_key) + '">' + esc(t.address) + '</button>' +
               (whereLabel ? '<div class="term-where">' + esc(whereLabel) + '</div>' : "") +
@@ -3662,8 +4033,7 @@
               ((openDecBadge || badges || links) ? '<div class="chip-row">' + openDecBadge + badges + links + '</div>' : "") +
             '</td>' +
             '<td class="status-cell">' +
-              '<span class="status-pill ' + stateClass(t.effective_status) + '">' + esc(t.effective_status) + '</span>' +
-              pauseSub +
+              statusCellHtml +
             '</td>' +
             '<td class="summary-cell">' +
               (summaryText
@@ -4032,9 +4402,14 @@
         const curDecIds = new Set(
           latestDecisions.filter(function (d) { return d.status === "open"; }).map(function (d) { return d.id; })
         );
-        const curBlocked = new Set(
+        const openDecTerms = new Set(
+          latestDecisions.filter(function (d) { return d.status === "open" && d.terminal_key; }).map(function (d) { return d.terminal_key; })
+        );
+        const curUrgentKeys = new Set(
           latestTerminals
-            .filter(function (t) { return t.effective_status === "blocked"; })
+            .filter(function (t) {
+              return (t.effective_status === "blocked" || t.attention_state === "needs_decision") && !openDecTerms.has(t.terminal_key);
+            })
             .map(function (t) { return t.terminal_key; })
         );
         if (prevOpenDecIds !== null) {
@@ -4050,17 +4425,17 @@
         }
         if (prevBlockedKeys !== null) {
           latestTerminals.forEach(function (t) {
-            if (t.effective_status === "blocked" && !prevBlockedKeys.has(t.terminal_key)) {
+            if (curUrgentKeys.has(t.terminal_key) && !prevBlockedKeys.has(t.terminal_key)) {
               sendDesktopAlert(
-                "Blocked: " + (t.group || t.address),
-                (t.triage && t.triage.summary) || "Agent is waiting for input",
+                "Action Required: " + (t.group || t.address),
+                (t.triage && t.triage.summary) || "Worker is waiting for your decision",
                 { tag: "term-" + t.terminal_key, terminalKey: t.terminal_key, url: "/?terminal=" + encodeURIComponent(t.terminal_key) }
               );
             }
           });
         }
         prevOpenDecIds = curDecIds;
-        prevBlockedKeys = curBlocked;
+        prevBlockedKeys = curUrgentKeys;
       }
 
       document.getElementById("alerts-btn").addEventListener("click", toggleAlerts);
@@ -4863,6 +5238,13 @@
           mAttn.textContent = String(attnCount);
           mAttn.className = "mnav-badge" + (attnCount > 0 ? " has-open" : "");
 
+          const waitEl = document.getElementById("st-waiting");
+          if (waitEl) {
+            const waitCount = Number(statusRes.waiting_external_terminals || 0);
+            waitEl.textContent = String(waitCount);
+            waitEl.className = waitCount > 0 ? "state-ok" : "";
+          }
+
           document.getElementById("st-live").textContent = String(statusRes.live_terminals || 0);
           document.getElementById("st-paused").textContent = String(auto.paused_terminals || 0);
           document.getElementById("st-cmd").textContent = String(auto.pending_commands || 0);
@@ -4885,6 +5267,15 @@
           latestAudit = auditRes.audit || [];
 
           const activeEl = document.activeElement;
+          const editingHero = Boolean(
+            activeEl &&
+            document.getElementById("action-hero") &&
+            document.getElementById("action-hero").contains(activeEl) &&
+            (activeEl.tagName === "TEXTAREA" || activeEl.tagName === "INPUT")
+          );
+          if (!editingHero) {
+            renderActionHero();
+          }
           const editingDecision = Boolean(
             activeEl &&
             document.getElementById("decisions-body").contains(activeEl) &&

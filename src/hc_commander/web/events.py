@@ -19,7 +19,8 @@ __all__ = ["WebEventHub"]
 # because it changes on every daemon tick and would redraw every open page.
 _VISIBLE_STATE_QUERIES = (
     "SELECT key, value FROM meta WHERE key != 'daemon_heartbeat_at' ORDER BY key",
-    "SELECT terminal_key, paused, pause_reason, breaker_tripped, consecutive_auto, triage_json"
+    "SELECT terminal_key, paused, pause_reason, breaker_tripped, consecutive_auto, triage_json,"
+    " wait_state_json, wait_since"
     " FROM terminal_state ORDER BY terminal_key",
     "SELECT id, status, summary, recommendation, resolution_note FROM decisions ORDER BY id",
     "SELECT id, status, error FROM operator_commands ORDER BY id DESC LIMIT 200",

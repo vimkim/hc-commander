@@ -22,6 +22,7 @@ from hc_commander.domain.models import (
     SignalBatch,
     SignalEntry,
     Target,
+    WaitState,
     WebEnrichment,
 )
 from hc_commander.plugins.api import PluginRegistry
@@ -103,6 +104,9 @@ def test_html_assets_light_default_and_one_dark_tokens() -> None:
         'id="screen-tab-pty"',
         'id="screen-attach-btn"',
         'id="screen-file-input"',
+        'id="action-hero"',
+        'id="st-waiting"',
+        'data-term-filter="waiting_external"',
         "pushManager",
     ):
         assert marker in index
@@ -1767,3 +1771,102 @@ def test_load_web_terminal_screen_render_modes(monkeypatch: pytest.MonkeyPatch) 
     fallback_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="auto")
     assert fallback_payload["view"]["source"] == "screen"
     assert fallback_payload["view"]["fallback_reason"] == "claude_session_file_missing"
+
+
+def test_web_snapshot_orders_needs_decision_and_exposes_wait_state(
+    tmp_path: Path, monkeypatch
+) -> None:
+    class _WaitSignals:
+        plugin_id = "sig_wait"
+
+        def collect(self, targets):
+            return SignalBatch(
+                plugin_id=self.plugin_id,
+                entries={
+                    "core1:t_wait": SignalEntry(
+                        target_key="core1:t_wait",
+                        wait_state=WaitState(kind="ci", label="CI #2", signature="ci:2"),
+                    )
+                },
+            )
+
+    t_done = Target(
+        core_id="core1",
+        address="t_done",
+        name="done",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "a-group"},
+        status=AgentStatus(state="done"),
+        reported=True,
+    )
+    t_wait = Target(
+        core_id="core1",
+        address="t_wait",
+        name="wait",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "b-group"},
+        status=AgentStatus(state="done"),
+        reported=True,
+    )
+    t_dec = Target(
+        core_id="core1",
+        address="t_dec",
+        name="dec",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "z-group"},
+        status=AgentStatus(state="done"),
+        reported=True,
+    )
+    rows = [
+        {
+            "terminal_key": t.terminal_key,
+            "address": t.address,
+            "name": t.name,
+            "group": t.group,
+            "role": t.role,
+            "owner": t.owner,
+            "launcher": t.launcher,
+            "managed": t.is_managed,
+            "state": t.state,
+            "effective_status": t.effective_status,
+            "attention_rank": t.attention_rank,
+            "reported": t.reported,
+            "turn": t.turn,
+            "cwd": t.cwd,
+            "where": t.where,
+        }
+        for t in (t_done, t_wait, t_dec)
+    ]
+    monkeypatch.setattr(
+        web_snapshot,
+        "_fetch_live_terminals",
+        lambda _s, _sock: (rows, [t_done, t_wait, t_dec], ""),
+    )
+    web_snapshot._SIGNAL_CACHE.clear()
+
+    state_dir = tmp_path / "state"
+    with StateRepo(state_dir / "state.db") as repo:
+        repo.upsert_decision(
+            dedupe_key="d-top",
+            terminal_key="core1:t_dec",
+            group_key="z-group",
+            summary="Approve?",
+        )
+
+    reg = PluginRegistry()
+    reg.register_signal_provider(_WaitSignals())
+    cfg = CommanderConfig()
+
+    st = web_snapshot.load_web_status(cfg, reg, state_dir=state_dir)
+    assert st["attention_terminals"] == 1
+    assert st["waiting_external_terminals"] == 1
+
+    terms = web_snapshot.load_web_terminals(cfg, reg, state_dir=state_dir)["terminals"]
+    assert [t["address"] for t in terms] == ["t_dec", "t_wait", "t_done"]
+    assert terms[0]["attention_state"] == "needs_decision"
+    assert terms[1]["attention_state"] == "waiting_external"
+    assert terms[1]["wait_state"]["label"] == "CI #2"
+    assert terms[2]["attention_state"] == "done"

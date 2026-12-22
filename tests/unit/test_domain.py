@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
+from hc_commander.config import is_within_active_hours, parse_config_text
 from hc_commander.domain.models import (
     AgentStatus,
     CloseAudit,
@@ -13,6 +15,9 @@ from hc_commander.domain.models import (
     CommanderError,
     FirstMessageInfo,
     Target,
+    WaitState,
+    classify_attention_state,
+    resolve_wait_state,
 )
 from hc_commander.domain.state_machine import record_auto_outcome, transition_decision
 from hc_commander.domain.triage import (
@@ -174,3 +179,78 @@ def test_circuit_breaker_and_decision_transitions() -> None:
     with pytest.raises(CommanderError) as exc:
         transition_decision("resolved", "dismiss")
     assert exc.value.code == "INVALID_DECISION_TRANSITION"
+
+
+def test_wait_state_classification_and_resolution() -> None:
+    sig_wait = WaitState(kind="ci", label="CI #3", detail="Running tests", signature="ci:1")
+    resolved = resolve_wait_state(
+        sig_wait,
+        None,
+        "2026-12-22T01:00:00+00:00",
+        None,
+        effective_status="done",
+    )
+    assert resolved == {
+        "kind": "ci",
+        "label": "CI #3",
+        "detail": "Running tests",
+        "signature": "ci:1",
+        "since": "2026-12-22T01:00:00+00:00",
+        "url": "",
+    }
+    assert (
+        resolve_wait_state(
+            sig_wait,
+            None,
+            None,
+            None,
+            effective_status="working",
+        )
+        is None
+    )
+
+    assert classify_attention_state(
+        state="live", effective_status="done", open_decisions=1, wait_state=resolved
+    ) == ("needs_decision", 0)
+    assert classify_attention_state(
+        state="live", effective_status="done", paused=True, pause_reason="escalate"
+    ) == ("needs_decision", 0)
+    assert classify_attention_state(
+        state="live", effective_status="working", wait_state=resolved
+    ) == ("working", 1)
+    assert classify_attention_state(state="live", effective_status="done", wait_state=resolved) == (
+        "waiting_external",
+        2,
+    )
+    assert classify_attention_state(
+        state="live", effective_status="done", paused=True, pause_reason="manual"
+    ) == ("paused", 3)
+    assert classify_attention_state(state="live", effective_status="done") == ("done", 4)
+    assert classify_attention_state(state="finished", effective_status="done") == ("finished", 6)
+
+
+def test_notifications_config_and_active_hours() -> None:
+    cfg = parse_config_text(
+        """
+[core]
+event_decide_debounce_seconds = 15
+
+[notifications]
+reminder_minutes = [60, 30, 30]
+active_hours_start = 10
+active_hours_end = 22
+"""
+    )
+    assert cfg.core.event_decide_debounce_seconds == 15
+    assert cfg.notifications.reminder_minutes == (30, 60)
+    assert cfg.notifications.active_hours_start == 10
+    assert cfg.notifications.active_hours_end == 22
+
+    tz = UTC
+    assert is_within_active_hours(datetime(2026, 12, 22, 9, 59, tzinfo=tz), 10, 22) is False
+    assert is_within_active_hours(datetime(2026, 12, 22, 10, 0, tzinfo=tz), 10, 22) is True
+    assert is_within_active_hours(datetime(2026, 12, 22, 21, 59, tzinfo=tz), 10, 22) is True
+    assert is_within_active_hours(datetime(2026, 12, 22, 22, 0, tzinfo=tz), 10, 22) is False
+    assert is_within_active_hours(datetime(2026, 12, 22, 3, 0, tzinfo=tz), 0, 24) is True
+    assert is_within_active_hours(datetime(2026, 12, 22, 23, 0, tzinfo=tz), 22, 6) is True
+    assert is_within_active_hours(datetime(2026, 12, 22, 12, 0, tzinfo=tz), 22, 6) is False

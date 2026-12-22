@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,12 +13,21 @@ from hc_commander.domain.models import (
     CommanderError,
     DecisionRecord,
     OperatorCommand,
+    WaitState,
     to_jsonable,
 )
 from hc_commander.domain.state_machine import transition_decision
 from hc_commander.store.db import open_db
 
 __all__ = ["StateRepo", "utc_now_iso"]
+
+_UNSET: Any = object()
+
+
+def _wait_identity(payload: dict[str, Any]) -> tuple[str, str]:
+    kind = str(payload.get("kind") or "")
+    sig = str(payload.get("signature") or payload.get("label") or "")
+    return kind, sig
 
 
 def utc_now_iso() -> str:
@@ -125,9 +135,42 @@ class StateRepo:
         last_turn: int | None = None,
         last_status: str | None = None,
         last_user_activity_at: str | None = None,
+        wait_state: Any = _UNSET,
     ) -> None:
         now = utc_now_iso()
         existing = self.get_terminal(terminal_key)
+        if wait_state is _UNSET:
+            wait_state_json = (existing or {}).get("wait_state_json")
+            wait_since = (existing or {}).get("wait_since")
+        elif wait_state is None:
+            wait_state_json = None
+            wait_since = None
+        else:
+            raw_wait = (
+                to_jsonable(wait_state) if isinstance(wait_state, WaitState) else dict(wait_state)
+            )
+            if not raw_wait or not (raw_wait.get("kind") or raw_wait.get("label")):
+                wait_state_json = None
+                wait_since = None
+            else:
+                prev_raw = None
+                prev_json = (existing or {}).get("wait_state_json")
+                if prev_json:
+                    try:
+                        prev_raw = json.loads(prev_json)
+                    except json.JSONDecodeError:
+                        prev_raw = None
+                prev_since = (existing or {}).get("wait_since")
+                if (
+                    isinstance(prev_raw, dict)
+                    and prev_since
+                    and _wait_identity(prev_raw) == _wait_identity(raw_wait)
+                ):
+                    wait_since = prev_since
+                else:
+                    wait_since = str(raw_wait.get("since") or now)
+                raw_wait["since"] = wait_since
+                wait_state_json = json.dumps(to_jsonable(raw_wait), separators=(",", ":"))
         row = {
             "group_key": group_key if group_key is not None else (existing or {}).get("group_key"),
             "role": role if role is not None else (existing or {}).get("role"),
@@ -177,6 +220,8 @@ class StateRepo:
                 if last_user_activity_at is not None
                 else (existing or {}).get("last_user_activity_at")
             ),
+            "wait_state_json": wait_state_json,
+            "wait_since": wait_since,
         }
         self._conn.execute(
             """
@@ -184,8 +229,9 @@ class StateRepo:
                 terminal_key, group_key, role, paused, excluded, pause_reason,
                 handled_key, triage_json, signals_json, consecutive_auto,
                 breaker_tripped, last_seen_at, finished_at,
-                last_turn, last_status, last_user_activity_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                last_turn, last_status, last_user_activity_at,
+                wait_state_json, wait_since
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(terminal_key) DO UPDATE SET
                 group_key = excluded.group_key,
                 role = excluded.role,
@@ -201,7 +247,9 @@ class StateRepo:
                 finished_at = excluded.finished_at,
                 last_turn = excluded.last_turn,
                 last_status = excluded.last_status,
-                last_user_activity_at = excluded.last_user_activity_at
+                last_user_activity_at = excluded.last_user_activity_at,
+                wait_state_json = excluded.wait_state_json,
+                wait_since = excluded.wait_since
             """,
             (
                 terminal_key,
@@ -220,6 +268,8 @@ class StateRepo:
                 row["last_turn"],
                 row["last_status"],
                 row["last_user_activity_at"],
+                row["wait_state_json"],
+                row["wait_since"],
             ),
         )
         self._conn.commit()
@@ -244,6 +294,16 @@ class StateRepo:
         keys = row.keys()
         raw_turn = row["terminal_turn"] if "terminal_turn" in keys else None
         raw_status = row["terminal_status"] if "terminal_status" in keys else ""
+        raw_reminders = row["reminders_sent_json"] if "reminders_sent_json" in keys else "[]"
+        reminders_tuple: tuple[int, ...] = ()
+        if raw_reminders:
+            try:
+                parsed_rem = json.loads(raw_reminders)
+                if isinstance(parsed_rem, list):
+                    reminders_tuple = tuple(int(m) for m in parsed_rem if isinstance(m, int))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                reminders_tuple = ()
+        last_reminded_at = row["last_reminded_at"] if "last_reminded_at" in keys else None
         return DecisionRecord(
             id=int(row["id"]),
             dedupe_key=str(row["dedupe_key"]),
@@ -260,6 +320,8 @@ class StateRepo:
             resolved_at=row["resolved_at"],
             terminal_turn=int(raw_turn) if raw_turn is not None else None,
             terminal_status=str(raw_status or ""),
+            reminders_sent=reminders_tuple,
+            last_reminded_at=last_reminded_at,
         )
 
     def upsert_decision(
@@ -302,6 +364,14 @@ class StateRepo:
                         WHEN decisions.status != 'open' THEN excluded.terminal_status
                         WHEN decisions.terminal_status != '' THEN decisions.terminal_status
                         ELSE excluded.terminal_status
+                    END,
+                    reminders_sent_json = CASE
+                        WHEN decisions.status != 'open' THEN '[]'
+                        ELSE decisions.reminders_sent_json
+                    END,
+                    last_reminded_at = CASE
+                        WHEN decisions.status != 'open' THEN NULL
+                        ELSE decisions.last_reminded_at
                     END
             """
         else:
@@ -382,7 +452,8 @@ class StateRepo:
             terminal_status = str(term.get("last_status") or "") if term else ""
             self._conn.execute(
                 "UPDATE decisions SET status = ?, resolution_note = ?, updated_at = ?, "
-                "resolved_at = ?, terminal_turn = ?, terminal_status = ? WHERE id = ?",
+                "resolved_at = ?, terminal_turn = ?, terminal_status = ?, "
+                "reminders_sent_json = '[]', last_reminded_at = NULL WHERE id = ?",
                 (next_status, note, now, resolved_at, terminal_turn, terminal_status, decision_id),
             )
         else:
@@ -397,6 +468,34 @@ class StateRepo:
         ).fetchone()
         assert updated is not None
         return self._row_to_decision(updated)
+
+    def record_decision_reminder(
+        self,
+        decision_id: int,
+        milestones: Sequence[int],
+        *,
+        reminded_at: str | None = None,
+    ) -> None:
+        row = self._conn.execute(
+            "SELECT reminders_sent_json FROM decisions WHERE id = ?",
+            (decision_id,),
+        ).fetchone()
+        if row is None:
+            return
+        existing: set[int] = set()
+        try:
+            parsed = json.loads(row["reminders_sent_json"] or "[]")
+            if isinstance(parsed, list):
+                existing.update(int(x) for x in parsed if isinstance(x, int))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pass
+        existing.update(int(m) for m in milestones if int(m) > 0)
+        ts = reminded_at or utc_now_iso()
+        self._conn.execute(
+            "UPDATE decisions SET reminders_sent_json = ?, last_reminded_at = ? WHERE id = ?",
+            (json.dumps(sorted(existing), separators=(",", ":")), ts, decision_id),
+        )
+        self._conn.commit()
 
     # --- operator_commands ---
 

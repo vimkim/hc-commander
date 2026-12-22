@@ -66,7 +66,7 @@ class RegexForbidGuard:
         return GuardDecision(verdict="allow", rule_id=self.guard_id, reason="")
 
 
-_PRECEDENCE = {"allow": 0, "rewrite": 1, "escalate": 2, "deny": 3}
+_PRECEDENCE = {"allow": 0, "rewrite": 1, "defer": 2, "escalate": 3, "deny": 4}
 
 
 def evaluate_guards(
@@ -77,7 +77,7 @@ def evaluate_guards(
     action: str,
     signals: Mapping[str, Any] | None = None,
 ) -> GuardDecision:
-    """Run all guards fail-closed with precedence deny > escalate > rewrite > allow.
+    """Run all guards fail-closed with precedence deny > escalate > defer > rewrite > allow.
 
     When a guard returns ``rewrite``, subsequent guards inspect the rewritten text.
     """

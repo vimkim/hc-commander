@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from hc_commander.config import CommanderConfig
+from hc_commander.config import CommanderConfig, CoreConfig
 from hc_commander.domain.models import (
     AgentStatus,
     CommanderError,
@@ -698,3 +698,91 @@ def test_process_pending_commands_spawn_forwards_create_cwd(tmp_path: Path, monk
         assert captured[0]["group"] == "new-grp"
         assert captured[0]["role"] == "worker"
         assert captured[0]["create_cwd"] is True
+
+
+def test_decision_resolve_unpauses_escalation_but_not_manual_pause(tmp_path: Path) -> None:
+    cfg = CommanderConfig()
+    reg = PluginRegistry()
+    client = _FakeClient(_target())
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        repo.upsert_terminal("core1:t1", group_key="grp", paused=True, pause_reason="escalate")
+        dec = repo.upsert_decision(
+            dedupe_key="esc:core1:t1",
+            terminal_key="core1:t1",
+            group_key="grp",
+            summary="Need answer",
+        )
+        repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            action="decision_resolve",
+            payload={"decision_id": dec.id, "note": "done"},
+        )
+        process_pending_commands(client, repo, cfg, reg)
+        trow = repo.get_terminal("core1:t1")
+        assert trow is not None and trow["paused"] == 0 and trow["pause_reason"] == ""
+
+        # Manual pause stays paused even when a decision is resolved.
+        repo.upsert_terminal("core1:t1", paused=True, pause_reason="manual")
+        dec2 = repo.upsert_decision(
+            dedupe_key="esc:core1:t1:2",
+            terminal_key="core1:t1",
+            group_key="grp",
+            summary="Another",
+        )
+        repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            action="decision_resolve",
+            payload={"decision_id": dec2.id},
+        )
+        process_pending_commands(client, repo, cfg, reg)
+        trow2 = repo.get_terminal("core1:t1")
+        assert trow2 is not None and trow2["paused"] == 1 and trow2["pause_reason"] == "manual"
+
+
+def test_daemon_loop_triggers_fast_decide_on_needs_fast_decide(tmp_path: Path, monkeypatch) -> None:
+    db = tmp_path / "state.db"
+    with StateRepo(db) as repo:
+        repo.set_meta("auto_decide_enabled", "1")
+
+    seen: list[bool] = []
+    stop_events: list[Any] = []
+
+    class _Client:
+        def __init__(self, **_: Any) -> None: ...
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+
+    def _fake_events(*, stop_event: Any, **_: Any):
+        stop_events.append(stop_event)
+        thread = daemon_mod.threading.Thread(target=lambda: None)
+        thread.start()
+        return thread
+
+    def _fake_once(client, repo, config, registry, *, last_runs, run_decide):
+        seen.append(run_decide)
+        if len(seen) == 3:
+            stop_events[0].set()
+        # Pass 1 is interval decide, pass 2 signals urgent fast decide, pass 3 must run_decide=True.
+        return {
+            "commands": [],
+            "reconciled": [],
+            "watchers": [],
+            "reminders": [],
+            "needs_fast_decide": (len(seen) == 2),
+            "fast_decide_urgent": (len(seen) == 2),
+            "decide": None,
+        }
+
+    monkeypatch.setattr(daemon_mod, "HcClient", _Client)
+    monkeypatch.setattr(daemon_mod, "_start_event_thread", _fake_events)
+    monkeypatch.setattr(daemon_mod, "run_daemon_once", _fake_once)
+    cfg = CommanderConfig(
+        core=CoreConfig(decide_interval_seconds=600, event_decide_debounce_seconds=15)
+    )
+    daemon_mod.run_daemon_loop(cfg, PluginRegistry(), state_dir=tmp_path, poll_interval=0.01)
+    assert seen == [True, False, True]

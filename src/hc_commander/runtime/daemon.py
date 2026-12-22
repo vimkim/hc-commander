@@ -26,7 +26,11 @@ from hc_commander.domain.models import (
 from hc_commander.domain.policy import evaluate_guards
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import resolve_script_llm_spec
-from hc_commander.runtime.decider import reconcile_terminal_activity, run_decide_cycle
+from hc_commander.runtime.decider import (
+    reconcile_terminal_activity,
+    run_decide_cycle,
+    run_decision_reminders,
+)
 from hc_commander.runtime.ops import (
     _emit_notifications,
     close_target,
@@ -135,6 +139,18 @@ def _guarded_dispatch(
         action="broker_send",
         signals=ctx_signals,
     )
+    if guard.verdict == "defer":
+        repo.append_audit(
+            actor=actor,
+            action="command_send",
+            outcome="deferred",
+            terminal_key=target.terminal_key,
+            group_key=target.group,
+            rule_id=guard.rule_id,
+            detail={"reason": guard.reason},
+        )
+        return False, guard.rule_id, f"deferred by guard '{guard.rule_id}': {guard.reason}"
+
     if guard.verdict in ("deny", "escalate"):
         repo.append_audit(
             actor=actor,
@@ -244,7 +260,34 @@ def process_pending_commands(
                 note = str(payload.get("note", "resolved via command"))
                 if not isinstance(dec_id, int):
                     raise ValueError("decision_resolve requires integer decision_id")
-                repo.update_decision_status(dec_id, "resolve", note=note)
+                resolved_dec = repo.update_decision_status(dec_id, "resolve", note=note)
+                tkey = resolved_dec.terminal_key or cmd.terminal_key
+                if tkey:
+                    remaining_open = [
+                        d for d in repo.list_decisions(status="open") if d.terminal_key == tkey
+                    ]
+                    db_row = repo.get_terminal(tkey)
+                    if (
+                        not remaining_open
+                        and db_row is not None
+                        and bool(db_row.get("paused", 0))
+                        and not bool(db_row.get("breaker_tripped", 0))
+                    ):
+                        p_reason = str(db_row.get("pause_reason") or "")
+                        is_escalation = p_reason in (
+                            "escalate",
+                            "empty_auto_reply",
+                        ) or resolved_dec.dedupe_key in (
+                            f"auto-guard:{p_reason}:{tkey}",
+                            f"guard:{p_reason}:{tkey}",
+                        )
+                        if is_escalation:
+                            repo.upsert_terminal(
+                                tkey,
+                                paused=False,
+                                pause_reason="",
+                                consecutive_auto=0,
+                            )
                 repo.mark_command(cmd.id, "done")
                 repo.append_audit(
                     actor=cmd.actor,
@@ -373,6 +416,7 @@ def process_pending_commands(
                                 terminal_key=target.terminal_key,
                                 group_key=target.group,
                             ),
+                            repo=repo,
                         )
                     err = f"blocked by guard '{guard.rule_id}': {guard.reason}"
                     repo.mark_command(cmd.id, "failed", error=err)
@@ -556,6 +600,7 @@ def process_pending_commands(
                                 terminal_key=target.terminal_key,
                                 group_key=target.group,
                             ),
+                            repo=repo,
                         )
                     err = f"blocked by guard '{guard.rule_id}': {guard.reason}"
                     repo.mark_command(cmd.id, "failed", error=err)
@@ -948,6 +993,69 @@ def run_watcher_tick(
     return outcomes
 
 
+def _probe_wait_state_changes(
+    client: HcClient,
+    repo: StateRepo,
+    registry: PluginRegistry,
+    *,
+    last_runs: dict[str, float],
+    probe_interval: float = 30.0,
+) -> bool:
+    if not registry.signals:
+        return False
+    now_epoch = time.time()
+    prev_probe = last_runs.get("__wait_probe__", 0.0)
+    if prev_probe > 0.0 and (now_epoch - prev_probe) < probe_interval:
+        return False
+    last_runs["__wait_probe__"] = now_epoch
+
+    live_targets = [t for t in client.list_terminals(all=False) if t.state == "live"]
+    if not live_targets:
+        return False
+    signals_map, _, _ = collect_signals(registry, live_targets)
+    changed = False
+    for target in live_targets:
+        db_row = repo.get_terminal(target.terminal_key)
+        prev_wait_raw = (db_row or {}).get("wait_state_json")
+        prev_wait = None
+        if prev_wait_raw:
+            try:
+                prev_wait = json.loads(prev_wait_raw)
+            except json.JSONDecodeError:
+                prev_wait = None
+        sig_entry = signals_map.get(target.terminal_key)
+        live_wait = (
+            to_jsonable(sig_entry.wait_state)
+            if sig_entry is not None and sig_entry.wait_state is not None
+            else None
+        )
+        if target.effective_status == "working":
+            if prev_wait is not None:
+                repo.upsert_terminal(target.terminal_key, wait_state=None)
+            continue
+        if live_wait is not None:
+            prev_sig = (prev_wait or {}).get("signature") if isinstance(prev_wait, dict) else None
+            live_sig = live_wait.get("signature")
+            prev_kind = (prev_wait or {}).get("kind") if isinstance(prev_wait, dict) else None
+            if (
+                prev_wait is None
+                or (live_sig and live_sig != prev_sig)
+                or live_wait.get("kind") != prev_kind
+            ):
+                repo.upsert_terminal(target.terminal_key, wait_state=live_wait)
+                if prev_wait is not None and live_wait.get("kind") != "orchestrator":
+                    changed = True
+        elif isinstance(prev_wait, dict) and prev_wait.get("kind") in (
+            "ci",
+            "external_review",
+            "orchestrator",
+        ):
+            repo.upsert_terminal(target.terminal_key, wait_state=None)
+            if target.is_managed or target.reported:
+                changed = True
+    return changed
+
+
 def run_daemon_once(
     client: HcClient,
     repo: StateRepo,
@@ -959,22 +1067,35 @@ def run_daemon_once(
 ) -> dict[str, Any]:
     """Run a single deterministic daemon pass (commands, reconcile, watchers, optional decide)."""
     repo.set_meta("daemon_heartbeat_at", utc_now_iso())
+    runs_map = last_runs if last_runs is not None else {}
     commands = process_pending_commands(client, repo, config, registry)
-    reconciled = reconcile_terminal_activity(client, repo)
+    transitions: list[dict[str, Any]] = []
+    reconciled = reconcile_terminal_activity(client, repo, transitions=transitions)
     watchers = run_watcher_tick(
         client,
         repo,
         config,
         registry,
-        last_runs=last_runs if last_runs is not None else {},
+        last_runs=runs_map,
+    )
+    reminders = run_decision_reminders(repo, config, registry)
+    wait_changed = (
+        False
+        if run_decide
+        else _probe_wait_state_changes(client, repo, registry, last_runs=runs_map)
     )
     decide_res: dict[str, Any] | None = None
     if run_decide:
         decide_res = run_decide_cycle(client, repo, config, registry)
+    needs_fast_decide = bool(transitions) or wait_changed
+    fast_decide_urgent = any(bool(t.get("urgent")) for t in transitions)
     return {
         "commands": commands,
         "reconciled": reconciled,
         "watchers": watchers,
+        "reminders": reminders,
+        "needs_fast_decide": needs_fast_decide,
+        "fast_decide_urgent": fast_decide_urgent,
         "decide": decide_res,
     }
 
@@ -1070,16 +1191,21 @@ def run_daemon_loop(
             )
             last_decide_epoch = 0.0
             decide_failed = False
+            pending_fast_decide_at: float | None = None
             try:
                 while not stop_event.is_set():
                     enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
                     watch_only = repo.get_meta("watch_only", "0") == "1"
                     now_epoch = time.time()
-                    should_decide = (
-                        enabled
-                        and not watch_only
-                        and (now_epoch - last_decide_epoch) >= config.core.decide_interval_seconds
+                    interval_due = (
+                        now_epoch - last_decide_epoch
+                    ) >= config.core.decide_interval_seconds
+                    fast_due = (
+                        pending_fast_decide_at is not None
+                        and now_epoch >= pending_fast_decide_at
+                        and not decide_failed
                     )
+                    should_decide = enabled and not watch_only and (interval_due or fast_due)
                     try:
                         with HcClient(session=session, socket_path=socket_path) as client:
                             repo.set_meta("hc_connected", "1")
@@ -1088,7 +1214,8 @@ def run_daemon_loop(
                                 # for the next interval instead of being called every tick.
                                 last_decide_epoch = now_epoch
                                 decide_failed = True
-                            run_daemon_once(
+                                pending_fast_decide_at = None
+                            once_res = run_daemon_once(
                                 client,
                                 repo,
                                 config,
@@ -1098,6 +1225,22 @@ def run_daemon_loop(
                             )
                         if should_decide:
                             decide_failed = False
+                        elif (
+                            enabled
+                            and not watch_only
+                            and not decide_failed
+                            and isinstance(once_res, dict)
+                            and once_res.get("needs_fast_decide")
+                            and config.core.event_decide_debounce_seconds > 0
+                        ):
+                            delay = (
+                                0.0
+                                if once_res.get("fast_decide_urgent")
+                                else float(config.core.event_decide_debounce_seconds)
+                            )
+                            target_at = now_epoch + delay
+                            if pending_fast_decide_at is None or target_at < pending_fast_decide_at:
+                                pending_fast_decide_at = target_at
                         if not (enabled and decide_failed) and repo.get_meta("last_error", ""):
                             repo.set_meta("last_error", "")
                     except Exception as exc:
@@ -1109,7 +1252,10 @@ def run_daemon_loop(
                             message = exc.message if is_domain else f"{type(exc).__name__}: {exc}"
                             repo.set_meta("last_error", message)
 
-                    wake_event.wait(poll_interval)
+                    wait_s = poll_interval
+                    if pending_fast_decide_at is not None:
+                        wait_s = min(poll_interval, max(0.2, pending_fast_decide_at - time.time()))
+                    wake_event.wait(wait_s)
                     wake_event.clear()
             finally:
                 stop_event.set()

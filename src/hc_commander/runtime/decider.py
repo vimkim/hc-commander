@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from hc_commander.config import CommanderConfig, load_policy_fragments
+from hc_commander.config import CommanderConfig, is_within_active_hours, load_policy_fragments
 from hc_commander.domain.models import (
     NotificationEvent,
     Target,
@@ -39,6 +39,7 @@ __all__ = [
     "parse_decide_response",
     "archive_stale_decisions",
     "reconcile_terminal_activity",
+    "run_decision_reminders",
     "run_decide_cycle",
 ]
 
@@ -64,6 +65,18 @@ DECIDE_RESPONSE_SCHEMA: dict[str, Any] = {
                     "reply_prompt": {"type": "string"},
                     "next_step": {"type": "string"},
                     "category": {"type": "string"},
+                    "wait_kind": {
+                        "type": "string",
+                        "enum": [
+                            "ci",
+                            "external_review",
+                            "orchestrator",
+                            "sub_workers",
+                            "remote_job",
+                            "other",
+                        ],
+                    },
+                    "wait_label": {"type": "string"},
                 },
             },
         }
@@ -115,6 +128,7 @@ def build_decide_prompt(
         "- wait_external: waiting on CI, review, or an external process.\n"
         "- escalate: pause and ask a human (approval, ambiguous choice, risky operation).\n"
         "- noop: nothing to do right now.\n"
+        "When action is wait_external, also provide wait_kind and a concise wait_label.\n"
         f"{lang_line}\n"
         "Return ONLY valid JSON matching the required schema.\n\n"
         "## Standing Policy\n"
@@ -149,6 +163,8 @@ def parse_decide_response(raw: str) -> list[dict[str, Any]]:
                 "reply_prompt": item["verdict"].reply_prompt,
                 "next_step": item["verdict"].next_step,
                 "category": item["verdict"].category,
+                "wait_kind": item["verdict"].wait_kind,
+                "wait_label": item["verdict"].wait_label,
             }
             for item in parsed_check["items"]
         ]
@@ -181,6 +197,8 @@ def parse_decide_response(raw: str) -> list[dict[str, Any]]:
                 "reply_prompt": str(entry.get("reply_prompt", "")),
                 "next_step": str(entry.get("next_step", "")),
                 "category": str(entry.get("category", "general")),
+                "wait_kind": str(entry.get("wait_kind", "")),
+                "wait_label": str(entry.get("wait_label", "")),
             }
         )
     return parsed
@@ -238,6 +256,7 @@ def reconcile_terminal_activity(
     *,
     targets: Sequence[Target] | None = None,
     now: datetime | None = None,
+    transitions: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Resolve superseded open decisions and clear escalation pauses on direct replies."""
     live_targets = list(targets) if targets is not None else client.list_terminals(all=False)
@@ -262,6 +281,27 @@ def reconcile_terminal_activity(
 
         turn_advanced_from_state = prev_turn is not None and cur_turn > prev_turn
         entered_working = cur_status == "working" and prev_status != "working" and prev_status != ""
+
+        if transitions is not None and (target.is_managed or target.reported):
+            is_paused = bool(db_row.get("paused", 0)) if db_row is not None else False
+            is_excluded = bool(db_row.get("excluded", 0)) if db_row is not None else False
+            is_breaker = bool(db_row.get("breaker_tripped", 0)) if db_row is not None else False
+            if not is_paused and not is_excluded and not is_breaker:
+                became_urgent = cur_status in (
+                    "blocked",
+                    "error",
+                    "first_message_unsent",
+                ) and prev_status not in ("blocked", "error", "first_message_unsent")
+                finished_turn = prev_status == "working" and cur_status in ("done", "idle")
+                if became_urgent or finished_turn:
+                    transitions.append(
+                        {
+                            "terminal_key": tkey,
+                            "from_status": prev_status,
+                            "to_status": cur_status,
+                            "urgent": became_urgent,
+                        }
+                    )
 
         resolved_decs: list[Any] = []
         term_outcome_indices: list[int] = []
@@ -354,6 +394,7 @@ def reconcile_terminal_activity(
             or (prev_status != cur_status)
             or unpaused
             or user_activity
+            or (cur_status == "working" and bool(db_row and db_row.get("wait_state_json")))
         )
         if needs_write:
             upsert_kwargs: dict[str, Any] = {
@@ -362,6 +403,8 @@ def reconcile_terminal_activity(
                 "last_turn": next_turn,
                 "last_status": cur_status,
             }
+            if cur_status == "working":
+                upsert_kwargs["wait_state"] = None
             if unpaused:
                 upsert_kwargs["paused"] = False
                 upsert_kwargs["pause_reason"] = ""
@@ -371,6 +414,83 @@ def reconcile_terminal_activity(
             repo.upsert_terminal(tkey, **upsert_kwargs)
 
     return outcomes
+
+
+def run_decision_reminders(
+    repo: StateRepo,
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Send configured reminder notifications for open decisions during active local hours."""
+    milestones = config.notifications.reminder_minutes
+    if not milestones:
+        return []
+    local_now = now if now is not None else datetime.now().astimezone()
+    if local_now.tzinfo is None:
+        local_now = local_now.astimezone()
+    if not is_within_active_hours(
+        local_now,
+        config.notifications.active_hours_start,
+        config.notifications.active_hours_end,
+    ):
+        return []
+
+    now_utc = local_now.astimezone(UTC)
+    now_iso = now_utc.isoformat(timespec="seconds")
+    term_rows = {row["terminal_key"]: row for row in repo.list_terminals()}
+    sent: list[dict[str, Any]] = []
+
+    for dec in repo.list_decisions(status="open"):
+        if dec.terminal_key:
+            trow = term_rows.get(dec.terminal_key)
+            if trow and trow.get("finished_at"):
+                continue
+        created_dt = _parse_iso(dec.created_at)
+        if created_dt is None:
+            continue
+        elapsed_min = (now_utc - created_dt).total_seconds() / 60.0
+        already = set(dec.reminders_sent)
+        due = [m for m in milestones if elapsed_min >= m and m not in already]
+        if not due:
+            continue
+        highest = max(due)
+        target_label = dec.group_key or dec.terminal_key or "global"
+        _emit_notifications(
+            registry,
+            NotificationEvent(
+                dedupe_key=f"reminder:{dec.id}:{highest}m",
+                kind="decision_reminder",
+                title=f"Reminder ({highest}m): Decision #{dec.id} ({target_label})",
+                summary=dec.summary,
+                terminal_key=dec.terminal_key or None,
+                group_key=dec.group_key,
+                metadata={
+                    "decision_id": dec.id,
+                    "milestone_minutes": highest,
+                    "elapsed_minutes": int(elapsed_min),
+                },
+            ),
+            repo=repo,
+        )
+        repo.record_decision_reminder(dec.id, due, reminded_at=now_iso)
+        repo.append_audit(
+            actor="hcc-daemon",
+            action="decision_reminder",
+            outcome="ok",
+            terminal_key=dec.terminal_key or None,
+            group_key=dec.group_key,
+            detail={"decision_id": dec.id, "milestone_minutes": highest, "marked": due},
+        )
+        sent.append(
+            {
+                "decision_id": dec.id,
+                "milestone_minutes": highest,
+                "marked": due,
+            }
+        )
+    return sent
 
 
 def run_decide_cycle(
@@ -407,12 +527,35 @@ def run_decide_cycle(
         reconcile_terminal_activity(client, repo, targets=live_targets, now=current_now)
         for target in live_targets:
             sig_entry = signals_map.get(target.terminal_key)
-            repo.upsert_terminal(
-                target.terminal_key,
-                group_key=target.group,
-                role=target.role,
-                signals=to_jsonable(sig_entry.facts) if sig_entry is not None else None,
+            sig_wait = (
+                to_jsonable(sig_entry.wait_state)
+                if sig_entry is not None and sig_entry.wait_state is not None
+                else None
             )
+            sig_facts_payload = to_jsonable(sig_entry.facts) if sig_entry is not None else None
+            if target.effective_status == "working":
+                repo.upsert_terminal(
+                    target.terminal_key,
+                    group_key=target.group,
+                    role=target.role,
+                    signals=sig_facts_payload,
+                    wait_state=None,
+                )
+            elif sig_wait is not None:
+                repo.upsert_terminal(
+                    target.terminal_key,
+                    group_key=target.group,
+                    role=target.role,
+                    signals=sig_facts_payload,
+                    wait_state=sig_wait,
+                )
+            else:
+                repo.upsert_terminal(
+                    target.terminal_key,
+                    group_key=target.group,
+                    role=target.role,
+                    signals=sig_facts_payload,
+                )
     archived = 0 if dry_run else archive_stale_decisions(repo, live_keys, now=current_now)
 
     policy_fragments = load_policy_fragments(config)
@@ -438,8 +581,24 @@ def run_decide_cycle(
 
         db_row = repo.get_terminal(target.terminal_key) or {}
         sig_entry = signals_map.get(target.terminal_key)
-        sig_facts = sig_entry.facts if sig_entry is not None else {}
+        sig_facts = dict(sig_entry.facts) if sig_entry is not None else {}
+        if sig_entry is not None and sig_entry.wait_state is not None:
+            sig_facts["_wait_state"] = to_jsonable(sig_entry.wait_state)
         sig_digest = _signals_digest(sig_facts)
+
+        if (
+            sig_entry is not None
+            and sig_entry.wait_state is not None
+            and sig_entry.wait_state.kind == "orchestrator"
+            and target.attention_rank != 0
+        ):
+            skipped.append(
+                {
+                    "terminal_key": target.terminal_key,
+                    "reason": "waiting_external:orchestrator",
+                }
+            )
+            continue
 
         screen_raw = ""
         try:
@@ -562,6 +721,20 @@ def run_decide_cycle(
                     terminal_status=target.effective_status,
                     reopen=True,
                 )
+                warnings.extend(
+                    _emit_notifications(
+                        registry,
+                        NotificationEvent(
+                            dedupe_key=dec.dedupe_key,
+                            kind="escalate",
+                            title=f"Decision needed on {target.name or target.address}",
+                            summary=item["summary"],
+                            terminal_key=tkey,
+                            group_key=target.group,
+                        ),
+                        repo=repo,
+                    )
+                )
                 outcomes.append(
                     {
                         "terminal_key": tkey,
@@ -579,6 +752,42 @@ def run_decide_cycle(
                 action="auto_send",
                 signals=ctx_signals,
             )
+            if guard.verdict == "defer":
+                wait_payload = (
+                    to_jsonable(sig_entry.wait_state)
+                    if sig_entry is not None and sig_entry.wait_state is not None
+                    else {
+                        "kind": "orchestrator",
+                        "label": guard.rule_id,
+                        "detail": guard.reason,
+                        "signature": f"defer:{guard.rule_id}",
+                    }
+                )
+                repo.upsert_terminal(
+                    tkey,
+                    handled_key=hkey,
+                    triage=item,
+                    wait_state=wait_payload,
+                )
+                repo.append_audit(
+                    actor="hcc-daemon",
+                    action="auto_send",
+                    outcome="deferred",
+                    terminal_key=tkey,
+                    group_key=target.group,
+                    rule_id=guard.rule_id,
+                    detail={"reason": guard.reason},
+                )
+                outcomes.append(
+                    {
+                        "terminal_key": tkey,
+                        "action": action,
+                        "outcome": "guard_deferred",
+                        "rule_id": guard.rule_id,
+                    }
+                )
+                continue
+
             if guard.verdict in ("deny", "escalate"):
                 repo.upsert_terminal(
                     tkey,
@@ -700,6 +909,7 @@ def run_decide_cycle(
                 breaker_tripped=breaker.tripped,
                 last_turn=expected_turn,
                 last_status=expected_status,
+                wait_state=None,
             )
             repo.append_audit(
                 actor="hcc-daemon",
@@ -805,12 +1015,31 @@ def run_decide_cycle(
             max_consecutive=config.core.max_consecutive_auto,
             is_auto_send=False,
         )
+        if action == "wait_external":
+            if sig_entry is not None and sig_entry.wait_state is not None:
+                wait_payload: dict[str, Any] | None = to_jsonable(sig_entry.wait_state)
+            else:
+                w_kind = str(item.get("wait_kind") or "other")
+                w_label = str(item.get("wait_label") or "Waiting external")
+                wait_payload = {
+                    "kind": w_kind,
+                    "label": w_label,
+                    "detail": item["summary"],
+                    "signature": f"llm:{w_kind}:{w_label}",
+                }
+        else:
+            wait_payload = (
+                to_jsonable(sig_entry.wait_state)
+                if sig_entry is not None and sig_entry.wait_state is not None
+                else None
+            )
         repo.upsert_terminal(
             tkey,
             handled_key=hkey,
             triage=item,
             consecutive_auto=breaker.consecutive,
             breaker_tripped=breaker.tripped,
+            wait_state=wait_payload,
         )
         repo.append_audit(
             actor="hcc-daemon",

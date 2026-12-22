@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from hc_commander.config import CommanderConfig, CoreConfig
+from hc_commander.config import CommanderConfig, CoreConfig, NotificationsConfig
 from hc_commander.domain.models import (
     AgentStatus,
     GuardDecision,
     NotificationEvent,
+    SignalBatch,
+    SignalEntry,
     Target,
+    WaitState,
 )
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.runtime.decider import (
     archive_stale_decisions,
     reconcile_terminal_activity,
     run_decide_cycle,
+    run_decision_reminders,
 )
 from hc_commander.store.repo import StateRepo
 
@@ -489,3 +493,194 @@ def test_decider_retriggers_guard_reopens_auto_resolved_decision(tmp_path: Path)
         assert open_decs[0].id == first_id
         assert open_decs[0].terminal_turn == 2
         assert open_decs[0].terminal_status == "done"
+
+
+def test_decider_defer_wait_external_and_empty_reply_notification(tmp_path: Path) -> None:
+    class _DeferGuard:
+        guard_id = "test:mutex"
+
+        def prompt_fragments(self, target: Target, signals) -> list[str]:
+            return []
+
+        def evaluate_action(
+            self, target: Target, *, text: str, action: str, signals
+        ) -> GuardDecision:
+            return GuardDecision("defer", self.guard_id, "orchestrator active")
+
+    notifier = _RecordingNotifier()
+    reg = PluginRegistry()
+    reg.register_notifier(notifier)
+    reg.register_policy_guard(_DeferGuard())
+    cfg = CommanderConfig(core=CoreConfig(user_cooldown_seconds=0))
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        res_defer = run_decide_cycle(
+            _FakeClient([_target(status="done", turn=1)], screen="ready >"),
+            repo,
+            cfg,
+            reg,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "send",
+                            "summary": "Continue",
+                            "reply_prompt": "continue",
+                        }
+                    ]
+                }
+            ),
+        )
+        assert res_defer["outcomes"][0]["outcome"] == "guard_deferred"
+        assert repo.list_decisions(status="open") == []
+        assert notifier.events == []
+        trow = repo.get_terminal("core1:t1")
+        assert trow is not None and trow["paused"] == 0
+        assert trow["wait_state_json"] is not None
+
+        # wait_external stores wait_kind/wait_label
+        reg2 = PluginRegistry()
+        reg2.register_notifier(notifier)
+        res_wait = run_decide_cycle(
+            _FakeClient([_target(addr="t2", status="done", turn=1)], screen="waiting CI"),
+            repo,
+            cfg,
+            reg2,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t2",
+                            "action": "wait_external",
+                            "summary": "Waiting on CI run",
+                            "wait_kind": "ci",
+                            "wait_label": "CI running",
+                        }
+                    ]
+                }
+            ),
+        )
+        assert res_wait["outcomes"][0]["outcome"] == "wait_external"
+        t2_wait = json.loads(repo.get_terminal("core1:t2")["wait_state_json"])
+        assert t2_wait["kind"] == "ci" and t2_wait["label"] == "CI running"
+
+        # empty reply escalation now notifies
+        res_empty = run_decide_cycle(
+            _FakeClient([_target(addr="t3", status="done", turn=1)], screen="question?"),
+            repo,
+            cfg,
+            reg2,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t3",
+                            "action": "send",
+                            "summary": "Missing reply prompt",
+                            "reply_prompt": "",
+                        }
+                    ]
+                }
+            ),
+        )
+        assert res_empty["outcomes"][0]["outcome"] == "escalated_empty_reply"
+        assert len(notifier.events) == 1
+        assert notifier.events[0].kind == "escalate"
+
+
+def test_decider_wait_signature_change_wakes_candidate(tmp_path: Path) -> None:
+    class _DynSignal:
+        plugin_id = "dyn"
+
+        def __init__(self) -> None:
+            self.wait: WaitState | None = WaitState(
+                kind="ci", label="CI #1", signature="ci:running"
+            )
+
+        def collect(self, targets):
+            entries = {}
+            for t in targets:
+                entries[t.terminal_key] = SignalEntry(
+                    target_key=t.terminal_key, wait_state=self.wait
+                )
+            return SignalBatch(plugin_id=self.plugin_id, entries=entries)
+
+    sig = _DynSignal()
+    reg = PluginRegistry()
+    reg.register_signal_provider(sig)
+    cfg = CommanderConfig(core=CoreConfig(user_cooldown_seconds=0))
+    client = _FakeClient([_target(status="done", turn=1)], screen="same screen")
+    calls = 0
+
+    def _llm(_p: str) -> str:
+        nonlocal calls
+        calls += 1
+        return json.dumps(
+            {
+                "decisions": [
+                    {
+                        "terminal_key": "core1:t1",
+                        "action": "wait_external" if sig.wait else "noop",
+                        "summary": "Wait" if sig.wait else "Done",
+                    }
+                ]
+            }
+        )
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        run_decide_cycle(client, repo, cfg, reg, llm_invoker=_llm)
+        assert calls == 1
+        # Unchanged wait signature -> skipped at 0 tokens.
+        res_skip = run_decide_cycle(client, repo, cfg, reg, llm_invoker=_llm)
+        assert res_skip["skipped_llm"] is True
+        assert calls == 1
+        # Signature cleared (CI finished) -> wakes up immediately.
+        sig.wait = None
+        run_decide_cycle(client, repo, cfg, reg, llm_invoker=_llm)
+        assert calls == 2
+
+
+def test_run_decision_reminders_active_hours_and_milestones(tmp_path: Path) -> None:
+    kst = timezone(timedelta(hours=9))
+    notifier = _RecordingNotifier()
+    reg = PluginRegistry()
+    reg.register_notifier(notifier)
+    cfg = CommanderConfig(
+        notifications=NotificationsConfig(
+            reminder_minutes=(30, 60),
+            active_hours_start=10,
+            active_hours_end=22,
+        )
+    )
+    with StateRepo(tmp_path / "state.db") as repo:
+        dec = repo.upsert_decision(
+            dedupe_key="rem-1",
+            terminal_key="core1:t1",
+            group_key="grp",
+            summary="Merge PR?",
+        )
+        created_dt = datetime.fromisoformat(dec.created_at)
+        if created_dt.tzinfo is None:
+            created_dt = created_dt.replace(tzinfo=UTC)
+        created_kst = created_dt.astimezone(kst)
+
+        # Quiet hours (e.g., 08:00 local, even if >60m elapsed): suppressed.
+        quiet_dt = (created_kst + timedelta(hours=2)).replace(hour=8, minute=0)
+        if quiet_dt <= created_kst + timedelta(minutes=65):
+            quiet_dt += timedelta(days=1)
+        assert run_decision_reminders(repo, cfg, reg, now=quiet_dt) == []
+        assert notifier.events == []
+
+        # Active hours (e.g., 10:05 local on same or next day): fires single highest milestone (60m)
+        # and marks both 30 and 60 so 30m does not re-fire.
+        active_dt = quiet_dt.replace(hour=10, minute=5)
+        sent = run_decision_reminders(repo, cfg, reg, now=active_dt)
+        assert len(sent) == 1
+        assert sent[0]["milestone_minutes"] == 60
+        assert sent[0]["marked"] == [30, 60]
+        assert len(notifier.events) == 1
+        assert notifier.events[0].kind == "decision_reminder"
+
+        # Subsequent tick -> no duplicate reminders.
+        assert run_decision_reminders(repo, cfg, reg, now=active_dt + timedelta(minutes=10)) == []

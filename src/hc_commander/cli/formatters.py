@@ -34,16 +34,27 @@ def render_success(command: str, data: Any, *, mode: str) -> str:
             )
         lines = [
             f"core={data['core']['name']} ({data['core']['version']}) "
-            f"total={counts.get('total', 0)} attention={counts.get('attention', 0)} "
+            f"total={counts.get('total', 0)} "
+            f"needs_decision={counts.get('needs_decision', counts.get('attention', 0))} "
+            f"waiting={counts.get('waiting_external', 0)} "
             f"done={counts.get('done', 0)} working={counts.get('working', 0)} "
             f"idle={counts.get('idle', 0)}"
         ]
         for t in targets:
             label = t.get("name") or t["address"]
             group = t.get("group") or "-"
-            paused = " [paused]" if t.get("paused") else ""
+            attn_state = t.get("attention_state")
+            wait_state = t.get("wait_state")
+            suffix = ""
+            if attn_state == "needs_decision":
+                suffix = " [DECISION]"
+            elif attn_state == "waiting_external" and isinstance(wait_state, dict):
+                wlabel = wait_state.get("label") or wait_state.get("kind") or "external"
+                suffix = f" [wait: {wlabel}]"
+            elif t.get("paused"):
+                suffix = " [paused]"
             lines.append(
-                f"  {t['address']:<6} {t['effective_status']:<20} {group:<18} {label}{paused}"
+                f"  {t['address']:<6} {t['effective_status']:<20} {group:<18} {label}{suffix}"
             )
         for warning in data.get("warnings", []):
             lines.append(f"  warning: {warning}")

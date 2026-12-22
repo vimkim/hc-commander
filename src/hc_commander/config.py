@@ -7,6 +7,7 @@ import os
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ __all__ = [
     "LlmLauncherSpec",
     "LlmConfig",
     "NotifierSpec",
+    "NotificationsConfig",
     "PluginsConfig",
     "PolicyConfig",
     "WebConfig",
@@ -25,6 +27,7 @@ __all__ = [
     "BUILTIN_INTERACTIVE_LAUNCHERS",
     "default_config_path",
     "default_state_dir",
+    "is_within_active_hours",
     "parse_config_text",
     "load_config",
     "load_policy_fragments",
@@ -42,6 +45,7 @@ class CoreConfig:
     user_cooldown_seconds: int = 300
     max_consecutive_auto: int = 5
     decide_interval_seconds: int = 600
+    event_decide_debounce_seconds: int = 15
     trusted_cwd_prefixes: tuple[str, ...] = ()
 
 
@@ -80,6 +84,15 @@ class NotifierSpec:
     url: str = ""
     command: tuple[str, ...] = ()
     headers: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class NotificationsConfig:
+    """Decision reminder schedule and active-hour window (local time)."""
+
+    reminder_minutes: tuple[int, ...] = ()
+    active_hours_start: int = 0
+    active_hours_end: int = 24
 
 
 @dataclass(frozen=True)
@@ -123,6 +136,7 @@ class CommanderConfig:
     core: CoreConfig = field(default_factory=CoreConfig)
     llm: LlmConfig = field(default_factory=LlmConfig)
     notifiers: dict[str, NotifierSpec] = field(default_factory=dict)
+    notifications: NotificationsConfig = field(default_factory=NotificationsConfig)
     plugins: PluginsConfig = field(default_factory=PluginsConfig)
     policy: PolicyConfig = field(default_factory=PolicyConfig)
     web: WebConfig = field(default_factory=WebConfig)
@@ -190,6 +204,18 @@ def _as_str_tuple(value: Any, field_name: str) -> tuple[str, ...]:
     return tuple(value)
 
 
+def is_within_active_hours(local_dt: datetime, start_hour: int, end_hour: int) -> bool:
+    """Return True when local_dt.hour falls within [start_hour, end_hour)."""
+    if start_hour == 0 and end_hour == 24:
+        return True
+    if start_hour == end_hour:
+        return False
+    hour = local_dt.hour
+    if start_hour < end_hour:
+        return start_hour <= hour < end_hour
+    return hour >= start_hour or hour < end_hour
+
+
 def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig:
     """Parse TOML config text into a validated CommanderConfig."""
     try:
@@ -202,12 +228,20 @@ def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig
         ) from exc
 
     core_raw = raw.get("core", {}) or {}
+    event_debounce = int(core_raw.get("event_decide_debounce_seconds", 15))
+    if event_debounce < 0:
+        raise CommanderError(
+            "INVALID_CONFIG",
+            "config field 'core.event_decide_debounce_seconds' must be >= 0",
+            exit_code=EXIT_CONFIG,
+        )
     core = CoreConfig(
         max_session_agents=int(core_raw.get("max_session_agents", 50)),
         default_launcher=str(core_raw.get("default_launcher", "claude")),
         user_cooldown_seconds=int(core_raw.get("user_cooldown_seconds", 300)),
         max_consecutive_auto=int(core_raw.get("max_consecutive_auto", 5)),
         decide_interval_seconds=int(core_raw.get("decide_interval_seconds", 600)),
+        event_decide_debounce_seconds=event_debounce,
         trusted_cwd_prefixes=_as_str_tuple(
             core_raw.get("trusted_cwd_prefixes"), "core.trusted_cwd_prefixes"
         ),
@@ -265,6 +299,38 @@ def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig
             headers={str(k): str(v) for k, v in headers_raw.items()},
         )
 
+    notif_raw = raw.get("notifications", {}) or {}
+    raw_reminders = notif_raw.get("reminder_minutes", [])
+    if raw_reminders is None:
+        raw_reminders = []
+    if not isinstance(raw_reminders, list) or not all(
+        isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in raw_reminders
+    ):
+        raise CommanderError(
+            "INVALID_CONFIG",
+            "config field 'notifications.reminder_minutes' must be a list of positive integers",
+            exit_code=EXIT_CONFIG,
+        )
+    active_start = int(notif_raw.get("active_hours_start", 0))
+    active_end = int(notif_raw.get("active_hours_end", 24))
+    if not (0 <= active_start <= 23):
+        raise CommanderError(
+            "INVALID_CONFIG",
+            "config field 'notifications.active_hours_start' must be in 0..23",
+            exit_code=EXIT_CONFIG,
+        )
+    if not (1 <= active_end <= 24):
+        raise CommanderError(
+            "INVALID_CONFIG",
+            "config field 'notifications.active_hours_end' must be in 1..24",
+            exit_code=EXIT_CONFIG,
+        )
+    notifications = NotificationsConfig(
+        reminder_minutes=tuple(sorted(set(raw_reminders))),
+        active_hours_start=active_start,
+        active_hours_end=active_end,
+    )
+
     plugins_raw = raw.get("plugins", {}) or {}
     settings_raw = plugins_raw.get("settings", {}) or {}
     plugins = PluginsConfig(
@@ -317,6 +383,7 @@ def parse_config_text(text: str, *, source: str = "<config>") -> CommanderConfig
         core=core,
         llm=llm,
         notifiers=notifiers,
+        notifications=notifications,
         plugins=plugins,
         policy=policy,
         web=web,
@@ -383,7 +450,13 @@ default_launcher = "claude"
 user_cooldown_seconds = 300
 max_consecutive_auto = 5
 decide_interval_seconds = 600
+event_decide_debounce_seconds = 15
 # trusted_cwd_prefixes = []
+
+# [notifications]
+# reminder_minutes = [30, 60]
+# active_hours_start = 10
+# active_hours_end = 22
 
 [llm]
 # "auto" tries: claude -> codex -> agy

@@ -166,3 +166,58 @@ def test_store_upsert_decision_reopen_flag(tmp_path: Path) -> None:
         )
         assert still_open.terminal_turn == 2
         assert still_open.terminal_status == "idle"
+
+
+def test_store_v4_wait_state_and_decision_reminders(tmp_path: Path) -> None:
+    import json
+
+    db_path = tmp_path / "state.db"
+    with StateRepo(db_path) as repo:
+        repo.upsert_terminal(
+            "c:t1",
+            group_key="grp",
+            wait_state={"kind": "ci", "label": "CI #3", "signature": "ci:run1"},
+        )
+        trow = repo.get_terminal("c:t1")
+        assert trow is not None
+        assert trow["wait_since"]
+        first_since = trow["wait_since"]
+
+        # Unrelated update without wait_state preserves wait_state_json and wait_since.
+        repo.upsert_terminal("c:t1", last_turn=2)
+        trow2 = repo.get_terminal("c:t1")
+        assert trow2 is not None
+        assert trow2["wait_since"] == first_since
+        assert json.loads(trow2["wait_state_json"])["signature"] == "ci:run1"
+
+        # Updating with same identity preserves wait_since; changing signature resets wait_since.
+        repo.upsert_terminal(
+            "c:t1",
+            wait_state={"kind": "ci", "label": "CI #2", "signature": "ci:run1"},
+        )
+        assert repo.get_terminal("c:t1")["wait_since"] == first_since
+
+        # Explicit None clears wait_state.
+        repo.upsert_terminal("c:t1", wait_state=None)
+        cleared = repo.get_terminal("c:t1")
+        assert cleared is not None
+        assert cleared["wait_state_json"] is None
+        assert cleared["wait_since"] is None
+
+        # Reminders tracking and reset on reopen.
+        dec = repo.upsert_decision(
+            dedupe_key="d-rem",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Confirm",
+        )
+        assert dec.reminders_sent == ()
+        repo.record_decision_reminder(dec.id, [30, 60], reminded_at="2026-12-22T05:00:00+00:00")
+        updated = repo.list_decisions(status="open")[0]
+        assert updated.reminders_sent == (30, 60)
+        assert updated.last_reminded_at == "2026-12-22T05:00:00+00:00"
+
+        repo.update_decision_status(dec.id, "resolve", note="done")
+        reopened = repo.update_decision_status(dec.id, "reopen", note="again")
+        assert reopened.reminders_sent == ()
+        assert reopened.last_reminded_at is None
