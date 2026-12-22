@@ -34,6 +34,10 @@ test-integration:
 serve:
     uv run hcc-web --host {{host}} --port {{port}}
 
+# Build the public demo (real web UI, made-up data) into dist/demo
+demo-build:
+    python3 scripts/build_demo.py dist/demo
+
 # Run the supervision daemon in the foreground
 daemon-run:
     uv run hcc daemon run
