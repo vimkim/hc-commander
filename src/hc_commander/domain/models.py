@@ -341,6 +341,7 @@ class DecisionRecord:
     terminal_status: str = ""
     reminders_sent: tuple[int, ...] = ()
     last_reminded_at: str | None = None
+    reply_prompt: str = ""
 
 
 @dataclass(frozen=True)

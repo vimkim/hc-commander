@@ -110,7 +110,7 @@ cat ~/.config/hc-commander/web-token
 | `POST` | `/api/auth/logout` | Open | Clear `hcc_session` cookie |
 | `POST` | `/api/auto/mode` | Auth | Queue daemon auto-decider mode change (`auto\|watch_only\|off`) |
 | `POST` | `/api/terminals/spawn` | Auth | Queue spawning a new managed terminal |
-| `POST` | `/api/decisions/{id}/act` | Auth | Queue `accept_recommended`, `custom_reply`, or `resolve_only` |
+| `POST` | `/api/decisions/{id}/act` | Auth | Queue `accept_recommended` (sends `reply_prompt`), `custom_reply`, or `resolve_only` |
 | `POST` | `/api/terminals/{key}/send` | Auth | Queue text send (`{ "text": "...", "expected_group": ..., "force": false }`) |
 | `POST` | `/api/terminals/{key}/keys` | Auth | Queue 1 to 20 key names (`{ "keys": ["Enter"] }`) |
 | `POST` | `/api/terminals/{key}/put` | Auth | Stage and upload a file via `terminal.put` with optional guarded prompt |

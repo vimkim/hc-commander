@@ -304,6 +304,14 @@
       padding: 5px 9px;
       word-break: break-word;
     }
+    .action-hero-reply-prompt {
+      font-size: 12.5px;
+      color: var(--ink);
+      background: var(--accent-soft);
+      border-left: 2px solid var(--accent);
+      padding: 5px 9px;
+      word-break: break-word;
+    }
     tbody tr.row-needs-decision {
       background: var(--danger-soft);
       box-shadow: inset 3px 0 0 var(--danger);
@@ -1773,6 +1781,28 @@
       color: var(--ink-strong);
       font-weight: 600;
     }
+    .decision-reply-prompt {
+      margin-top: 6px;
+      max-width: 110ch;
+      padding: 6px 10px;
+      background: var(--accent-soft);
+      border-left: 2px solid var(--accent);
+      font-size: 12.5px;
+      color: var(--ink);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .decision-reply-prompt strong {
+      color: var(--ink-strong);
+      font-weight: 600;
+    }
+    .reply-prompt-code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-strong);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
     .reply-composer {
       margin-top: 9px;
       padding: 9px 10px;
@@ -3149,6 +3179,9 @@
       const TIP_TERMINATE = "Run CloseGate checks, then kill and remove this terminal session (confirmation required).";
       const TIP_OPEN_TERMINAL = "Open terminal drawer (switch between Transcript and Live PTY inside).";
       const TIP_TERMINAL_CLOSED = "Terminal is closed and can no longer be opened.";
+      const TIP_SEND_SUGGESTED = "Send the suggested agent reply verbatim to this terminal and resolve this decision.";
+      const TIP_REPLY_DECISION = "Write and send a custom reply to this terminal and resolve this decision.";
+      const TIP_RESOLVE_DECISION = "Mark this decision resolved without sending anything to the terminal.";
       const PTY_FONT_MAX = 13;
       const PTY_FONT_MIN = 8;
 
@@ -3864,7 +3897,7 @@
         if (cmd.action === "decision_accept" || cmd.action === "decision_reply" || cmd.action === "decision_resolve") {
           if (payload.decision_id == null) return null;
           const label = cmd.action === "decision_accept"
-            ? "Accepting..."
+            ? "Sending suggested..."
             : (cmd.action === "decision_reply" ? "Sending reply..." : "Resolving...");
           return { scopeKey: "dec:" + payload.decision_id, actionLabel: label };
         }
@@ -5061,6 +5094,7 @@
           const groupHint = meta.live ? (meta.sub || d.group_key || "") : (d.group_key || "");
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
           const canActOnTerminal = hasTerminal && meta.live;
+          const replyPrompt = String(d.reply_prompt || "").trim();
           const scopeKey = "dec:" + d.id;
           const pending = getPendingState(scopeKey, serverPendingMap);
           const isQueued = Boolean(pending && pending.phase !== "failed");
@@ -5075,9 +5109,9 @@
             actHtml = renderQueuedControls(pending);
           } else if (authenticated) {
             actHtml =
-              (canActOnTerminal && d.recommendation ? '<button type="button" class="sm primary" data-hero-accept="' + d.id + '">Accept</button>' : "") +
-              (canActOnTerminal ? '<button type="button" class="sm" data-hero-dec-reply="' + d.id + '">Reply</button>' : "") +
-              '<button type="button" class="sm" data-hero-resolve="' + d.id + '">Resolve</button>';
+              (canActOnTerminal && replyPrompt ? '<button type="button" class="sm primary" data-hero-accept="' + d.id + '" data-tip="' + esc(TIP_SEND_SUGGESTED) + '">Send suggested</button>' : "") +
+              (canActOnTerminal ? '<button type="button" class="sm" data-hero-dec-reply="' + d.id + '" data-tip="' + esc(TIP_REPLY_DECISION) + '">Reply</button>' : "") +
+              '<button type="button" class="sm" data-hero-resolve="' + d.id + '" data-tip="' + esc(TIP_RESOLVE_DECISION) + '">Resolve</button>';
           } else {
             actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
           }
@@ -5089,6 +5123,7 @@
                 '<textarea data-hero-reply-input="' + esc(replyKey) + '" placeholder="Type reply message to send to terminal...">' + esc(draftVal) + '</textarea>' +
                 '<div class="reply-composer-actions">' +
                   '<button type="button" class="sm primary" data-hero-reply-submit="' + esc(replyKey) + '" data-dec-id="' + d.id + '">Send reply</button>' +
+                  (replyPrompt ? '<button type="button" class="sm" data-hero-reply-use-suggested="' + esc(replyKey) + '" data-suggested-reply="' + esc(replyPrompt) + '">Use suggested</button>' : "") +
                   '<button type="button" class="sm" data-hero-reply-cancel="' + esc(replyKey) + '">Cancel</button>' +
                 '</div>' +
               '</div>'
@@ -5107,7 +5142,8 @@
                 '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
               '</div>' +
               '<div class="action-hero-summary">' + esc(d.summary) + '</div>' +
-              (d.recommendation ? '<div class="action-hero-rec"><strong>Recommendation:</strong> ' + esc(d.recommendation) + '</div>' : "") +
+              (d.recommendation ? '<div class="action-hero-rec"><strong>Recommended action:</strong> ' + esc(d.recommendation) + '</div>' : "") +
+              (replyPrompt ? '<div class="action-hero-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(replyPrompt) + '</span></div>' : "") +
               renderInlineError(pending) +
               replyBox +
             '</div>'
@@ -5157,7 +5193,8 @@
                 '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
               '</div>' +
               '<div class="action-hero-summary">' + esc(summary) + '</div>' +
-              (t.triage && t.triage.recommendation ? '<div class="action-hero-rec"><strong>Recommendation:</strong> ' + esc(t.triage.recommendation) + '</div>' : "") +
+              (t.triage && t.triage.recommendation ? '<div class="action-hero-rec"><strong>Recommended action:</strong> ' + esc(t.triage.recommendation) + '</div>' : "") +
+              (t.triage && t.triage.reply_prompt && String(t.triage.reply_prompt).trim() ? '<div class="action-hero-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(String(t.triage.reply_prompt).trim()) + '</span></div>' : "") +
               renderInlineError(pending) +
               replyBox +
             '</div>'
@@ -5183,8 +5220,8 @@
             const decId = el.getAttribute("data-hero-accept");
             startScopedCommand(
               "dec:" + decId,
-              "Accepting...",
-              "Accept decision #" + decId,
+              "Sending suggested...",
+              "Send suggested reply for decision #" + decId,
               function () {
                 return postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
               }
@@ -5242,6 +5279,18 @@
         heroEl.querySelectorAll("[data-hero-reply-input]").forEach(function (ta) {
           ta.addEventListener("input", function () {
             heroReplyDrafts[ta.getAttribute("data-hero-reply-input")] = ta.value;
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-reply-use-suggested]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const rkey = btn.getAttribute("data-hero-reply-use-suggested");
+            const suggested = btn.getAttribute("data-suggested-reply") || "";
+            heroReplyDrafts[rkey] = suggested;
+            const ta = heroEl.querySelector('[data-hero-reply-input="' + rkey + '"]');
+            if (ta) {
+              ta.value = suggested;
+              ta.focus();
+            }
           });
         });
         heroEl.querySelectorAll("[data-hero-reply-cancel]").forEach(function (btn) {
@@ -5305,6 +5354,7 @@
           const isOpen = d.status === "open";
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
           const canActOnTerminal = hasTerminal && meta.live;
+          const replyPrompt = String(d.reply_prompt || "").trim();
           const openTargetKey = (meta.terminal && meta.terminal.terminal_key) || d.terminal_key;
           const isSelected = selectedTerminalKey && openTargetKey === selectedTerminalKey;
           const scopeKey = "dec:" + d.id;
@@ -5329,9 +5379,9 @@
               actHtml = renderQueuedControls(pending);
             } else if (authenticated) {
               actHtml =
-                (canActOnTerminal && d.recommendation ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '">Accept</button>' : "") +
-                (canActOnTerminal ? '<button type="button" class="sm" data-dec-reply="' + d.id + '">Reply</button>' : "") +
-                '<button type="button" class="sm" data-dec-resolve="' + d.id + '">Resolve</button>';
+                (canActOnTerminal && replyPrompt ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '" data-tip="' + esc(TIP_SEND_SUGGESTED) + '">Send suggested</button>' : "") +
+                (canActOnTerminal ? '<button type="button" class="sm" data-dec-reply="' + d.id + '" data-tip="' + esc(TIP_REPLY_DECISION) + '">Reply</button>' : "") +
+                '<button type="button" class="sm" data-dec-resolve="' + d.id + '" data-tip="' + esc(TIP_RESOLVE_DECISION) + '">Resolve</button>';
             } else {
               actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
             }
@@ -5344,6 +5394,7 @@
                 '<textarea data-reply-input="' + d.id + '" placeholder="Type reply message to send to terminal...">' + esc(draftVal) + '</textarea>' +
                 '<div class="reply-composer-actions">' +
                   '<button type="button" class="sm primary" data-reply-submit="' + d.id + '">Send reply</button>' +
+                  (replyPrompt ? '<button type="button" class="sm" data-reply-use-suggested="' + d.id + '" data-suggested-reply="' + esc(replyPrompt) + '">Use suggested</button>' : "") +
                   '<button type="button" class="sm" data-reply-cancel="' + d.id + '">Cancel</button>' +
                 '</div>' +
               '</div>'
@@ -5364,7 +5415,10 @@
             '</div>' +
             '<div class="decision-summary">' + esc(d.summary) + '</div>' +
             (d.recommendation
-              ? '<div class="decision-rec"><strong>Recommendation:</strong> ' + esc(d.recommendation) + '</div>'
+              ? '<div class="decision-rec"><strong>Recommended action:</strong> ' + esc(d.recommendation) + '</div>'
+              : "") +
+            (replyPrompt
+              ? '<div class="decision-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(replyPrompt) + '</span></div>'
               : "") +
             (!isOpen && d.resolution_note
               ? '<div class="decision-rec"><strong>Resolution:</strong> ' + esc(d.resolution_note) + '</div>'
@@ -5386,8 +5440,8 @@
             const decId = el.getAttribute("data-dec-accept");
             startScopedCommand(
               "dec:" + decId,
-              "Accepting...",
-              "Accept decision #" + decId,
+              "Sending suggested...",
+              "Send suggested reply for decision #" + decId,
               function () {
                 return postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
               }
@@ -5408,6 +5462,18 @@
         bodyEl.querySelectorAll("[data-reply-input]").forEach(function (ta) {
           ta.addEventListener("input", function () {
             replyDrafts[ta.getAttribute("data-reply-input")] = ta.value;
+          });
+        });
+        bodyEl.querySelectorAll("[data-reply-use-suggested]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const decId = Number(btn.getAttribute("data-reply-use-suggested"));
+            const suggested = btn.getAttribute("data-suggested-reply") || "";
+            replyDrafts[decId] = suggested;
+            const ta = bodyEl.querySelector('[data-reply-input="' + decId + '"]');
+            if (ta) {
+              ta.value = suggested;
+              ta.focus();
+            }
           });
         });
         bodyEl.querySelectorAll("[data-reply-cancel]").forEach(function (btn) {

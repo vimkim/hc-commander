@@ -137,6 +137,14 @@ def build_decide_prompt(
         "- wait_external: waiting on CI, review, or an external process.\n"
         "- escalate: pause and ask a human (approval, ambiguous choice, risky operation).\n"
         "- noop: nothing to do right now.\n"
+        "Field rules:\n"
+        "- recommendation: concise guidance or recommended action for the HUMAN operator "
+        "(what to inspect, trade-offs, manual steps). Never sent to the terminal.\n"
+        "- reply_prompt: the EXACT verbatim message to type into the AGENT terminal. "
+        "Required for action='send'. For action='escalate', set reply_prompt ONLY when there "
+        "is a single concrete reply ready to send verbatim to the agent if the human approves; "
+        "otherwise set reply_prompt to ''. Never put instructions addressed to the human in "
+        "reply_prompt.\n"
         "When action is wait_external, also provide wait_kind and a concise wait_label.\n"
         f"{lang_line}\n"
         "Return ONLY valid JSON matching the required schema.\n\n"
@@ -1156,6 +1164,7 @@ def run_decide_cycle(
                     category="policy",
                     summary=f"{item['summary']} (blocked: {guard.reason})",
                     recommendation=item.get("recommendation", ""),
+                    reply_prompt=reply_text if guard.verdict == "escalate" else "",
                     detail={"rule_id": guard.rule_id, "verdict": guard.verdict},
                     terminal_turn=target.turn,
                     terminal_status=target.effective_status,
@@ -1324,6 +1333,7 @@ def run_decide_cycle(
                 category=item.get("category", "general"),
                 summary=item["summary"],
                 recommendation=item.get("recommendation", ""),
+                reply_prompt=str(item.get("reply_prompt", "")).strip(),
                 detail={"next_step": item.get("next_step", "")},
                 terminal_turn=target.turn,
                 terminal_status=target.effective_status,

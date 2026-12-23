@@ -221,3 +221,74 @@ def test_store_v4_wait_state_and_decision_reminders(tmp_path: Path) -> None:
         reopened = repo.update_decision_status(dec.id, "reopen", note="again")
         assert reopened.reminders_sent == ()
         assert reopened.last_reminded_at is None
+
+
+def test_store_v5_decision_reply_prompt_migration_and_upsert(tmp_path: Path) -> None:
+    import sqlite3
+
+    from hc_commander.store.db import _MIGRATION_V1, _MIGRATION_V2, _MIGRATION_V3, _MIGRATION_V4
+
+    db_path = tmp_path / "v4.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(_MIGRATION_V1)
+    conn.executescript(_MIGRATION_V2)
+    conn.executescript(_MIGRATION_V3)
+    conn.executescript(_MIGRATION_V4)
+    conn.execute("PRAGMA user_version = 4")
+    conn.execute(
+        """
+        INSERT INTO decisions (
+            dedupe_key, terminal_key, group_key, category, summary,
+            recommendation, detail_json, status, resolution_note, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, '{}', 'open', '', ?, ?)
+        """,
+        (
+            "legacy-1",
+            "c:t1",
+            "grp",
+            "general",
+            "Legacy summary",
+            "Review plan.md manually",
+            "2026-12-22T00:00:00+00:00",
+            "2026-12-22T00:00:00+00:00",
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    with StateRepo(db_path) as repo:
+        decs = repo.list_decisions(status="open")
+        assert len(decs) == 1
+        assert decs[0].recommendation == "Review plan.md manually"
+        assert decs[0].reply_prompt == ""
+
+        d_new = repo.upsert_decision(
+            dedupe_key="v5-1",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Approve step",
+            recommendation="Check diff then reply",
+            reply_prompt="Approved, proceed.",
+        )
+        assert d_new.recommendation == "Check diff then reply"
+        assert d_new.reply_prompt == "Approved, proceed."
+
+        d_updated = repo.upsert_decision(
+            dedupe_key="v5-1",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Approve step",
+            recommendation="Manual check only",
+            reply_prompt="",
+        )
+        assert d_updated.recommendation == "Manual check only"
+        assert d_updated.reply_prompt == ""
+
+        d_default = repo.upsert_decision(
+            dedupe_key="v5-2",
+            terminal_key="c:t1",
+            group_key="grp",
+            summary="Human only",
+            recommendation="Inspect logs",
+        )
+        assert d_default.reply_prompt == ""

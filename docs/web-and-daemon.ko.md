@@ -110,7 +110,7 @@ cat ~/.config/hc-commander/web-token
 | `POST` | `/api/auth/logout` | 공개 | `hcc_session` 쿠키 삭제 |
 | `POST` | `/api/auto/mode` | 인증 | 데몬 자동 결정 모드 변경 큐 적재 (`auto\|watch_only\|off`) |
 | `POST` | `/api/terminals/spawn` | 인증 | 새 관리 터미널 생성(`spawn`) 큐 적재 |
-| `POST` | `/api/decisions/{id}/act` | 인증 | `accept_recommended`, `custom_reply`, `resolve_only` 명령 큐 적재 |
+| `POST` | `/api/decisions/{id}/act` | 인증 | `accept_recommended`(`reply_prompt` 전송), `custom_reply`, `resolve_only` 명령 큐 적재 |
 | `POST` | `/api/terminals/{key}/send` | 인증 | 텍스트 전송 큐 적재 (`{ "text": "...", "expected_group": ..., "force": false }`) |
 | `POST` | `/api/terminals/{key}/keys` | 인증 | 1~20개 키 이름 입력 큐 적재 (`{ "keys": ["Enter"] }`) |
 | `POST` | `/api/terminals/{key}/put` | 인증 | `terminal.put` 파일 업로드 및 선택적 프롬프트 전송 큐 적재 |

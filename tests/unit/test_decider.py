@@ -153,7 +153,10 @@ def test_decider_guard_blocks_send_escalates_and_notifies(tmp_path: Path) -> Non
         assert client.sent == []
         row = repo.get_terminal("core1:t1")
         assert row is not None and row["paused"] == 1
-        assert len(repo.list_decisions(status="open")) == 1
+        decs = repo.list_decisions(status="open")
+        assert len(decs) == 1
+        assert decs[0].recommendation == "Approve"
+        assert decs[0].reply_prompt == ""
         assert len(notifier.events) == 1
         assert notifier.events[0].kind == "auto_guard_escalate"
 
@@ -898,3 +901,89 @@ def test_decider_does_not_auto_trust_untrusted_cwd(tmp_path: Path) -> None:
         assert calls == 1
         assert client.keys_sent == []
         assert res["outcomes"][0]["outcome"] == "escalated"
+
+
+def test_decider_separates_recommendation_and_reply_prompt(tmp_path: Path) -> None:
+    from hc_commander.domain.triage import build_check_prompt
+    from hc_commander.runtime.decider import build_decide_prompt
+
+    decide_prompt = build_decide_prompt([{"terminal_key": "core1:t1"}], [])
+    check_prompt = build_check_prompt([{"terminal_key": "core1:t1"}], [])
+    for prompt in (decide_prompt, check_prompt):
+        assert "recommendation" in prompt
+        assert "HUMAN" in prompt
+        assert "reply_prompt" in prompt
+        assert "AGENT" in prompt
+
+    class _EscalateGuard:
+        guard_id = "test:esc_deploy"
+
+        def evaluate_action(
+            self, target: Target, *, text: str, action: str, signals
+        ) -> GuardDecision:
+            return GuardDecision("escalate", self.guard_id, "needs human confirmation")
+
+    cfg = CommanderConfig(core=CoreConfig(max_consecutive_auto=3))
+
+    # Guard escalate preserves both recommendation and verbatim reply_prompt.
+    reg_esc = PluginRegistry()
+    reg_esc.register_policy_guard(_EscalateGuard())
+    with StateRepo(tmp_path / "esc.db") as repo:
+        run_decide_cycle(
+            _FakeClient([_target()]),
+            repo,
+            cfg,
+            reg_esc,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "send",
+                            "summary": "Wants to deploy",
+                            "recommendation": "Verify staging checklist before approving",
+                            "reply_prompt": "run deploy now",
+                        }
+                    ]
+                }
+            ),
+        )
+        dec = repo.list_decisions(status="open")[0]
+        assert dec.recommendation == "Verify staging checklist before approving"
+        assert dec.reply_prompt == "run deploy now"
+
+    # action='escalate' stores human-only recommendation with empty reply_prompt,
+    # or preserves a concrete verbatim reply_prompt when provided.
+    reg = PluginRegistry()
+    with StateRepo(tmp_path / "escalate.db") as repo:
+        run_decide_cycle(
+            _FakeClient([_target("t1"), _target("t2")]),
+            repo,
+            cfg,
+            reg,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "escalate",
+                            "summary": "Need choice",
+                            "recommendation": "Compare option A and B in plan.md.",
+                            "reply_prompt": "",
+                        },
+                        {
+                            "terminal_key": "core1:t2",
+                            "action": "escalate",
+                            "summary": "Ready for phase 2",
+                            "recommendation": "Review plan.md then approve.",
+                            "reply_prompt": "confirmed-issue-flow implement CBRD-1",
+                        },
+                    ]
+                }
+            ),
+        )
+        by_term = {d.terminal_key: d for d in repo.list_decisions(status="open")}
+        assert by_term["core1:t1"].recommendation == "Compare option A and B in plan.md."
+        assert by_term["core1:t1"].reply_prompt == ""
+        assert by_term["core1:t2"].recommendation == "Review plan.md then approve."
+        assert by_term["core1:t2"].reply_prompt == "confirmed-issue-flow implement CBRD-1"

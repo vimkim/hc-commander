@@ -191,8 +191,20 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                                         "custom_reply",
                                         "resolve_only",
                                     ],
+                                    "description": (
+                                        "accept_recommended sends the decision's reply_prompt "
+                                        "(distinct from human-facing recommendation); "
+                                        "custom_reply sends message; "
+                                        "resolve_only resolves without sending."
+                                    ),
                                 },
-                                "message": {"type": "string"},
+                                "message": {
+                                    "type": "string",
+                                    "description": (
+                                        "Required for custom_reply; optional override for "
+                                        "accept_recommended or resolution note for resolve_only."
+                                    ),
+                                },
                             },
                         }
                     }

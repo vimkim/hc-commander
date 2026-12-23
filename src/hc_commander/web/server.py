@@ -1005,19 +1005,36 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                                 },
                             )
                             return
-                        text = message or target_dec.recommendation
-                        if not text:
-                            self._send_json(
-                                HTTPStatus.BAD_REQUEST,
-                                {
-                                    "ok": False,
-                                    "error": {
-                                        "code": "EMPTY_MESSAGE",
-                                        "message": "reply message is required",
+                        if raw_action == "accept_recommended":
+                            text = message or target_dec.reply_prompt.strip()
+                            if not text:
+                                self._send_json(
+                                    HTTPStatus.BAD_REQUEST,
+                                    {
+                                        "ok": False,
+                                        "error": {
+                                            "code": "NO_REPLY_PROMPT",
+                                            "message": "decision has no suggested agent reply "
+                                            "(reply_prompt); use custom_reply with message or "
+                                            "resolve_only",
+                                        },
                                     },
-                                },
-                            )
-                            return
+                                )
+                                return
+                        else:
+                            text = message
+                            if not text:
+                                self._send_json(
+                                    HTTPStatus.BAD_REQUEST,
+                                    {
+                                        "ok": False,
+                                        "error": {
+                                            "code": "EMPTY_MESSAGE",
+                                            "message": "reply message is required",
+                                        },
+                                    },
+                                )
+                                return
                         queue_action = (
                             "decision_accept"
                             if raw_action == "accept_recommended"

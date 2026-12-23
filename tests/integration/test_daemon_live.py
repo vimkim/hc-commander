@@ -67,7 +67,8 @@ class _Watcher:
                     "terminal_key": t.terminal_key,
                     "group_key": t.group,
                     "summary": "Review watcher item",
-                    "recommendation": "echo watcher_ok",
+                    "recommendation": "Verify watcher output",
+                    "reply_prompt": "echo watcher_ok",
                 },
             )
         ]

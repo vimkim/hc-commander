@@ -129,7 +129,8 @@
       id: nextDecision++, dedupe_key: item.key + ":" + item.step, terminal_key: item.agents[0].key, group_key: item.key,
       category: plan ? "plan" : "question",
       summary: plan ? "Plan for " + item.key + " is ready: " + item.task.plan + "." : item.task.question,
-      recommendation: plan ? "Approve the plan and start." : item.task.recommendation,
+      recommendation: plan ? "Review the plan and approve to start implementation." : "Review the question and reply: " + item.task.recommendation,
+      reply_prompt: plan ? "Approved. Start implementing the plan." : item.task.recommendation,
       detail_json: "{}", status: "open", resolution_note: "", created_at: at, updated_at: at, resolved_at: null, terminal_turn: 4, terminal_status: "blocked", reminders_sent: [], last_reminded_at: null
     });
     decisions.length = Math.min(decisions.length, 20);
@@ -151,7 +152,7 @@
 
     decisions.forEach(function (d) {
       if (d.group_key !== item.key || d.status !== "open") return;
-      Object.assign(d, { status: "resolved", resolved_at: at, updated_at: at, resolution_note: "Accepted: " + d.recommendation });
+      Object.assign(d, { status: "resolved", resolved_at: at, updated_at: at, resolution_note: "Sent reply: " + (d.reply_prompt || d.recommendation) });
       command(item, "web", "send", { decision_id: d.id }, at);
       log(item, "web", "decision_accept", "ok", at);
     });

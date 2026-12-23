@@ -161,7 +161,8 @@ def test_web_commands_are_marked_operator_direct(web) -> None:
             terminal_key="core1:t1",
             group_key=None,
             summary="s",
-            recommendation="go",
+            recommendation="Check status",
+            reply_prompt="go",
         )
     assert payload == {"text": "hello", "force": False, "operator_direct": True}
 
@@ -308,7 +309,8 @@ def test_server_wakes_daemon_on_enqueue_not_on_cancel(web, monkeypatch) -> None:
             terminal_key="core1:t1",
             group_key="grp",
             summary="Need reply",
-            recommendation="Continue",
+            recommendation="Review before continuing",
+            reply_prompt="Continue",
         )
 
     conn.request("POST", "/api/terminals/core1%3At1/pause", body="{}", headers=headers)

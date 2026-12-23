@@ -175,7 +175,8 @@ def test_web_server_read_and_authenticated_write_queue(tmp_path: Path) -> None:
             terminal_key="core1:t1",
             group_key="grp",
             summary="Approve step",
-            recommendation="proceed",
+            recommendation="Review carefully",
+            reply_prompt="proceed",
         )
 
     server = create_server(
@@ -237,6 +238,11 @@ def test_web_server_read_and_authenticated_write_queue(tmp_path: Path) -> None:
             body = json.loads(resp.read().decode())
             assert body["ok"] is True
             cmd_id = body["command_id"]
+
+        with StateRepo(state_dir / "state.db", readonly=True) as ro:
+            queued_cmds = ro.list_commands(status="pending")
+            assert len(queued_cmds) == 1
+            assert json.loads(queued_cmds[0].payload_json)["text"] == "proceed"
 
         # Authenticated pause queues cleanly even with ':' in terminal key.
         encoded_key = quote("core1:t1", safe="")
@@ -1309,6 +1315,104 @@ def test_decision_act_rejects_terminal_less_accept_and_reply(
     assert payload["command"]["action"] == "decision_resolve"
 
 
+def test_decision_act_rejects_accept_without_reply_prompt_and_empty_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    state_dir = tmp_path / "state" / "hc-commander"
+    tok_path = tmp_path / "web-token"
+    with StateRepo(state_dir / "state.db") as repo:
+        dec_human_only = repo.upsert_decision(
+            dedupe_key="human:only",
+            terminal_key="core1:t1",
+            group_key="grp",
+            category="approval",
+            summary="Review plan before approving",
+            recommendation="Open plan.md and decide between A and B.",
+            reply_prompt="",
+        )
+        dec_with_reply = repo.upsert_decision(
+            dedupe_key="with:reply",
+            terminal_key="core1:t2",
+            group_key="grp",
+            category="approval",
+            summary="Ready to proceed",
+            recommendation="Review plan.md before approving.",
+            reply_prompt="implement phase 2",
+        )
+
+    server = create_server(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+
+        # accept_recommended must NEVER fall back to human-facing recommendation.
+        req_no_prompt = urllib.request.Request(
+            f"{base}/api/decisions/{dec_human_only.id}/act",
+            data=json.dumps({"action": "accept_recommended"}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(req_no_prompt, timeout=5)
+        assert exc_info.value.code == 400
+        assert json.loads(exc_info.value.read().decode())["error"]["code"] == "NO_REPLY_PROMPT"
+
+        # custom_reply without message returns EMPTY_MESSAGE.
+        req_empty_reply = urllib.request.Request(
+            f"{base}/api/decisions/{dec_with_reply.id}/act",
+            data=json.dumps({"action": "custom_reply", "message": "   "}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as empty_exc:
+            urllib.request.urlopen(req_empty_reply, timeout=5)
+        assert empty_exc.value.code == 400
+        assert json.loads(empty_exc.value.read().decode())["error"]["code"] == "EMPTY_MESSAGE"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    # CLI decision act must enforce the same separation.
+    with pytest.raises(CommanderError) as cli_no_prompt:
+        dispatch_decision(
+            argparse.Namespace(
+                decision_cmd="act",
+                decision_id=dec_human_only.id,
+                action="accept",
+                message="",
+                actor="user",
+            )
+        )
+    assert cli_no_prompt.value.code == "NO_REPLY_PROMPT"
+
+    kind, payload = dispatch_decision(
+        argparse.Namespace(
+            decision_cmd="act",
+            decision_id=dec_with_reply.id,
+            action="accept",
+            message="",
+            actor="user",
+        )
+    )
+    assert kind == "decision_act"
+    assert payload["command"]["action"] == "decision_accept"
+    assert json.loads(payload["command"]["payload_json"])["text"] == "implement phase 2"
+
+
 def test_web_plugin_views_and_plugin_action_routes(tmp_path: Path) -> None:
     from hc_commander.domain.models import PluginActionResult, WebViewData, WebViewSpec
 
@@ -1531,10 +1635,13 @@ def test_index_html_decision_cards_open_button_and_closed_guard() -> None:
         assert "TIP_TERMINAL_CLOSED" in fn_body
         assert ">Closed</span>" in fn_body
         accept_marker = (
-            "canActOnTerminal && d.recommendation ? "
+            "canActOnTerminal && replyPrompt ? "
             f'\'<button type="button" class="sm primary" {accept_attr}'
         )
         assert accept_marker in fn_body
+        assert ">Send suggested</button>" in fn_body
+        assert "<strong>Recommended action:</strong>" in fn_body
+        assert "<strong>Suggested reply to agent:</strong>" in fn_body
         assert f'canActOnTerminal ? \'<button type="button" class="sm" {reply_attr}' in fn_body
 
 

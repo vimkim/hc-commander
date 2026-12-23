@@ -140,7 +140,7 @@ hcc decision resolve 12 --note "No longer needed"
 hcc decision reopen 12
 ```
 
-- `decision act ... --action accept|reply` queues a `decision_accept` or `decision_reply` command into `operator_commands`. When the daemon dispatches it, the daemon runs `PolicyGuard`, verifies `expected_group`, sends the text to `hc`, marks the decision `resolved`, and clears `paused` and the circuit breaker on the terminal.
+- `decision act ... --action accept|reply` queues a `decision_accept` (sending the decision's `reply_prompt`, distinct from human-facing `recommendation`) or `decision_reply` command into `operator_commands`. When the daemon dispatches it, the daemon runs `PolicyGuard`, verifies `expected_group`, sends the text to `hc`, marks the decision `resolved`, and clears `paused` and the circuit breaker on the terminal.
 - Direct terminal replies (a `turn` advance or transition into `working` observed by the daemon) automatically resolve superseded open decisions (excluding `circuit_breaker`) with `"auto-resolved: answered directly in terminal"`, clear auto-escalation pauses while preserving manual pauses and circuit breakers, and update `last_user_activity_at` for `core.user_cooldown_seconds`.
 - `decision resolve` and `decision reopen` update `state.db` directly without sending text to any terminal.
 - You can inspect and act on decisions in the web UI as well. See [Web UI and daemon](./web-and-daemon.md).

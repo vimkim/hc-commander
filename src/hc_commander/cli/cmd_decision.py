@@ -89,13 +89,23 @@ def dispatch_decision(args: argparse.Namespace) -> tuple[str, Any]:
                         "NO_TARGET_TERMINAL",
                         "decision is not linked to a terminal; use --action resolve",
                     )
-                text = args.message or dec.recommendation
-                if not text:
-                    raise CommanderError(
-                        "EMPTY_MESSAGE",
-                        "decision has no recommendation; pass --message",
-                    )
-                queue_action = "decision_accept" if args.action == "accept" else "decision_reply"
+                if args.action == "accept":
+                    text = args.message.strip() or dec.reply_prompt.strip()
+                    if not text:
+                        raise CommanderError(
+                            "NO_REPLY_PROMPT",
+                            "decision has no suggested agent reply (reply_prompt); "
+                            "pass --message or use --action reply",
+                        )
+                    queue_action = "decision_accept"
+                else:
+                    text = args.message.strip()
+                    if not text:
+                        raise CommanderError(
+                            "EMPTY_MESSAGE",
+                            "reply message is required; pass --message",
+                        )
+                    queue_action = "decision_reply"
                 queued = repo.enqueue_command(
                     actor=args.actor,
                     terminal_key=dec.terminal_key,

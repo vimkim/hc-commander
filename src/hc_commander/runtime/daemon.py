@@ -996,6 +996,7 @@ def run_watcher_tick(
                         category=str(payload.get("category", watcher.plugin_id)),
                         summary=str(payload.get("summary", "")),
                         recommendation=str(payload.get("recommendation", "")),
+                        reply_prompt=str(payload.get("reply_prompt", "")).strip(),
                         detail=dict(payload.get("detail", {})),
                         terminal_turn=w_target.turn if w_target is not None else None,
                         terminal_status=(w_target.effective_status if w_target is not None else ""),

@@ -304,6 +304,7 @@ class StateRepo:
             except (json.JSONDecodeError, TypeError, ValueError):
                 reminders_tuple = ()
         last_reminded_at = row["last_reminded_at"] if "last_reminded_at" in keys else None
+        raw_reply_prompt = row["reply_prompt"] if "reply_prompt" in keys else ""
         return DecisionRecord(
             id=int(row["id"]),
             dedupe_key=str(row["dedupe_key"]),
@@ -322,6 +323,7 @@ class StateRepo:
             terminal_status=str(raw_status or ""),
             reminders_sent=reminders_tuple,
             last_reminded_at=last_reminded_at,
+            reply_prompt=str(raw_reply_prompt or ""),
         )
 
     def upsert_decision(
@@ -332,6 +334,7 @@ class StateRepo:
         group_key: str | None,
         summary: str,
         recommendation: str = "",
+        reply_prompt: str = "",
         category: str = "general",
         detail: dict[str, Any] | None = None,
         terminal_turn: int | None = None,
@@ -348,6 +351,7 @@ class StateRepo:
                     category = excluded.category,
                     summary = excluded.summary,
                     recommendation = excluded.recommendation,
+                    reply_prompt = excluded.reply_prompt,
                     detail_json = excluded.detail_json,
                     status = 'open',
                     resolution_note = CASE
@@ -382,6 +386,7 @@ class StateRepo:
                     category = excluded.category,
                     summary = excluded.summary,
                     recommendation = excluded.recommendation,
+                    reply_prompt = excluded.reply_prompt,
                     detail_json = excluded.detail_json,
                     updated_at = excluded.updated_at,
                     terminal_turn = COALESCE(decisions.terminal_turn, excluded.terminal_turn),
@@ -394,9 +399,9 @@ class StateRepo:
             f"""
             INSERT INTO decisions (
                 dedupe_key, terminal_key, group_key, category, summary,
-                recommendation, detail_json, status, resolution_note,
+                recommendation, reply_prompt, detail_json, status, resolution_note,
                 created_at, updated_at, terminal_turn, terminal_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?, ?, ?)
             {conflict_sql}
             """,
             (
@@ -406,6 +411,7 @@ class StateRepo:
                 category,
                 summary,
                 recommendation,
+                reply_prompt,
                 detail_json,
                 now,
                 now,
