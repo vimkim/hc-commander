@@ -628,6 +628,11 @@ def _apply_auto_trust(
             terminal_status=target.effective_status,
             reopen=True,
         )
+        repo.dismiss_superseded_decisions(
+            tkey,
+            keep_dedupe_key=dec.dedupe_key,
+            note=f"superseded by decision #{dec.id}",
+        )
         warnings.extend(
             _emit_notifications(
                 registry,
@@ -1082,6 +1087,11 @@ def run_decide_cycle(
                     terminal_status=target.effective_status,
                     reopen=True,
                 )
+                repo.dismiss_superseded_decisions(
+                    tkey,
+                    keep_dedupe_key=dec.dedupe_key,
+                    note=f"superseded by decision #{dec.id}",
+                )
                 warnings.extend(
                     _emit_notifications(
                         registry,
@@ -1169,6 +1179,11 @@ def run_decide_cycle(
                     terminal_turn=target.turn,
                     terminal_status=target.effective_status,
                     reopen=True,
+                )
+                repo.dismiss_superseded_decisions(
+                    tkey,
+                    keep_dedupe_key=dec.dedupe_key,
+                    note=f"superseded by decision #{dec.id}",
                 )
                 warnings.extend(
                     _emit_notifications(
@@ -1294,6 +1309,11 @@ def run_decide_cycle(
                     terminal_status=expected_status,
                     reopen=True,
                 )
+                repo.dismiss_superseded_decisions(
+                    tkey,
+                    keep_dedupe_key=dec.dedupe_key,
+                    note=f"superseded by decision #{dec.id}",
+                )
                 warnings.extend(
                     _emit_notifications(
                         registry,
@@ -1308,6 +1328,8 @@ def run_decide_cycle(
                         repo=repo,
                     )
                 )
+            else:
+                repo.dismiss_superseded_decisions(tkey, note="superseded by auto_send")
             outcomes.append(
                 {
                     "terminal_key": tkey,
@@ -1338,6 +1360,11 @@ def run_decide_cycle(
                 terminal_turn=target.turn,
                 terminal_status=target.effective_status,
                 reopen=True,
+            )
+            repo.dismiss_superseded_decisions(
+                tkey,
+                keep_dedupe_key=dec.dedupe_key,
+                note=f"superseded by decision #{dec.id}",
             )
             warnings.extend(
                 _emit_notifications(

@@ -196,6 +196,86 @@ def test_decider_circuit_breaker_trips_on_consecutive_sends(tmp_path: Path) -> N
         assert any(e.kind == "circuit_breaker" for e in notifier.events)
 
 
+def test_decider_re_escalation_and_auto_send_dismiss_superseded_decisions(tmp_path: Path) -> None:
+    cfg = CommanderConfig(core=CoreConfig(max_consecutive_auto=5))
+    reg = PluginRegistry()
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        client1 = _FakeClient([_target(turn=1)], screen="first prompt")
+        r1 = run_decide_cycle(
+            client1,
+            repo,
+            cfg,
+            reg,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "escalate",
+                            "category": "plan_approval",
+                            "summary": "Initial escalation",
+                        }
+                    ]
+                }
+            ),
+        )
+        d1_id = r1["outcomes"][0]["decision_id"]
+        assert [d.id for d in repo.list_decisions(status="open")] == [d1_id]
+
+        # Resume and re-escalate on updated context/category -> old decision is dismissed.
+        repo.upsert_terminal("core1:t1", paused=False, pause_reason="")
+        client2 = _FakeClient([_target(turn=1)], screen="updated policy prompt")
+        r2 = run_decide_cycle(
+            client2,
+            repo,
+            cfg,
+            reg,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "escalate",
+                            "category": "design_choice",
+                            "summary": "Re-escalated decision",
+                        }
+                    ]
+                }
+            ),
+        )
+        d2_id = r2["outcomes"][0]["decision_id"]
+        assert d2_id != d1_id
+        assert [d.id for d in repo.list_decisions(status="open")] == [d2_id]
+        dismissed = {d.id: d for d in repo.list_decisions(status="dismissed")}
+        assert d1_id in dismissed
+        assert f"#{d2_id}" in dismissed[d1_id].resolution_note
+
+        # Resume and auto-send -> remaining open decision for terminal_key is dismissed.
+        repo.upsert_terminal("core1:t1", paused=False, pause_reason="")
+        client3 = _FakeClient([_target(turn=1)], screen="standing auto policy prompt")
+        r3 = run_decide_cycle(
+            client3,
+            repo,
+            cfg,
+            reg,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "send",
+                            "summary": "Auto approved",
+                            "reply_prompt": "Proceed",
+                        }
+                    ]
+                }
+            ),
+        )
+        assert r3["outcomes"][0]["outcome"] == "sent"
+        assert repo.list_decisions(status="open") == []
+
+
 def test_archive_stale_decisions(tmp_path: Path) -> None:
     now = datetime.now(UTC)
     old_iso = (now - timedelta(hours=30)).isoformat(timespec="seconds")

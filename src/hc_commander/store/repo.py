@@ -426,6 +426,34 @@ class StateRepo:
         assert row is not None
         return self._row_to_decision(row)
 
+    def dismiss_superseded_decisions(
+        self,
+        terminal_key: str,
+        *,
+        keep_dedupe_key: str | None = None,
+        note: str = "superseded by newer escalation",
+    ) -> int:
+        """Dismiss any older open decisions on terminal_key (except keep_dedupe_key)."""
+        if not terminal_key:
+            return 0
+        now = utc_now_iso()
+        if keep_dedupe_key:
+            cur = self._conn.execute(
+                "UPDATE decisions SET status = 'dismissed', resolution_note = ?, "
+                "resolved_at = ?, updated_at = ? "
+                "WHERE terminal_key = ? AND status = 'open' AND dedupe_key != ?",
+                (note, now, now, terminal_key, keep_dedupe_key),
+            )
+        else:
+            cur = self._conn.execute(
+                "UPDATE decisions SET status = 'dismissed', resolution_note = ?, "
+                "resolved_at = ?, updated_at = ? "
+                "WHERE terminal_key = ? AND status = 'open'",
+                (note, now, now, terminal_key),
+            )
+        self._conn.commit()
+        return cur.rowcount
+
     def list_decisions(self, *, status: str | None = None) -> list[DecisionRecord]:
         if status:
             rows = self._conn.execute(
