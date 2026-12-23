@@ -65,7 +65,11 @@ from hc_commander.web.snapshot import (
     load_web_view_data,
     load_web_views,
 )
-from hc_commander.web.spawn_options import list_directory_entries, load_spawn_options
+from hc_commander.web.spawn_options import (
+    discover_agy_models,
+    list_directory_entries,
+    load_spawn_options,
+)
 
 __all__ = ["WebServerContext", "create_server", "create_servers", "main"]
 
@@ -1601,6 +1605,12 @@ def main(argv: list[str] | None = None) -> None:
         sys.stderr.write(f"hcc-web listening on http://{bind_host}:{bind_port}/\n")
     sys.stderr.write(f"hcc-web write token: {format_display_token_path(tok_path)}\n")
     sys.stderr.flush()
+
+    threading.Thread(
+        target=discover_agy_models,
+        daemon=True,
+        name="hcc-web-warm-models",
+    ).start()
 
     extra_threads: list[threading.Thread] = []
     for srv in servers[1:]:

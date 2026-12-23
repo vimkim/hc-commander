@@ -43,9 +43,10 @@ CLAUDE_MODEL_PRESETS: tuple[dict[str, str], ...] = (
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
 _CLAUDE_SLOT_RE = re.compile(r"^ai\d+$")
-_AGY_MODELS_CACHE_TTL = 300.0
+_AGY_MODELS_CACHE_TTL = 1800.0
 _AGY_MODELS_FAIL_TTL = 30.0
 _AGY_MODELS_LOCK = threading.Lock()
+_AGY_MODELS_FETCH_LOCK = threading.Lock()
 _AGY_MODELS_CACHE: tuple[float, float, list[dict[str, str]]] | None = None
 
 
@@ -91,7 +92,7 @@ def parse_agy_models_output(raw: str) -> list[dict[str, str]]:
 
 def discover_agy_models(
     *,
-    timeout: float = 3.0,
+    timeout: float = 10.0,
     force_refresh: bool = False,
 ) -> list[dict[str, str]]:
     """Discover available `agy` models dynamically with fail-open timeout and memory cache."""
@@ -102,28 +103,41 @@ def discover_agy_models(
             if _AGY_MODELS_CACHE is not None and now < _AGY_MODELS_CACHE[0]:
                 return [dict(item) for item in _AGY_MODELS_CACHE[2]]
 
-    discovered: list[dict[str, str]] = []
-    ttl = _AGY_MODELS_FAIL_TTL
-    if shutil.which("agy"):
-        try:
-            proc = subprocess.run(
-                ["agy", "models"],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-            if proc.returncode == 0 and proc.stdout:
-                discovered = parse_agy_models_output(proc.stdout)
-                if discovered:
-                    ttl = _AGY_MODELS_CACHE_TTL
-        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-            discovered = []
+    with _AGY_MODELS_FETCH_LOCK:
+        now = time.monotonic()
+        if not force_refresh:
+            with _AGY_MODELS_LOCK:
+                if _AGY_MODELS_CACHE is not None and now < _AGY_MODELS_CACHE[0]:
+                    return [dict(item) for item in _AGY_MODELS_CACHE[2]]
 
-    expires_at = time.monotonic() + ttl
-    with _AGY_MODELS_LOCK:
-        _AGY_MODELS_CACHE = (expires_at, ttl, [dict(item) for item in discovered])
-    return [dict(item) for item in discovered]
+        discovered: list[dict[str, str]] = []
+        if shutil.which("agy"):
+            try:
+                proc = subprocess.run(
+                    ["agy", "models"],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    check=False,
+                )
+                if proc.returncode == 0 and proc.stdout:
+                    discovered = parse_agy_models_output(proc.stdout)
+            except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+                discovered = []
+
+        with _AGY_MODELS_LOCK:
+            if discovered:
+                ttl = _AGY_MODELS_CACHE_TTL
+                items = [dict(item) for item in discovered]
+            else:
+                ttl = _AGY_MODELS_FAIL_TTL
+                if _AGY_MODELS_CACHE is not None and _AGY_MODELS_CACHE[2]:
+                    items = [dict(item) for item in _AGY_MODELS_CACHE[2]]
+                else:
+                    items = []
+            expires_at = time.monotonic() + ttl
+            _AGY_MODELS_CACHE = (expires_at, ttl, [dict(item) for item in items])
+        return [dict(item) for item in items]
 
 
 def _is_agy_launcher(name: str) -> bool:

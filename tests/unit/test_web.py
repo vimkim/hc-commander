@@ -1751,6 +1751,7 @@ def test_web_spawn_options_fs_list_and_create_cwd(monkeypatch, tmp_path: Path) -
         "_fetch_live_terminals",
         lambda _s, _p: (fake_rows, [], ""),
     )
+    monkeypatch.setattr(web_spawn_options, "discover_agy_models", lambda **_kw: [])
 
     cfg = parse_config_text(
         f"""
@@ -2924,10 +2925,12 @@ def test_spawn_options_launcher_models_discovery_cache_and_fail_open(
     # Dynamic discovery + memory cache.
     web_spawn_options.clear_launcher_models_cache()
     calls = 0
+    seen_timeouts: list[float | None] = []
 
     def _fake_run(cmd, **kwargs):
         nonlocal calls
         calls += 1
+        seen_timeouts.append(kwargs.get("timeout"))
         assert cmd == ["agy", "models"]
         return subprocess.CompletedProcess(
             cmd,
@@ -2944,14 +2947,17 @@ def test_spawn_options_launcher_models_discovery_cache_and_fail_open(
     assert first == [{"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"}]
     assert second == first
     assert calls == 1
+    assert seen_timeouts == [10.0]
 
-    # Fail-open on timeout.
-    web_spawn_options.clear_launcher_models_cache()
-
+    # Retain last known non-empty cache if a later refresh after expiry fails/times out.
     def _timeout_run(cmd, **kwargs):
-        raise subprocess.TimeoutExpired(cmd, 3.0)
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout") or 10.0)
 
     monkeypatch.setattr(web_spawn_options.subprocess, "run", _timeout_run)
+    assert web_spawn_options.discover_agy_models(force_refresh=True) == first
+
+    # Cold timeout after clearing cache still fails open to [].
+    web_spawn_options.clear_launcher_models_cache()
     assert web_spawn_options.discover_agy_models() == []
 
     # build_launcher_models per family.
