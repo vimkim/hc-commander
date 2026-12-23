@@ -2283,16 +2283,49 @@ def test_index_html_cute_agent_state_animations() -> None:
         Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
     ).read_text(encoding="utf-8")
 
+    # --review-wait must be unmistakable violet/purple, never green/teal
+    assert "--review-wait: #7c3aed;" in index_html
+    assert "--review-wait: #c678dd;" in index_html
+    assert "#0f8b8d" not in index_html
+    assert "#56b6c2" not in index_html
+
+    # --ci-wait must be warm amber/orange in both light and Atom One Dark
+    assert "--ci-wait: #d97706;" in index_html
+    assert "--ci-wait: #e5a04b;" in index_html
+
     for marker in (
         "@keyframes hcc-agent-roam",
         "@keyframes hcc-agent-hop",
-        "@keyframes hcc-zzz-float",
         "@keyframes hcc-bang-pop",
         "@keyframes hcc-agent-desk-bob",
         "@keyframes hcc-desk-eyes",
         "@keyframes hcc-desk-dot",
+        "@keyframes hcc-beacon-pulse",
+        "@keyframes hcc-agent-ci-watch",
+        "@keyframes hcc-ci-spin",
+        "@keyframes hcc-ci-bar-pulse",
+        "@keyframes hcc-agent-standby",
+        "@keyframes hcc-wait-prop-pulse",
         "prefers-reduced-motion: reduce",
+        "--bot-outline:",
+        "--bot-beacon-ring:",
+        "const BOT_STATE_PALETTES =",
+        "const BOT_VARIANTS =",
+        "function hashBotSeed",
+        "function classifyBotRole",
+        "function resolveBotIdentity",
+        "function botMoodColor",
+        "function buildBotBeaconSvg",
+        "function buildBotFaceSvg",
+        "function buildBotCharacterBodySvg",
+        "function buildDeskPropsSvg",
+        "function buildCiConsolePropSvg",
+        "function buildExternalWaitPropSvg",
+        "function buildBotSvg(mood, size, agentInfo)",
+        "function isCiWaitState",
         "function isReviewerWaitState",
+        "function classifyExternalWaitKind",
+        "function formatWaitReasonBadge",
         "function resolveSpaceAgentState",
         "function summarizeSpacesMood",
         "function renderAgentMascot",
@@ -2300,13 +2333,261 @@ def test_index_html_cute_agent_state_animations() -> None:
         "function terminalAttentionSignature",
         "kcard-agent-stage",
         "graph-node-agent-fo",
-        "agent-zzz-cloud",
         "agent-bang-badge",
         "agent-desk-dots",
+        "agent-ci-watch",
+        "agent-ci-gear",
+        "agent-ci-bars",
+        "agent-standby",
+        "agent-wait-prop",
+        "agent-beacon-pulse",
         "waiting_review",
+        "waiting_ci",
         "state-review-wait",
+        "state-ci-wait",
+        "mood-waiting-ci",
+        "data-bot-variant=",
+        "data-bot-palette=",
+        "data-bot-role=",
+        "data-bot-wait-kind=",
     ):
         assert marker in index_html
+
+    for variant in ("classic", "cat", "astro", "crt", "bunny", "dj", "crown", "orb"):
+        assert f'"{variant}"' in index_html
+
+    for palette_id in (
+        "work-emerald-gold",
+        "work-meadow-sky",
+        "work-jade-apricot",
+        "work-clover-lime",
+        "review-violet-gold",
+        "review-orchid-rose",
+        "review-plum-lilac",
+        "review-amethyst-peach",
+        "ci-amber-sky",
+        "ci-tangerine-spark",
+        "ci-marigold-steel",
+        "ci-apricot-gold",
+        "ext-cobalt-cyan",
+        "ext-azure-gold",
+        "ext-indigo-sky",
+        "ext-cerulean-aqua",
+        "dec-crimson-gold",
+        "dec-rose-cream",
+        "dec-scarlet-peach",
+        "dec-ruby-amber",
+    ):
+        assert f'id: "{palette_id}"' in index_html
+
+
+def test_index_html_bot_mascots_behavior() -> None:
+    import re
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not available for JS unit verification")
+
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    # Extract the agent-state and bot rendering slice cleanly from the main inline script.
+    start = index_html.index("function isCiWaitState(waitState)")
+    end = index_html.index("function stripCorePrefix(key)")
+    snippet = index_html[start:end]
+
+    # Verify resolveSpaceAgentState carries identity metadata fields.
+    for field in ("terminalKey:", "spaceLabel:", "role:", "launcher:", "app:"):
+        assert field in snippet
+
+    harness = (
+        "const latestTerminalByKey = {\n"
+        "  'core1:t1': {\n"
+        "    terminal_key: 'core1:t1', address: 't1', group: 'alpha', role: 'lead',\n"
+        "    launcher: 'claude', app: 'claude-code', state: 'live', effective_status: 'working'\n"
+        "  },\n"
+        "  'core1:t2': {\n"
+        "    terminal_key: 'core1:t2', address: 't2', group: 'alpha', role: 'review',\n"
+        "    launcher: 'codex', state: 'live', effective_status: 'idle',\n"
+        "    wait_state: { kind: 'review', label: 'PR #42' }\n"
+        "  },\n"
+        "  'core1:t3': {\n"
+        "    terminal_key: 'core1:t3', address: 't3', group: 'beta', role: 'worker',\n"
+        "    launcher: 'pi', state: 'live', effective_status: 'idle',\n"
+        "    wait_state: { kind: 'ci_running', label: 'CI on PR #88' }\n"
+        "  },\n"
+        "  'core1:t4': {\n"
+        "    terminal_key: 'core1:t4', address: 't4', group: 'gamma', role: 'researcher',\n"
+        "    launcher: 'agy', state: 'live', effective_status: 'idle',\n"
+        "    wait_state: { kind: 'merge_queue', label: 'merge queue' }\n"
+        "  }\n"
+        "};\n"
+        "function stripCorePrefix(k) { return String(k || '').split(':').pop() || '-'; }\n"
+        "function formatElapsed() { return '5m'; }\n"
+        "function esc(v) {\n"
+        "  return String(v == null ? '' : v)\n"
+        "    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n"
+        "    .replace(/\"/g, '&quot;');\n"
+        "}\n"
+        + snippet
+        + "\n"
+        + """
+const assert = require('assert');
+
+// 1. Metadata enrichment & wait-state classification
+const a1 = resolveSpaceAgentState({ terminal_key: 'core1:t1', label: 'alpha' });
+assert.strictEqual(a1.terminalKey, 'core1:t1');
+assert.strictEqual(a1.spaceLabel, 'alpha');
+assert.strictEqual(a1.role, 'lead');
+assert.strictEqual(a1.launcher, 'claude');
+assert.strictEqual(a1.app, 'claude-code');
+assert.strictEqual(a1.mood, 'working');
+
+const a2 = resolveSpaceAgentState({ terminal_key: 'core1:t2', label: 'beta' });
+assert.strictEqual(a2.role, 'review');
+assert.strictEqual(a2.launcher, 'codex');
+assert.strictEqual(a2.mood, 'waiting_review');
+
+const a3 = resolveSpaceAgentState({ terminal_key: 'core1:t3', label: 'ci-runner' });
+assert.strictEqual(a3.mood, 'waiting_ci');
+assert(a3.waitReasonBadge.includes('CI'));
+
+const a4 = resolveSpaceAgentState({ terminal_key: 'core1:t4', label: 'merge-bot' });
+assert.strictEqual(a4.mood, 'waiting_external');
+assert.strictEqual(a4.externalWaitKind, 'merge');
+assert(!a4.waitReasonBadge.toLowerCase().includes('zzz'));
+
+// Verify generic CI wait kinds/labels classify as waiting_ci
+for (const ws of [
+  { kind: 'ci', label: 'checks' },
+  { kind: 'ci_queued', label: 'queued' },
+  { kind: 'gha', label: 'workflow run' },
+  { kind: 'pr-flow', label: 'build checks' },
+  { kind: 'external', label: 'CI #99' }
+]) {
+  assert.strictEqual(isCiWaitState(ws), true, 'expected CI wait for ' + JSON.stringify(ws));
+}
+assert.strictEqual(isCiWaitState({ kind: 'review', label: 'PR review' }), false);
+assert.strictEqual(isReviewerWaitState({ kind: 'ci_running', label: 'CI checks' }), false);
+
+// 2. Determinism, silhouette persistence across states, & state-aligned palette diversity
+const variants = new Set();
+const workPalettes = new Set();
+for (let i = 1; i <= 8; i++) {
+  const info = { terminalKey: 'core1:t' + i, spaceLabel: 'sp-' + i, mood: 'working' };
+  const svgA = buildBotSvg('working', 22, info);
+  const svgB = buildBotSvg('working', 22, info);
+  assert.strictEqual(svgA, svgB);
+  const vm = svgA.match(/data-bot-variant="([^"]+)"/);
+  const pm = svgA.match(/data-bot-palette="([^"]+)"/);
+  assert(vm && pm, 'expected data-bot-variant and data-bot-palette');
+  assert(pm[1].startsWith('work-'), 'working bot should use green work-* palette: ' + pm[1]);
+  variants.add(vm[1]);
+  workPalettes.add(pm[1]);
+
+  // Same terminal keeps identical silhouette when moving across states,
+  // while shifting cleanly into each state's semantic hue family
+  for (const [m, pfx] of [
+    ['waiting_review', 'review-'],
+    ['waiting_ci', 'ci-'],
+    ['waiting_external', 'ext-'],
+    ['needs_decision', 'dec-']
+  ]) {
+    const mSvg = buildBotSvg(m, 22, info);
+    assert(mSvg.includes('data-bot-variant="' + vm[1] + '"'));
+    const mp = mSvg.match(/data-bot-palette="([^"]+)"/);
+    assert(mp && mp[1].startsWith(pfx), m + ' should use ' + pfx + '* palette');
+  }
+}
+assert.strictEqual(variants.size, 8, 'expected all 8 silhouettes across 8 sequential terminals');
+assert.strictEqual(workPalettes.size, 4, 'expected all 4 sub-palettes within working state');
+
+// 3. Space-label fallback when terminalKey is absent & safe default when agentInfo omitted
+const byLabelA = buildBotSvg('working', 22, { spaceLabel: 'space-only' });
+const byLabelB = buildBotSvg('working', 22, { spaceLabel: 'space-only' });
+assert.strictEqual(byLabelA, byLabelB);
+const fallbackSvg = buildBotSvg('working', 22);
+assert(fallbackSvg.includes('<svg ') && fallbackSvg.includes('viewBox="0 0 24 24"'));
+
+// 4. Mood cues & active animations across all 5 active states
+const revMascot = renderAgentMascot(a2, { size: 22 });
+assert(revMascot.includes('viewBox="0 0 28 24"'));
+assert(revMascot.includes('agent-desk-eyes'));
+assert(revMascot.includes('data-bot-role="reviewer"'));
+assert(revMascot.includes('var(--review-wait)'));
+
+const ciMascot = renderAgentMascot(a3, { size: 22 });
+assert(ciMascot.includes('viewBox="0 0 28 24"'));
+assert(ciMascot.includes('agent-ci-watch'));
+assert(ciMascot.includes('agent-ci-gear'));
+assert(ciMascot.includes('agent-ci-bars'));
+assert(ciMascot.includes('var(--ci-wait)'));
+assert(!ciMascot.includes('agent-zzz-cloud'));
+assert(ciMascot.includes('data-bot-role="builder"'));
+
+const ciMini = renderAgentMini(a3);
+assert(ciMini.includes('mood-waiting-ci'));
+assert(!ciMini.includes('zZ'));
+
+const extMascot = renderAgentMascot(a4, { size: 22 });
+assert(extMascot.includes('viewBox="0 0 28 24"'));
+assert(extMascot.includes('agent-standby'));
+assert(extMascot.includes('agent-wait-prop'));
+assert(extMascot.includes('data-bot-wait-kind="merge"'));
+assert(extMascot.includes('data-bot-role="researcher"'));
+assert(!extMascot.includes('agent-zzz-cloud'));
+
+const extMini = renderAgentMini(a4);
+assert(extMini.includes('mood-waiting-external'));
+assert(!extMini.includes('zZ'));
+
+const decInfo = {
+  terminalKey: 'core1:t5', spaceLabel: 'delta', role: 'worker', mood: 'needs_decision'
+};
+const decMascot = renderAgentMascot(decInfo, { size: 22 });
+assert(decMascot.includes('agent-beacon-pulse'));
+assert(decMascot.includes('agent-bang-badge'));
+assert(decMascot.includes('var(--danger)'));
+
+const decMini = renderAgentMini(decInfo);
+assert(decMini.includes('agent-bang-inline'));
+assert(decMini.includes('data-bot-variant='));
+assert(decMini.includes('data-bot-palette='));
+
+const leadMascot = renderAgentMascot(a1, { size: 22 });
+assert(leadMascot.includes('data-bot-role="lead"'));
+assert(leadMascot.includes('var(--ok)'));
+
+const miniLead = renderAgentMini(a1);
+assert(miniLead.includes('width="16"'));
+assert(miniLead.includes('data-bot-variant='));
+assert(miniLead.includes('data-bot-palette='));
+
+// 5. summarizeSpacesMood tracks waiting_ci separately from waiting_external
+const summary = summarizeSpacesMood([
+  { terminal_key: 'core1:t3', label: 'ci-runner' },
+  { terminal_key: 'core1:t4', label: 'merge-bot' }
+]);
+assert.strictEqual(summary.counts.waiting_ci, 1);
+assert.strictEqual(summary.counts.waiting_external, 1);
+assert.strictEqual(summary.mood, 'waiting_ci');
+
+console.log('BOT_TESTS_OK');
+"""
+    )
+
+    assert re.search(r"<svg\b", snippet) is not None
+    proc = subprocess.run(
+        [node, "-e", harness],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert proc.returncode == 0, f"node failed: {proc.stderr}\n{proc.stdout}"
+    assert "BOT_TESTS_OK" in proc.stdout
 
 
 def test_index_html_kanban_column_collapse_and_default_collapsed(tmp_path: Path) -> None:

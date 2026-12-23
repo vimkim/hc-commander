@@ -45,11 +45,18 @@
       --danger-soft: rgba(201, 42, 42, 0.1);
       --done: #6741d9;
       --done-soft: rgba(103, 65, 217, 0.1);
-      --review-wait: #0f8b8d;
-      --review-wait-soft: rgba(15, 139, 141, 0.11);
-      --review-wait-border: rgba(15, 139, 141, 0.42);
+      --review-wait: #7c3aed;
+      --review-wait-soft: rgba(124, 58, 237, 0.11);
+      --review-wait-border: rgba(124, 58, 237, 0.42);
+      --ci-wait: #d97706;
+      --ci-wait-soft: rgba(217, 119, 6, 0.11);
+      --ci-wait-border: rgba(217, 119, 6, 0.44);
       --desk-wood: #b97a45;
       --desk-wood-top: #d49a63;
+      --bot-outline: rgba(17, 20, 24, 0.24);
+      --bot-beacon-ring: #ffffff;
+      --bot-prop-paper: #ffffff;
+      --bot-prop-accent: #e9ecef;
       --shadow-drawer: -8px 0 28px rgba(17, 20, 24, 0.12);
       --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Pretendard", "Noto Sans KR", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -75,11 +82,18 @@
       --danger-soft: rgba(224, 108, 117, 0.14);
       --done: #c678dd;
       --done-soft: rgba(198, 120, 221, 0.14);
-      --review-wait: #56b6c2;
-      --review-wait-soft: rgba(86, 182, 194, 0.14);
-      --review-wait-border: rgba(86, 182, 194, 0.42);
+      --review-wait: #c678dd;
+      --review-wait-soft: rgba(198, 120, 221, 0.15);
+      --review-wait-border: rgba(198, 120, 221, 0.45);
+      --ci-wait: #e5a04b;
+      --ci-wait-soft: rgba(229, 160, 75, 0.15);
+      --ci-wait-border: rgba(229, 160, 75, 0.45);
       --desk-wood: #a97142;
       --desk-wood-top: #d19a66;
+      --bot-outline: rgba(235, 242, 255, 0.22);
+      --bot-beacon-ring: #1d2128;
+      --bot-prop-paper: #d7dae0;
+      --bot-prop-accent: #3e4451;
       --shadow-drawer: -10px 0 32px rgba(0, 0, 0, 0.42);
     }
     * { box-sizing: border-box; }
@@ -227,6 +241,11 @@
       color: var(--review-wait);
       border-color: var(--review-wait-border);
       background: var(--review-wait-soft);
+    }
+    .status-pill.state-ci-wait {
+      color: var(--ci-wait);
+      border-color: var(--ci-wait-border);
+      background: var(--ci-wait-soft);
     }
 
     /* Prominent Action Required Hero */
@@ -725,6 +744,31 @@
       0%, 100% { opacity: 0.25; transform: translateY(0); }
       50% { opacity: 1; transform: translateY(-2px); }
     }
+    @keyframes hcc-beacon-pulse {
+      0%, 100% { opacity: 0.92; stroke-width: 0.85; }
+      50% { opacity: 0.25; stroke-width: 1.75; }
+    }
+    @keyframes hcc-agent-ci-watch {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      45% { transform: translateY(-1.5px) rotate(-1.5deg); }
+      75% { transform: translateY(-0.5px) rotate(1deg); }
+    }
+    @keyframes hcc-ci-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes hcc-ci-bar-pulse {
+      0%, 100% { transform: scaleY(0.45); opacity: 0.5; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+    @keyframes hcc-agent-standby {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-1.4px); }
+    }
+    @keyframes hcc-wait-prop-pulse {
+      0%, 100% { opacity: 0.72; }
+      50% { opacity: 1; }
+    }
 
     .kcard-agent-stage {
       display: flex;
@@ -773,6 +817,9 @@
     }
     .kanban-card.mood-waiting-external {
       border-left: 3px solid var(--accent-border);
+    }
+    .kanban-card.mood-waiting-ci {
+      border-left: 3px solid var(--ci-wait);
     }
     .kanban-card.mood-waiting-review {
       border-left: 3px solid var(--review-wait);
@@ -830,7 +877,9 @@
       flex-shrink: 0;
       overflow: visible;
     }
-    .agent-mascot.mood-waiting-review {
+    .agent-mascot.mood-waiting-review,
+    .agent-mascot.mood-waiting-ci,
+    .agent-mascot.mood-waiting-external {
       width: 28px;
     }
     .agent-mascot:hover {
@@ -907,9 +956,56 @@
     .agent-desk-dot.d1 { animation-delay: 0s; }
     .agent-desk-dot.d2 { animation-delay: 0.25s; }
     .agent-desk-dot.d3 { animation-delay: 0.5s; }
+    .agent-ci-watch {
+      display: inline-flex;
+      align-items: flex-end;
+      transform-origin: center bottom;
+      animation: hcc-agent-ci-watch 1.9s ease-in-out var(--hop-delay, 0s) infinite;
+    }
+    .agent-ci-gear {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: hcc-ci-spin 3.2s linear infinite;
+    }
+    .agent-ci-led {
+      animation: hcc-wait-prop-pulse 1.1s ease-in-out infinite;
+    }
+    .agent-ci-bars {
+      position: absolute;
+      top: -6px;
+      right: -3px;
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 1.5px;
+      height: 7px;
+      pointer-events: none;
+    }
+    .agent-ci-bar {
+      width: 2px;
+      height: 7px;
+      border-radius: 1px;
+      background: var(--ci-wait);
+      transform-origin: center bottom;
+      animation: hcc-ci-bar-pulse 1.05s ease-in-out infinite;
+    }
+    .agent-ci-bar.b1 { animation-delay: 0s; }
+    .agent-ci-bar.b2 { animation-delay: 0.22s; }
+    .agent-ci-bar.b3 { animation-delay: 0.44s; }
+    .agent-standby {
+      display: inline-flex;
+      align-items: flex-end;
+      transform-origin: center bottom;
+      animation: hcc-agent-standby 2.4s ease-in-out var(--hop-delay, 0s) infinite;
+    }
+    .agent-wait-prop {
+      animation: hcc-wait-prop-pulse 2.2s ease-in-out infinite;
+    }
     .agent-bot-svg {
       display: block;
       overflow: visible;
+    }
+    .agent-beacon-pulse {
+      animation: hcc-beacon-pulse 1.25s ease-in-out infinite;
     }
     .agent-zzz-cloud {
       position: absolute;
@@ -971,7 +1067,12 @@
     .agent-mini.mood-waiting-external .agent-mini-bot {
       display: inline-flex;
       transform-origin: center bottom;
-      animation: hcc-agent-sleep 2.6s ease-in-out infinite;
+      animation: hcc-agent-standby 2.6s ease-in-out infinite;
+    }
+    .agent-mini.mood-waiting-ci .agent-mini-bot {
+      display: inline-flex;
+      transform-origin: center bottom;
+      animation: hcc-agent-ci-watch 1.9s ease-in-out infinite;
     }
     .agent-mini.mood-needs-decision .agent-mini-bot {
       display: inline-flex;
@@ -1017,16 +1118,25 @@
       .agent-desk,
       .agent-desk-eyes,
       .agent-desk-dot,
+      .agent-ci-watch,
+      .agent-ci-gear,
+      .agent-ci-led,
+      .agent-ci-bar,
+      .agent-standby,
+      .agent-wait-prop,
+      .agent-beacon-pulse,
       .agent-bang-badge,
       .agent-bang-inline,
       .agent-mini.mood-working .agent-mini-bot,
+      .agent-mini.mood-waiting-ci .agent-mini-bot,
       .agent-mini.mood-waiting-external .agent-mini-bot,
       .agent-mini.mood-waiting-review .agent-mini-bot,
       .agent-mini.mood-needs-decision .agent-mini-bot {
         animation: none !important;
       }
-      .agent-desk-dot {
-        opacity: 0.75 !important;
+      .agent-desk-dot,
+      .agent-ci-bar {
+        opacity: 0.8 !important;
       }
       .agent-zzz-char {
         animation: none !important;
@@ -1373,6 +1483,9 @@
     }
     .graph-item-chip.mood-waiting-external {
       border-color: var(--accent-border);
+    }
+    .graph-item-chip.mood-waiting-ci {
+      border-color: var(--ci-wait-border);
     }
     .graph-item-chip.mood-waiting-review {
       border-color: var(--review-wait-border);
@@ -3972,6 +4085,7 @@
           return "state-danger";
         }
         if (status === "waiting_review") return "state-review-wait";
+        if (status === "waiting_ci") return "state-ci-wait";
         if (status === "waiting_external") return "state-wait";
         if (status === "done" || status === "resolved") return "state-done";
         if (status === "working" || status === "idle" || status === "ok") return "state-ok";
@@ -3996,13 +4110,61 @@
         }).sort().join(";");
       }
 
+      function isCiWaitState(waitState) {
+        if (!waitState) return false;
+        const kind = String(waitState.kind || "").toLowerCase();
+        const label = String(waitState.label || "").toLowerCase();
+        if (/(^ci$|ci[_-]|build|test|pipeline|check|gha|workflow|pr[_-]?flow|actions)/.test(kind)) {
+          return true;
+        }
+        if (/(review|approv|human|peer)/.test(kind)) return false;
+        if (/(\bci\b|ci\/|ci #|build|pipeline|checks?|gha|test suite|pr[- ]?flow)/.test(label)) {
+          return true;
+        }
+        return false;
+      }
+
       function isReviewerWaitState(waitState) {
         if (!waitState) return false;
         const kind = String(waitState.kind || "").toLowerCase();
         const label = String(waitState.label || "").toLowerCase();
         if (/(review|approv|human|peer)/.test(kind)) return true;
+        if (isCiWaitState(waitState)) return false;
         if (kind !== "ci" && kind !== "orchestrator" && /(review|approv)/.test(label)) return true;
         return false;
+      }
+
+      function classifyExternalWaitKind(waitState) {
+        if (!waitState) return "clock";
+        const hay = (String(waitState.kind || "") + " " + String(waitState.label || "")).toLowerCase();
+        if (/(merge|queue|rebase|branch|deploy|release)/.test(hay)) return "merge";
+        if (/(dep|block|upstream|downstream|parent|child|orchestr|subagent|agent)/.test(hay)) return "dependency";
+        return "clock";
+      }
+
+      function formatWaitReasonBadge(mood, waitLabel, extWaitKind) {
+        const clean = String(waitLabel || "").trim();
+        if (mood === "waiting_review") {
+          if (!clean) return "Review";
+          return /\breview\b/i.test(clean) ? clean : ("Review: " + clean);
+        }
+        if (mood === "waiting_ci") {
+          if (!clean) return "CI running";
+          return /^ci\b/i.test(clean) ? clean : ("CI: " + clean);
+        }
+        if (mood === "waiting_external") {
+          if (extWaitKind === "merge") {
+            if (!clean) return "Merge queue";
+            return /\bmerge\b/i.test(clean) ? clean : ("Merge: " + clean);
+          }
+          if (extWaitKind === "dependency") {
+            if (!clean) return "Dependency";
+            return /^(dep|blocked)/i.test(clean) ? clean : ("Dep: " + clean);
+          }
+          if (!clean) return "Waiting";
+          return /^wait/i.test(clean) ? clean : ("Wait: " + clean);
+        }
+        return clean;
       }
 
       function resolveSpaceAgentState(sp) {
@@ -4022,9 +4184,18 @@
         const spaceLabel = String(
           merged.label || merged.group || merged.address || stripCorePrefix(tkey) || "agent"
         );
+        const role = String(merged.role || base.role || "").trim();
+        const launcher = String(merged.launcher || base.launcher || "").trim();
+        const app = String(
+          merged.app ||
+          base.app ||
+          (merged.status && merged.status.app) ||
+          (merged.triage && merged.triage.app) ||
+          ""
+        ).trim();
 
         let mood = "other";
-        let prio = 6;
+        let prio = 7;
         if (
           attnRaw === "needs_decision" ||
           openDec > 0 ||
@@ -4042,25 +4213,30 @@
           if (isReviewerWaitState(waitState)) {
             mood = "waiting_review";
             prio = 2;
+          } else if (isCiWaitState(waitState)) {
+            mood = "waiting_ci";
+            prio = 3;
           } else {
             mood = "waiting_external";
-            prio = 3;
+            prio = 4;
           }
         } else if (attnRaw === "paused" || paused) {
           mood = "paused";
-          prio = 4;
+          prio = 5;
         } else if (attnRaw === "done" || eff === "done") {
           mood = "done";
-          prio = 5;
+          prio = 6;
         } else if (attnRaw === "idle" || eff === "idle") {
           mood = "idle";
-          prio = 6;
+          prio = 7;
         }
 
+        const extWaitKind = mood === "waiting_external" ? classifyExternalWaitKind(waitState) : "";
         const waitElapsed = (waitState && waitState.since) ? formatElapsed(waitState.since) : "";
         const waitLabel = waitState
           ? ((waitState.label || waitState.kind || "external") + (waitElapsed ? " · " + waitElapsed : ""))
           : "";
+        const waitReasonBadge = formatWaitReasonBadge(mood, waitLabel, extWaitKind);
 
         let statusText = eff || state || "unknown";
         const tipParts = [spaceLabel];
@@ -4074,12 +4250,19 @@
           statusText = "working";
           tipParts.push("Agent actively working");
         } else if (mood === "waiting_review") {
-          statusText = waitLabel ? ("wait: " + waitLabel) : "waiting review";
+          statusText = waitReasonBadge || "Review";
           tipParts.push("Standing by at desk · waiting for reviewer" + (waitLabel ? " (" + waitLabel + ")" : ""));
           if (waitState && waitState.detail) tipParts.push(waitState.detail);
+        } else if (mood === "waiting_ci") {
+          statusText = waitReasonBadge || "CI running";
+          tipParts.push("Watching CI checks" + (waitLabel ? " (" + waitLabel + ")" : ""));
+          if (waitState && waitState.detail) tipParts.push(waitState.detail);
         } else if (mood === "waiting_external") {
-          statusText = waitLabel ? ("wait: " + waitLabel) : "waiting external";
-          tipParts.push("Sleeping · waiting for external decision" + (waitLabel ? " (" + waitLabel + ")" : ""));
+          statusText = waitReasonBadge || "Waiting";
+          const extDesc = extWaitKind === "merge"
+            ? "Waiting on merge / release queue"
+            : (extWaitKind === "dependency" ? "Waiting on upstream dependency" : "Waiting on external event");
+          tipParts.push(extDesc + (waitLabel ? " (" + waitLabel + ")" : ""));
           if (waitState && waitState.detail) tipParts.push(waitState.detail);
         } else if (mood === "paused") {
           statusText = "paused";
@@ -4091,6 +4274,9 @@
         return {
           terminalKey: tkey,
           spaceLabel: spaceLabel,
+          role: role,
+          launcher: launcher,
+          app: app,
           effectiveStatus: eff,
           attentionState: attnRaw || mood,
           mood: mood,
@@ -4098,6 +4284,8 @@
           openDecisions: openDec,
           waitState: waitState,
           waitLabel: waitLabel,
+          externalWaitKind: extWaitKind,
+          waitReasonBadge: waitReasonBadge,
           statusText: statusText,
           tooltip: tipParts.join(" · ")
         };
@@ -4109,13 +4297,20 @@
           if (a.prio !== b.prio) return a.prio - b.prio;
           return a.spaceLabel.localeCompare(b.spaceLabel);
         });
-        const counts = { needs_decision: 0, working: 0, waiting_review: 0, waiting_external: 0 };
+        const counts = {
+          needs_decision: 0,
+          working: 0,
+          waiting_review: 0,
+          waiting_ci: 0,
+          waiting_external: 0
+        };
         const activeAgents = [];
         list.forEach(function (item) {
           if (
             item.mood === "needs_decision" ||
             item.mood === "working" ||
             item.mood === "waiting_review" ||
+            item.mood === "waiting_ci" ||
             item.mood === "waiting_external"
           ) {
             counts[item.mood] += 1;
@@ -4133,77 +4328,565 @@
         };
       }
 
-      function buildBotSvg(mood, size) {
-        const sz = size || 22;
-        if (mood === "waiting_review") {
-          const w = Math.round(sz * 1.16);
-          return '<svg class="agent-bot-svg" viewBox="0 0 28 24" width="' + w + '" height="' + sz + '" aria-hidden="true">' +
-            '<line x1="14" y1="2.3" x2="14" y2="5.1" stroke="var(--review-wait)" stroke-width="1.7" stroke-linecap="round"/>' +
-            '<circle cx="14" cy="1.9" r="1.6" fill="var(--review-wait)"/>' +
-            '<rect x="4.8" y="8.8" width="1.9" height="3.8" rx="0.9" fill="var(--review-wait)"/>' +
-            '<rect x="21.3" y="8.8" width="1.9" height="3.8" rx="0.9" fill="var(--review-wait)"/>' +
-            '<rect x="6.5" y="5" width="15" height="11.2" rx="5.2" fill="var(--review-wait)"/>' +
-            '<rect x="8.8" y="7.3" width="10.4" height="6.5" rx="2.8" fill="#1b2230"/>' +
-            '<g class="agent-desk-eyes">' +
-              '<circle cx="11.8" cy="10.1" r="1.15" fill="#ffffff"/>' +
-              '<circle cx="16.2" cy="10.1" r="1.15" fill="#ffffff"/>' +
-            '</g>' +
-            '<path d="M12.4 12.1 Q14 13.1 15.6 12.1" fill="none" stroke="#ffffff" stroke-width="1.15" stroke-linecap="round"/>' +
-            '<rect x="3.4" y="13" width="4.2" height="2.7" rx="0.5" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="0.7"/>' +
-            '<line x1="4.2" y1="14.1" x2="6.8" y2="14.1" stroke="var(--muted)" stroke-width="0.6"/>' +
-            '<rect x="21.3" y="13.2" width="3" height="2.5" rx="0.7" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="0.7"/>' +
-            '<rect x="1.5" y="15.6" width="25" height="2.6" rx="1.2" fill="var(--desk-wood-top)"/>' +
-            '<rect x="3.2" y="18.2" width="21.6" height="4.8" rx="1" fill="var(--desk-wood)"/>' +
-            '<rect x="10.4" y="19.6" width="7.2" height="1.6" rx="0.6" fill="var(--surface)" opacity="0.8"/>' +
-            '<circle cx="10" cy="15.8" r="1.3" fill="var(--review-wait)"/>' +
-            '<circle cx="18" cy="15.8" r="1.3" fill="var(--review-wait)"/>' +
-          '</svg>';
+      // State-aligned multi-tone palettes: primary body hue strictly matches semantic state
+      // (working=green, waiting_review=violet, waiting_ci=amber/orange, waiting_external=blue/indigo,
+      // needs_decision=red) while each agent gets distinct shade + contrasting trim/visor accents.
+      const BOT_STATE_PALETTES = {
+        working: [
+          { id: "work-emerald-gold", body: "#16a34a", shade: "#15803d", trim: "#facc15", visor: "#12261e", sheen: "#bbf7d0", eye: "#ffffff", cheek: "#fda4af" },
+          { id: "work-meadow-sky", body: "#22c55e", shade: "#16a34a", trim: "#38bdf8", visor: "#112624", sheen: "#dcfce7", eye: "#ffffff", cheek: "#ffb3c1" },
+          { id: "work-jade-apricot", body: "#10b981", shade: "#047857", trim: "#fb923c", visor: "#102621", sheen: "#a7f3d0", eye: "#ffffff", cheek: "#fca5a5" },
+          { id: "work-clover-lime", body: "#2b8a3e", shade: "#1e6b2e", trim: "#bef264", visor: "#15261a", sheen: "#d8f5a2", eye: "#ffffff", cheek: "#ffa8a8" }
+        ],
+        waiting_review: [
+          { id: "review-violet-gold", body: "#7c3aed", shade: "#5b21b6", trim: "#fbbf24", visor: "#1e1633", sheen: "#ddd6fe", eye: "#ffffff", cheek: "#f9a8d4" },
+          { id: "review-orchid-rose", body: "#a855f7", shade: "#7e22ce", trim: "#f472b6", visor: "#231633", sheen: "#f3e8ff", eye: "#ffffff", cheek: "#fbcfe8" },
+          { id: "review-plum-lilac", body: "#9333ea", shade: "#6b21a8", trim: "#c4b5fd", visor: "#201530", sheen: "#e9d5ff", eye: "#ffffff", cheek: "#f9a8d4" },
+          { id: "review-amethyst-peach", body: "#8b5cf6", shade: "#6d28d9", trim: "#fdba74", visor: "#1d1734", sheen: "#ede9fe", eye: "#ffffff", cheek: "#fda4af" }
+        ],
+        waiting_ci: [
+          { id: "ci-amber-sky", body: "#d97706", shade: "#b45309", trim: "#38bdf8", visor: "#261b12", sheen: "#fde68a", eye: "#ffffff", cheek: "#fda4af" },
+          { id: "ci-tangerine-spark", body: "#ea580c", shade: "#c2410c", trim: "#fde047", visor: "#291913", sheen: "#fed7aa", eye: "#ffffff", cheek: "#fda4af" },
+          { id: "ci-marigold-steel", body: "#f59e0b", shade: "#b45309", trim: "#93c5fd", visor: "#241c11", sheen: "#fef3c7", eye: "#ffffff", cheek: "#fb7185" },
+          { id: "ci-apricot-gold", body: "#f97316", shade: "#c2410c", trim: "#fef08a", visor: "#261a14", sheen: "#ffedd5", eye: "#ffffff", cheek: "#fda4af" }
+        ],
+        waiting_external: [
+          { id: "ext-cobalt-cyan", body: "#2563eb", shade: "#1d4ed8", trim: "#67e8f9", visor: "#131e36", sheen: "#bfdbfe", eye: "#ffffff", cheek: "#fda4af" },
+          { id: "ext-azure-gold", body: "#0284c7", shade: "#0369a1", trim: "#fcd34d", visor: "#102233", sheen: "#bae6fd", eye: "#ffffff", cheek: "#fda4af" },
+          { id: "ext-indigo-sky", body: "#4f46e5", shade: "#3730a3", trim: "#7dd3fc", visor: "#171a38", sheen: "#c7d2fe", eye: "#ffffff", cheek: "#f9a8d4" },
+          { id: "ext-cerulean-aqua", body: "#1c7ed6", shade: "#1864ab", trim: "#a5f3fc", visor: "#122133", sheen: "#d0ebff", eye: "#ffffff", cheek: "#fda4af" }
+        ],
+        needs_decision: [
+          { id: "dec-crimson-gold", body: "#dc2626", shade: "#991b1b", trim: "#fde047", visor: "#2b1417", sheen: "#fecaca", eye: "#ffffff", cheek: "#fca5a5" },
+          { id: "dec-rose-cream", body: "#e11d48", shade: "#9f1239", trim: "#fef08a", visor: "#2b141c", sheen: "#fecdd3", eye: "#ffffff", cheek: "#fda4af" },
+          { id: "dec-scarlet-peach", body: "#ef4444", shade: "#b91c1c", trim: "#fed7aa", visor: "#2a1516", sheen: "#fee2e2", eye: "#ffffff", cheek: "#fca5a5" },
+          { id: "dec-ruby-amber", body: "#c92a2a", shade: "#961d1d", trim: "#ff922b", visor: "#291416", sheen: "#ffc9c9", eye: "#ffffff", cheek: "#ffa8a8" }
+        ],
+        paused: [
+          { id: "paused-ochre-sand", body: "#b45309", shade: "#92400e", trim: "#fde68a", visor: "#251c12", sheen: "#fef3c7", eye: "#ffffff", cheek: "#fda4af" }
+        ],
+        done: [
+          { id: "done-indigo-lilac", body: "#6741d9", shade: "#5232b0", trim: "#c4b5fd", visor: "#1c1633", sheen: "#ddd6fe", eye: "#ffffff", cheek: "#f9a8d4" }
+        ],
+        other: [
+          { id: "idle-slate-silver", body: "#64748b", shade: "#475569", trim: "#cbd5e1", visor: "#1b2230", sheen: "#e2e8f0", eye: "#ffffff", cheek: "#fda4af" }
+        ]
+      };
+
+      const BOT_VARIANTS = [
+        "classic",
+        "cat",
+        "astro",
+        "crt",
+        "bunny",
+        "dj",
+        "crown",
+        "orb"
+      ];
+
+      function hashBotSeed(str) {
+        const s = String(str || "agent");
+        let h = 2166136261 >>> 0;
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
         }
-        let bodyFill = "var(--muted)";
-        let antennaFill = "var(--muted)";
-        let faceSvg = "";
-        if (mood === "working") {
-          bodyFill = "var(--ok)";
-          antennaFill = "var(--ok)";
-          faceSvg =
-            '<path d="M8.4 12.1 Q9.6 10.6 10.8 12.1" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>' +
-            '<path d="M13.2 12.1 Q14.4 10.6 15.6 12.1" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>' +
-            '<circle cx="7.9" cy="13.5" r="0.9" fill="#ff9eb5" opacity="0.9"/>' +
-            '<circle cx="16.1" cy="13.5" r="0.9" fill="#ff9eb5" opacity="0.9"/>' +
-            '<path d="M10.3 14.1 Q12 15.4 13.7 14.1" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>';
-        } else if (mood === "waiting_external") {
-          bodyFill = "var(--accent)";
-          antennaFill = "var(--accent)";
-          faceSvg =
-            '<path d="M8.3 12.1 Q9.6 13.4 10.9 12.1" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>' +
-            '<path d="M13.1 12.1 Q14.4 13.4 15.7 12.1" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>' +
-            '<circle cx="12" cy="14.3" r="0.8" fill="#ffffff" opacity="0.85"/>';
-        } else if (mood === "needs_decision") {
-          bodyFill = "var(--danger)";
-          antennaFill = "var(--danger)";
-          faceSvg =
-            '<circle cx="9.6" cy="11.7" r="1.3" fill="#ffffff"/>' +
-            '<circle cx="14.4" cy="11.7" r="1.3" fill="#ffffff"/>' +
-            '<path d="M10.6 14.6 Q12 13.4 13.4 14.6" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>';
+        h ^= h >>> 16;
+        h = Math.imul(h, 0x85ebca6b) >>> 0;
+        h ^= h >>> 13;
+        h = Math.imul(h, 0xc2b2ae35) >>> 0;
+        h ^= h >>> 16;
+        return h >>> 0;
+      }
+
+      function classifyBotRole(role) {
+        const r = String(role || "").toLowerCase();
+        if (!r) return "";
+        if (/(review|audit|qa|critic|verify|check)/.test(r)) return "reviewer";
+        if (/(research|explor|scout|analy|doc)/.test(r)) return "researcher";
+        if (/(lead|coord|\barch|architect|chief|manager|mgr|command|orchestr)/.test(r)) return "lead";
+        if (/(impl|build|dev|code|eng|work|fix)/.test(r)) return "builder";
+        return "";
+      }
+
+      function resolveBotIdentity(agentInfo, mood) {
+        const info = agentInfo || {};
+        const effectiveMood = mood || info.mood || "other";
+        const seed = String(info.terminalKey || info.spaceLabel || "agent");
+        const family = BOT_STATE_PALETTES[effectiveMood] || BOT_STATE_PALETTES.other;
+        const numMatch = /^(.*?)(\d+)$/.exec(seed);
+        let variantIdx = 0;
+        let subIdx = 0;
+        let propIndex = 0;
+        if (numMatch) {
+          const base = numMatch[1];
+          const num = parseInt(numMatch[2].slice(-6), 10) || 0;
+          const vBase = hashBotSeed("shape:" + base);
+          const pBase = hashBotSeed("palette:" + base);
+          variantIdx = (vBase + num * 3) % BOT_VARIANTS.length;
+          subIdx = (pBase + num * 3 + Math.floor(num / 8)) % family.length;
+          propIndex = (vBase + num) % 4;
         } else {
-          bodyFill = mood === "done" ? "var(--done)" : (mood === "paused" ? "var(--warn)" : "var(--muted)");
-          antennaFill = bodyFill;
-          faceSvg =
-            '<circle cx="9.6" cy="12" r="1.1" fill="#ffffff"/>' +
-            '<circle cx="14.4" cy="12" r="1.1" fill="#ffffff"/>' +
-            '<line x1="10.4" y1="14.2" x2="13.6" y2="14.2" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>';
+          const hShape = hashBotSeed("shape:" + seed);
+          const hPalette = hashBotSeed("palette:" + seed);
+          variantIdx = hShape % BOT_VARIANTS.length;
+          subIdx = hPalette % family.length;
+          propIndex = (hShape >>> 8) % 4;
+        }
+        const variant = BOT_VARIANTS[variantIdx];
+        const palette = family[subIdx];
+        const roleKind = classifyBotRole(info.role);
+        const externalWaitKind = info.externalWaitKind || classifyExternalWaitKind(info.waitState);
+        return {
+          seed: seed,
+          variant: variant,
+          palette: palette,
+          roleKind: roleKind,
+          propIndex: propIndex,
+          externalWaitKind: externalWaitKind
+        };
+      }
+
+      function botMoodColor(mood) {
+        if (mood === "working") return "var(--ok)";
+        if (mood === "waiting_review") return "var(--review-wait)";
+        if (mood === "waiting_ci") return "var(--ci-wait)";
+        if (mood === "waiting_external") return "var(--accent)";
+        if (mood === "needs_decision") return "var(--danger)";
+        if (mood === "done") return "var(--done)";
+        if (mood === "paused") return "var(--warn)";
+        return "var(--muted)";
+      }
+
+      function buildBotBeaconSvg(bx, by, radius, mood, compact) {
+        const col = botMoodColor(mood);
+        const r = mood === "needs_decision" ? (radius + 0.15) : radius;
+        const pulse = mood === "needs_decision"
+          ? '<circle class="agent-beacon-pulse" cx="' + bx + '" cy="' + by + '" r="' + (r + 1.25).toFixed(2) + '" fill="none" stroke="var(--danger)" stroke-width="0.9"/>'
+          : "";
+        const glint = !compact
+          ? '<circle cx="' + (bx - 0.48).toFixed(2) + '" cy="' + (by - 0.48).toFixed(2) + '" r="0.48" fill="#ffffff" opacity="0.85"/>'
+          : "";
+        return pulse +
+          '<circle cx="' + bx + '" cy="' + by + '" r="' + r.toFixed(2) + '" fill="' + col + '" stroke="var(--bot-beacon-ring)" stroke-width="0.85"/>' +
+          glint;
+      }
+
+      function buildBotFaceSvg(mood, cx, cy, palette, roleKind, compact) {
+        const eye = palette.eye || "#ffffff";
+        const cheek = palette.cheek || "#ff9eb5";
+        const dy = cy - 12.2;
+        const dx = cx - 12;
+        const tx = (dx !== 0 || dy !== 0)
+          ? ' transform="translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')"'
+          : "";
+        let face = "";
+        if (mood === "working") {
+          face =
+            '<path d="M8.5 11.9 Q9.7 10.4 10.9 11.9" fill="none" stroke="' + eye + '" stroke-width="1.5" stroke-linecap="round"/>' +
+            '<path d="M13.1 11.9 Q14.3 10.4 15.5 11.9" fill="none" stroke="' + eye + '" stroke-width="1.5" stroke-linecap="round"/>' +
+            '<circle cx="7.9" cy="13.4" r="0.9" fill="' + cheek + '" opacity="0.92"/>' +
+            '<circle cx="16.1" cy="13.4" r="0.9" fill="' + cheek + '" opacity="0.92"/>' +
+            '<path d="M10.3 13.9 Q12 15.2 13.7 13.9" fill="none" stroke="' + eye + '" stroke-width="1.2" stroke-linecap="round"/>';
+        } else if (mood === "waiting_review") {
+          face =
+            '<g class="agent-desk-eyes">' +
+              '<circle cx="9.8" cy="11.7" r="1.18" fill="' + eye + '"/>' +
+              '<circle cx="14.2" cy="11.7" r="1.18" fill="' + eye + '"/>' +
+            '</g>' +
+            '<path d="M10.4 13.8 Q12 14.8 13.6 13.8" fill="none" stroke="' + eye + '" stroke-width="1.15" stroke-linecap="round"/>';
+        } else if (mood === "waiting_ci") {
+          // Focused watching eyes glancing toward the CI monitor on the right
+          face =
+            '<circle cx="10.2" cy="11.7" r="1.2" fill="' + eye + '"/>' +
+            '<circle cx="14.7" cy="11.7" r="1.2" fill="' + eye + '"/>' +
+            '<line x1="10.6" y1="14.0" x2="13.8" y2="13.8" stroke="' + eye + '" stroke-width="1.2" stroke-linecap="round"/>';
+        } else if (mood === "waiting_external") {
+          // Calm attentive standby eyes glancing toward the wait prop (not asleep)
+          face =
+            '<circle cx="10.0" cy="11.8" r="1.1" fill="' + eye + '"/>' +
+            '<circle cx="14.5" cy="11.8" r="1.1" fill="' + eye + '"/>' +
+            '<path d="M10.6 14.0 Q12.1 14.5 13.6 14.0" fill="none" stroke="' + eye + '" stroke-width="1.15" stroke-linecap="round"/>';
+        } else if (mood === "needs_decision") {
+          face =
+            '<circle cx="9.6" cy="11.5" r="1.35" fill="' + eye + '"/>' +
+            '<circle cx="14.4" cy="11.5" r="1.35" fill="' + eye + '"/>' +
+            '<path d="M10.5 14.5 Q12 13.2 13.5 14.5" fill="none" stroke="' + eye + '" stroke-width="1.3" stroke-linecap="round"/>';
+        } else if (mood === "paused") {
+          face =
+            '<line x1="8.6" y1="11.9" x2="10.7" y2="11.9" stroke="' + eye + '" stroke-width="1.45" stroke-linecap="round"/>' +
+            '<line x1="13.3" y1="11.9" x2="15.4" y2="11.9" stroke="' + eye + '" stroke-width="1.45" stroke-linecap="round"/>' +
+            '<line x1="10.6" y1="14.0" x2="13.4" y2="14.0" stroke="' + eye + '" stroke-width="1.15" stroke-linecap="round"/>';
+        } else if (mood === "done") {
+          face =
+            '<circle cx="9.6" cy="11.7" r="1.1" fill="' + eye + '"/>' +
+            '<circle cx="14.4" cy="11.7" r="1.1" fill="' + eye + '"/>' +
+            '<path d="M10.1 13.7 Q12 15.1 13.9 13.7" fill="none" stroke="' + eye + '" stroke-width="1.25" stroke-linecap="round"/>';
+        } else {
+          face =
+            '<circle cx="9.6" cy="11.8" r="1.1" fill="' + eye + '"/>' +
+            '<circle cx="14.4" cy="11.8" r="1.1" fill="' + eye + '"/>' +
+            '<line x1="10.4" y1="14.0" x2="13.6" y2="14.0" stroke="' + eye + '" stroke-width="1.2" stroke-linecap="round"/>';
         }
 
-        return '<svg class="agent-bot-svg" viewBox="0 0 24 24" width="' + sz + '" height="' + sz + '" aria-hidden="true">' +
-          '<line x1="12" y1="3.4" x2="12" y2="6.3" stroke="' + antennaFill + '" stroke-width="1.8" stroke-linecap="round"/>' +
-          '<circle cx="12" cy="2.9" r="1.8" fill="' + antennaFill + '"/>' +
-          '<rect x="2.2" y="10.2" width="2.1" height="4.4" rx="1" fill="' + bodyFill + '"/>' +
-          '<rect x="19.7" y="10.2" width="2.1" height="4.4" rx="1" fill="' + bodyFill + '"/>' +
-          '<rect x="7.3" y="18.6" width="3.1" height="2.8" rx="1.4" fill="' + bodyFill + '"/>' +
-          '<rect x="13.6" y="18.6" width="3.1" height="2.8" rx="1.4" fill="' + bodyFill + '"/>' +
-          '<rect x="4" y="6" width="16" height="13.2" rx="6" fill="' + bodyFill + '"/>' +
-          '<rect x="6.4" y="8.6" width="11.2" height="7.6" rx="3.4" fill="#1b2230"/>' +
-          faceSvg +
+        let roleOverlay = "";
+        if (!compact && roleKind === "reviewer") {
+          roleOverlay =
+            '<circle cx="9.7" cy="11.8" r="2.05" fill="none" stroke="' + palette.sheen + '" stroke-width="0.65" opacity="0.9"/>' +
+            '<circle cx="14.3" cy="11.8" r="2.05" fill="none" stroke="' + palette.sheen + '" stroke-width="0.65" opacity="0.9"/>' +
+            '<line x1="11.75" y1="11.8" x2="12.25" y2="11.8" stroke="' + palette.sheen + '" stroke-width="0.65" opacity="0.9"/>';
+        } else if (!compact && roleKind === "researcher") {
+          roleOverlay =
+            '<circle cx="14.3" cy="11.8" r="2.1" fill="none" stroke="' + palette.trim + '" stroke-width="0.7" opacity="0.95"/>';
+        }
+        return '<g' + tx + '>' + face + roleOverlay + '</g>';
+      }
+
+      function buildBotRoleBadgeSvg(roleKind, deskMode, compact) {
+        if (compact || !roleKind) return "";
+        if (roleKind === "lead") {
+          const sy = deskMode ? 14.3 : 17.5;
+          return '<polygon points="17.8,' + (sy - 1.55).toFixed(2) + ' 18.3,' + (sy - 0.35).toFixed(2) + ' 19.55,' + (sy - 0.25).toFixed(2) + ' 18.6,' + (sy + 0.5).toFixed(2) + ' 18.9,' + (sy + 1.65).toFixed(2) + ' 17.8,' + (sy + 1.0).toFixed(2) + ' 16.7,' + (sy + 1.65).toFixed(2) + ' 17.0,' + (sy + 0.5).toFixed(2) + ' 16.05,' + (sy - 0.25).toFixed(2) + ' 17.3,' + (sy - 0.35).toFixed(2) + '" fill="#ffd43b" stroke="var(--bot-outline)" stroke-width="0.45"/>';
+        }
+        if (roleKind === "builder" && !deskMode) {
+          return '<rect x="15.8" y="16.9" width="2.4" height="1.15" rx="0.5" fill="#ffffff" opacity="0.85"/>';
+        }
+        return "";
+      }
+
+      function buildBotCharacterBodySvg(identity, mood, deskMode, compact) {
+        const p = identity.palette;
+        const v = identity.variant;
+        const outline = ' stroke="var(--bot-outline)" stroke-width="0.65"';
+        let parts = "";
+        let faceCx = 12;
+        let faceCy = 12.2;
+        let beaconX = 12;
+        let beaconY = 2.8;
+        let beaconR = 1.85;
+
+        if (v === "cat") {
+          faceCy = 12.5;
+          beaconX = 12;
+          beaconY = 5.3;
+          beaconR = 1.75;
+          parts +=
+            '<polygon points="5.0,9.5 4.1,2.9 10.1,6.6" fill="' + p.body + '"' + outline + '/>' +
+            '<polygon points="5.7,8.1 5.1,4.6 8.3,6.8" fill="' + p.trim + '"/>' +
+            '<polygon points="19.0,9.5 19.9,2.9 13.9,6.6" fill="' + p.body + '"' + outline + '/>' +
+            '<polygon points="18.3,8.1 18.9,4.6 15.7,6.8" fill="' + p.trim + '"/>';
+          if (!deskMode) {
+            parts +=
+              '<ellipse cx="8.7" cy="20.0" rx="2.0" ry="1.5" fill="' + p.trim + '"' + outline + '/>' +
+              '<ellipse cx="15.3" cy="20.0" rx="2.0" ry="1.5" fill="' + p.trim + '"' + outline + '/>';
+          }
+          parts +=
+            '<rect x="4.0" y="6.3" width="16.0" height="12.8" rx="5.8" fill="' + p.body + '"' + outline + '/>';
+          if (!compact && !deskMode) {
+            parts +=
+              '<line x1="2.0" y1="12.2" x2="3.8" y2="12.5" stroke="' + p.trim + '" stroke-width="0.9" stroke-linecap="round"/>' +
+              '<line x1="2.2" y1="14.2" x2="3.8" y2="13.9" stroke="' + p.trim + '" stroke-width="0.9" stroke-linecap="round"/>' +
+              '<line x1="22.0" y1="12.2" x2="20.2" y2="12.5" stroke="' + p.trim + '" stroke-width="0.9" stroke-linecap="round"/>' +
+              '<line x1="21.8" y1="14.2" x2="20.2" y2="13.9" stroke="' + p.trim + '" stroke-width="0.9" stroke-linecap="round"/>';
+          }
+          parts +=
+            '<rect x="6.2" y="9.0" width="11.6" height="7.3" rx="3.5" fill="' + p.visor + '"/>';
+        } else if (v === "astro") {
+          faceCy = 11.7;
+          beaconX = 21.1;
+          beaconY = 3.9;
+          beaconR = 1.8;
+          parts +=
+            '<line x1="20.8" y1="10.6" x2="21.1" y2="4.9" stroke="' + p.shade + '" stroke-width="1.45" stroke-linecap="round"/>' +
+            '<rect x="2.1" y="10.5" width="2.2" height="4.1" rx="0.95" fill="' + p.trim + '"' + outline + '/>' +
+            '<rect x="19.7" y="10.5" width="2.2" height="4.1" rx="0.95" fill="' + p.trim + '"' + outline + '/>';
+          if (!deskMode) {
+            parts +=
+              '<rect x="6.7" y="18.8" width="3.6" height="2.8" rx="1.2" fill="' + p.shade + '"' + outline + '/>' +
+              '<rect x="13.7" y="18.8" width="3.6" height="2.8" rx="1.2" fill="' + p.shade + '"' + outline + '/>';
+          }
+          parts +=
+            '<path d="M4.0 13.0 A8.0 7.9 0 0 1 20.0 13.0 L20.0 16.4 Q20.0 19.1 17.2 19.1 L6.8 19.1 Q4.0 19.1 4.0 16.4 Z" fill="' + p.body + '"' + outline + '/>' +
+            '<rect x="5.0" y="16.6" width="14.0" height="2.2" rx="1.0" fill="' + p.trim + '"/>' +
+            '<rect x="6.0" y="7.5" width="12.0" height="8.0" rx="4.3" fill="' + p.visor + '"/>';
+          if (!compact) {
+            parts += '<path d="M7.6 9.3 Q9.6 8.2 12.4 8.4" fill="none" stroke="' + p.sheen + '" stroke-width="0.95" stroke-linecap="round" opacity="0.65"/>';
+          }
+        } else if (v === "crt") {
+          faceCy = 11.8;
+          beaconX = 17.0;
+          beaconY = 2.6;
+          beaconR = 1.8;
+          parts +=
+            '<rect x="6.2" y="4.5" width="5.8" height="1.8" rx="0.7" fill="' + p.trim + '"' + outline + '/>' +
+            '<line x1="14.2" y1="6.1" x2="16.5" y2="3.2" stroke="' + p.shade + '" stroke-width="1.5" stroke-linecap="round"/>';
+          if (!deskMode) {
+            parts +=
+              '<rect x="6.8" y="18.8" width="3.4" height="2.7" rx="0.8" fill="' + p.shade + '"' + outline + '/>' +
+              '<rect x="13.8" y="18.8" width="3.4" height="2.7" rx="0.8" fill="' + p.shade + '"' + outline + '/>';
+          }
+          parts +=
+            '<rect x="3.4" y="6.0" width="17.2" height="12.9" rx="2.2" fill="' + p.body + '"' + outline + '/>' +
+            '<rect x="4.6" y="16.5" width="14.8" height="1.8" rx="0.6" fill="' + p.trim + '"/>' +
+            '<rect x="5.5" y="7.9" width="13.0" height="7.8" rx="1.5" fill="' + p.visor + '"/>';
+          if (!compact) {
+            parts +=
+              '<circle cx="17.7" cy="17.4" r="0.65" fill="' + botMoodColor(mood) + '"/>' +
+              '<line x1="6.7" y1="9.0" x2="9.1" y2="9.0" stroke="' + p.sheen + '" stroke-width="0.8" stroke-linecap="round" opacity="0.45"/>';
+          }
+        } else if (v === "bunny") {
+          faceCy = 12.7;
+          beaconX = 12;
+          beaconY = 5.5;
+          beaconR = 1.8;
+          parts +=
+            '<g transform="rotate(-14 8.2 6.8)">' +
+              '<rect x="6.7" y="1.2" width="3.0" height="6.5" rx="1.5" fill="' + p.body + '"' + outline + '/>' +
+              '<rect x="7.5" y="2.2" width="1.4" height="4.2" rx="0.7" fill="' + p.trim + '"/>' +
+            '</g>' +
+            '<g transform="rotate(14 15.8 6.8)">' +
+              '<rect x="14.3" y="1.2" width="3.0" height="6.5" rx="1.5" fill="' + p.body + '"' + outline + '/>' +
+              '<rect x="15.1" y="2.2" width="1.4" height="4.2" rx="0.7" fill="' + p.trim + '"/>' +
+            '</g>' +
+            '<rect x="3.2" y="11.6" width="1.9" height="3.4" rx="0.95" fill="' + p.trim + '"' + outline + '/>' +
+            '<rect x="18.9" y="11.6" width="1.9" height="3.4" rx="0.95" fill="' + p.trim + '"' + outline + '/>';
+          if (!deskMode) {
+            parts +=
+              '<rect x="7.4" y="18.6" width="3.0" height="2.9" rx="1.4" fill="' + p.shade + '"' + outline + '/>' +
+              '<rect x="13.6" y="18.6" width="3.0" height="2.9" rx="1.4" fill="' + p.shade + '"' + outline + '/>';
+          }
+          parts +=
+            '<rect x="4.6" y="6.5" width="14.8" height="12.5" rx="6.5" fill="' + p.body + '"' + outline + '/>' +
+            '<rect x="6.6" y="9.2" width="10.8" height="7.1" rx="3.5" fill="' + p.visor + '"/>';
+        } else if (v === "dj") {
+          faceCy = 12.6;
+          beaconX = 12;
+          beaconY = 3.2;
+          beaconR = 1.85;
+          parts +=
+            '<path d="M4.0 12.2 A8.0 7.7 0 0 1 20.0 12.2" fill="none" stroke="' + p.trim + '" stroke-width="2.7" stroke-linecap="round"/>';
+          if (!deskMode) {
+            parts +=
+              '<rect x="6.9" y="18.6" width="3.5" height="2.9" rx="1.4" fill="' + p.trim + '"' + outline + '/>' +
+              '<rect x="13.6" y="18.6" width="3.5" height="2.9" rx="1.4" fill="' + p.trim + '"' + outline + '/>';
+          }
+          parts +=
+            '<rect x="4.8" y="6.6" width="14.4" height="12.4" rx="5.4" fill="' + p.body + '"' + outline + '/>' +
+            '<rect x="1.5" y="9.0" width="3.4" height="6.6" rx="1.6" fill="' + p.trim + '"' + outline + '/>' +
+            '<rect x="19.1" y="9.0" width="3.4" height="6.6" rx="1.6" fill="' + p.trim + '"' + outline + '/>';
+          if (!compact) {
+            parts +=
+              '<line x1="3.8" y1="10.3" x2="3.8" y2="14.3" stroke="' + p.shade + '" stroke-width="0.85" stroke-linecap="round"/>' +
+              '<line x1="20.2" y1="10.3" x2="20.2" y2="14.3" stroke="' + p.shade + '" stroke-width="0.85" stroke-linecap="round"/>';
+          }
+          parts +=
+            '<rect x="6.7" y="9.1" width="10.6" height="7.1" rx="3.1" fill="' + p.visor + '"/>';
+        } else if (v === "crown") {
+          faceCy = 12.6;
+          beaconX = 12;
+          beaconY = 2.4;
+          beaconR = 1.7;
+          parts +=
+            '<path d="M6.4 7.5 L5.6 3.1 L9.3 5.3 L12.0 2.0 L14.7 5.3 L18.4 3.1 L17.6 7.5 Z" fill="' + p.trim + '"' + outline + '/>' +
+            '<rect x="2.1" y="10.3" width="2.3" height="4.5" rx="0.85" fill="' + p.trim + '"' + outline + '/>' +
+            '<rect x="19.6" y="10.3" width="2.3" height="4.5" rx="0.85" fill="' + p.trim + '"' + outline + '/>';
+          if (!deskMode) {
+            parts +=
+              '<rect x="7.0" y="18.7" width="3.2" height="2.8" rx="0.9" fill="' + p.shade + '"' + outline + '/>' +
+              '<rect x="13.8" y="18.7" width="3.2" height="2.8" rx="0.9" fill="' + p.shade + '"' + outline + '/>';
+          }
+          parts +=
+            '<path d="M5.3 7.2 L18.7 7.2 Q20.1 7.2 20.0 9.4 L19.5 16.5 Q19.4 19.0 16.7 19.0 L7.3 19.0 Q4.6 19.0 4.5 16.5 L4.0 9.4 Q3.9 7.2 5.3 7.2 Z" fill="' + p.body + '"' + outline + '/>' +
+            '<rect x="6.4" y="9.0" width="11.2" height="7.2" rx="2.5" fill="' + p.visor + '"/>';
+        } else if (v === "orb") {
+          faceCy = 11.8;
+          beaconX = 12;
+          beaconY = 2.7;
+          beaconR = 1.85;
+          parts +=
+            '<line x1="12" y1="3.4" x2="12" y2="5.4" stroke="' + p.shade + '" stroke-width="1.6" stroke-linecap="round"/>' +
+            '<circle cx="3.0" cy="12.4" r="1.5" fill="' + p.trim + '"' + outline + '/>' +
+            '<circle cx="21.0" cy="12.4" r="1.5" fill="' + p.trim + '"' + outline + '/>';
+          if (!deskMode) {
+            parts += '<rect x="8.8" y="19.5" width="6.4" height="2.2" rx="1.1" fill="' + p.shade + '"' + outline + '/>';
+          }
+          parts +=
+            '<circle cx="12" cy="12.4" r="7.7" fill="' + p.body + '"' + outline + '/>' +
+            '<path d="M4.7 15.1 Q12 17.5 19.3 15.1 L19.0 16.6 Q12 19.0 5.0 16.6 Z" fill="' + p.trim + '"/>' +
+            '<rect x="6.5" y="8.4" width="11.0" height="6.9" rx="3.45" fill="' + p.visor + '"/>';
+          if (!compact) {
+            parts += '<path d="M8.1 6.7 Q11.8 5.6 15.6 6.7" fill="none" stroke="' + p.sheen + '" stroke-width="0.85" stroke-linecap="round" opacity="0.5"/>';
+          }
+        } else {
+          // classic rounded bot
+          faceCy = 12.2;
+          beaconX = 12;
+          beaconY = 2.8;
+          beaconR = 1.85;
+          parts +=
+            '<line x1="12" y1="3.5" x2="12" y2="6.2" stroke="' + p.shade + '" stroke-width="1.75" stroke-linecap="round"/>' +
+            '<rect x="1.9" y="9.9" width="2.3" height="4.7" rx="1.1" fill="' + p.trim + '"' + outline + '/>' +
+            '<rect x="19.8" y="9.9" width="2.3" height="4.7" rx="1.1" fill="' + p.trim + '"' + outline + '/>';
+          if (!deskMode) {
+            parts +=
+              '<rect x="7.1" y="18.5" width="3.2" height="3.0" rx="1.4" fill="' + p.shade + '"' + outline + '/>' +
+              '<rect x="13.7" y="18.5" width="3.2" height="3.0" rx="1.4" fill="' + p.shade + '"' + outline + '/>';
+          }
+          parts +=
+            '<rect x="4.0" y="6.0" width="16.0" height="13.2" rx="5.8" fill="' + p.body + '"' + outline + '/>';
+          if (!compact) {
+            parts += '<path d="M7.0 7.4 Q12 6.5 17.0 7.4" fill="none" stroke="' + p.sheen + '" stroke-width="0.85" stroke-linecap="round" opacity="0.45"/>';
+          }
+          parts +=
+            '<rect x="6.3" y="8.6" width="11.4" height="7.5" rx="3.3" fill="' + p.visor + '"/>';
+        }
+
+        if (!compact && v !== "astro" && v !== "crt") {
+          parts += '<line x1="7.7" y1="' + (faceCy - 2.4).toFixed(1) + '" x2="9.3" y2="' + (faceCy - 2.9).toFixed(1) + '" stroke="' + p.sheen + '" stroke-width="0.7" stroke-linecap="round" opacity="0.38"/>';
+        }
+
+        parts += buildBotFaceSvg(mood, faceCx, faceCy, p, identity.roleKind, compact);
+        parts += buildBotRoleBadgeSvg(identity.roleKind, deskMode, compact);
+        parts += buildBotBeaconSvg(beaconX, beaconY, beaconR, mood, compact);
+        return parts;
+      }
+
+      function buildDeskPropsSvg(identity, compact) {
+        if (compact) return "";
+        const p = identity.palette;
+        const rk = identity.roleKind;
+        const propKind = rk === "reviewer"
+          ? 0
+          : (rk === "researcher" ? 1 : (rk === "builder" ? 2 : (rk === "lead" ? 3 : identity.propIndex)));
+        if (propKind === 0) {
+          // Review checklist + magnifying loupe
+          return '<rect x="2.8" y="12.7" width="4.4" height="3.0" rx="0.5" fill="var(--bot-prop-paper)" stroke="var(--line-strong)" stroke-width="0.65"/>' +
+            '<line x1="3.6" y1="13.8" x2="6.3" y2="13.8" stroke="var(--review-wait)" stroke-width="0.7"/>' +
+            '<line x1="3.6" y1="14.9" x2="5.7" y2="14.9" stroke="var(--muted)" stroke-width="0.6"/>' +
+            '<circle cx="22.8" cy="13.6" r="1.45" fill="var(--bot-prop-accent)" stroke="' + p.trim + '" stroke-width="0.8"/>' +
+            '<line x1="23.9" y1="14.7" x2="25.0" y2="15.7" stroke="' + p.shade + '" stroke-width="0.95" stroke-linecap="round"/>';
+        }
+        if (propKind === 1) {
+          // Open notebook + teacup
+          return '<path d="M2.6 15.5 L2.6 13.0 Q4.0 12.6 5.0 13.1 Q6.0 12.6 7.4 13.0 L7.4 15.5 Z" fill="var(--bot-prop-paper)" stroke="var(--line-strong)" stroke-width="0.65"/>' +
+            '<line x1="5.0" y1="13.1" x2="5.0" y2="15.5" stroke="var(--line-strong)" stroke-width="0.55"/>' +
+            '<rect x="21.5" y="13.2" width="2.9" height="2.4" rx="0.6" fill="' + p.trim + '" stroke="var(--bot-outline)" stroke-width="0.55"/>' +
+            '<path d="M24.4 13.8 Q25.3 13.8 25.3 14.5 Q25.3 15.1 24.4 15.1" fill="none" stroke="' + p.trim + '" stroke-width="0.65"/>';
+        }
+        if (propKind === 2) {
+          // Mini laptop + coffee mug
+          return '<polygon points="2.8,15.6 3.5,12.7 7.1,12.7 6.5,15.6" fill="' + p.visor + '" stroke="var(--line-strong)" stroke-width="0.6"/>' +
+            '<line x1="4.1" y1="14.0" x2="6.0" y2="14.0" stroke="' + p.trim + '" stroke-width="0.65"/>' +
+            '<rect x="21.4" y="13.1" width="3.0" height="2.5" rx="0.65" fill="var(--bot-prop-paper)" stroke="var(--line-strong)" stroke-width="0.65"/>';
+        }
+        // Stacked docs + tiny potted desk sprout
+        return '<rect x="2.9" y="13.8" width="4.3" height="1.8" rx="0.4" fill="var(--bot-prop-accent)" stroke="var(--line-strong)" stroke-width="0.6"/>' +
+          '<rect x="3.3" y="12.5" width="4.1" height="1.6" rx="0.4" fill="var(--bot-prop-paper)" stroke="var(--line-strong)" stroke-width="0.6"/>' +
+          '<rect x="21.8" y="13.9" width="2.5" height="1.7" rx="0.4" fill="' + p.trim + '" stroke="var(--bot-outline)" stroke-width="0.5"/>' +
+          '<circle cx="22.5" cy="13.0" r="0.8" fill="var(--ok)"/>' +
+          '<circle cx="23.6" cy="13.2" r="0.7" fill="var(--ok)"/>';
+      }
+
+      function buildCiConsolePropSvg(palette, compact) {
+        const gearSvg =
+          '<g class="agent-ci-gear">' +
+            '<circle cx="24.3" cy="7.4" r="2.1" fill="none" stroke="var(--ci-wait)" stroke-width="1.2" stroke-dasharray="1.35 0.85"/>' +
+            '<circle cx="24.3" cy="7.4" r="0.85" fill="' + palette.trim + '"/>' +
+          '</g>';
+        const monitorSvg =
+          '<rect x="18.2" y="10.4" width="8.9" height="7.6" rx="1.3" fill="' + palette.visor + '" stroke="var(--ci-wait)" stroke-width="0.95"/>' +
+          '<rect x="21.4" y="18.0" width="2.5" height="2.2" rx="0.4" fill="' + palette.shade + '"/>' +
+          '<rect x="19.6" y="19.9" width="6.1" height="1.4" rx="0.6" fill="' + palette.shade + '"/>' +
+          '<line x1="19.8" y1="12.6" x2="25.4" y2="12.6" stroke="var(--ci-wait)" stroke-width="1.1" stroke-linecap="round"/>' +
+          '<line x1="19.8" y1="14.6" x2="23.8" y2="14.6" stroke="' + palette.trim + '" stroke-width="1.05" stroke-linecap="round"/>' +
+          (compact
+            ? ""
+            : '<circle class="agent-ci-led" cx="20.2" cy="16.4" r="0.65" fill="var(--ok)"/>' +
+              '<circle class="agent-ci-led" cx="22.3" cy="16.4" r="0.65" fill="var(--ci-wait)"/>' +
+              '<circle class="agent-ci-led" cx="24.4" cy="16.4" r="0.65" fill="' + palette.trim + '"/>');
+        return gearSvg + monitorSvg;
+      }
+
+      function buildExternalWaitPropSvg(extWaitKind, palette, compact) {
+        const badgeBg =
+          '<rect x="18.4" y="9.8" width="8.6" height="9.2" rx="2.2" fill="' + palette.visor + '" stroke="var(--accent)" stroke-width="0.95"/>';
+        let iconSvg = "";
+        if (extWaitKind === "merge") {
+          // Branch-merge icon (two branch nodes converging into target node)
+          iconSvg =
+            '<line x1="21.0" y1="12.2" x2="21.0" y2="16.8" stroke="' + palette.trim + '" stroke-width="1.1" stroke-linecap="round"/>' +
+            '<path d="M24.6 16.4 Q24.6 14.0 21.6 13.6" fill="none" stroke="var(--accent)" stroke-width="1.1" stroke-linecap="round"/>' +
+            '<circle cx="21.0" cy="12.0" r="1.05" fill="var(--accent)"/>' +
+            '<circle cx="21.0" cy="16.8" r="0.95" fill="' + palette.trim + '"/>' +
+            '<circle cx="24.6" cy="16.5" r="0.95" fill="' + palette.trim + '"/>';
+        } else if (extWaitKind === "dependency") {
+          // Linked dependency relay icon
+          iconSvg =
+            '<rect x="19.8" y="12.7" width="3.5" height="2.4" rx="1.1" fill="none" stroke="' + palette.trim + '" stroke-width="1.05"/>' +
+            '<rect x="22.2" y="14.1" width="3.5" height="2.4" rx="1.1" fill="none" stroke="var(--accent)" stroke-width="1.05"/>';
+        } else {
+          // Crisp hourglass / sand-timer icon
+          iconSvg =
+            '<line x1="20.5" y1="11.6" x2="24.9" y2="11.6" stroke="' + palette.trim + '" stroke-width="1.0" stroke-linecap="round"/>' +
+            '<line x1="20.5" y1="17.2" x2="24.9" y2="17.2" stroke="' + palette.trim + '" stroke-width="1.0" stroke-linecap="round"/>' +
+            '<path d="M21.0 11.9 L24.4 11.9 L22.7 14.4 Z" fill="var(--accent)"/>' +
+            '<path d="M22.7 14.4 L24.4 16.9 L21.0 16.9 Z" fill="' + palette.trim + '"/>';
+        }
+        const stand = compact
+          ? ""
+          : '<rect x="20.7" y="19.1" width="4.0" height="1.5" rx="0.6" fill="' + palette.shade + '"/>';
+        return '<g class="agent-wait-prop">' + badgeBg + iconSvg + stand + '</g>';
+      }
+
+      function buildBotSvg(mood, size, agentInfo) {
+        const sz = size || 22;
+        const compact = sz <= 18;
+        const identity = resolveBotIdentity(agentInfo, mood);
+        const p = identity.palette;
+        const roleAttr = identity.roleKind ? (' data-bot-role="' + esc(identity.roleKind) + '"') : "";
+        const waitKindAttr = (mood === "waiting_external" && identity.externalWaitKind)
+          ? (' data-bot-wait-kind="' + esc(identity.externalWaitKind) + '"')
+          : "";
+        const dataAttrs = ' data-bot-variant="' + esc(identity.variant) + '" data-bot-palette="' + esc(p.id) + '"' + roleAttr + waitKindAttr;
+
+        if (mood === "waiting_review") {
+          const w = Math.round(sz * 1.16);
+          const charSvg = buildBotCharacterBodySvg(identity, "waiting_review", true, compact);
+          const propsSvg = buildDeskPropsSvg(identity, compact);
+          return '<svg class="agent-bot-svg" viewBox="0 0 28 24" width="' + w + '" height="' + sz + '" aria-hidden="true"' + dataAttrs + '>' +
+            '<g transform="translate(2, -0.8)">' + charSvg + '</g>' +
+            propsSvg +
+            '<rect x="1.4" y="15.8" width="25.2" height="2.4" rx="1.15" fill="var(--desk-wood-top)"/>' +
+            '<rect x="3.2" y="18.2" width="21.6" height="4.8" rx="1" fill="var(--desk-wood)"/>' +
+            '<rect x="10.4" y="19.6" width="7.2" height="1.6" rx="0.6" fill="' + p.trim + '" opacity="0.88"/>' +
+            '<circle cx="10.0" cy="15.9" r="1.4" fill="' + p.body + '" stroke="var(--bot-outline)" stroke-width="0.55"/>' +
+            '<circle cx="18.0" cy="15.9" r="1.4" fill="' + p.body + '" stroke="var(--bot-outline)" stroke-width="0.55"/>' +
+          '</svg>';
+        }
+
+        if (mood === "waiting_ci") {
+          const w = Math.round(sz * 1.16);
+          const charSvg = buildBotCharacterBodySvg(identity, "waiting_ci", false, compact);
+          const ciPropSvg = buildCiConsolePropSvg(p, compact);
+          return '<svg class="agent-bot-svg" viewBox="0 0 28 24" width="' + w + '" height="' + sz + '" aria-hidden="true"' + dataAttrs + '>' +
+            '<g transform="translate(-0.6, 1.3) scale(0.84)">' + charSvg + '</g>' +
+            ciPropSvg +
+          '</svg>';
+        }
+
+        if (mood === "waiting_external") {
+          const w = Math.round(sz * 1.16);
+          const charSvg = buildBotCharacterBodySvg(identity, "waiting_external", false, compact);
+          const extPropSvg = buildExternalWaitPropSvg(identity.externalWaitKind, p, compact);
+          return '<svg class="agent-bot-svg" viewBox="0 0 28 24" width="' + w + '" height="' + sz + '" aria-hidden="true"' + dataAttrs + '>' +
+            '<g transform="translate(-0.6, 1.3) scale(0.84)">' + charSvg + '</g>' +
+            extPropSvg +
+          '</svg>';
+        }
+
+        const charSvg = buildBotCharacterBodySvg(identity, mood, false, compact);
+        return '<svg class="agent-bot-svg" viewBox="0 0 24 24" width="' + sz + '" height="' + sz + '" aria-hidden="true"' + dataAttrs + '>' +
+          charSvg +
         '</svg>';
       }
 
@@ -4226,7 +4909,7 @@
           actionAttrs = ' data-open-terminal="' + esc(agentInfo.terminalKey) + '"';
         }
 
-        const svgHtml = buildBotSvg(mood, size);
+        const svgHtml = buildBotSvg(mood, size, agentInfo);
         let innerHtml = "";
         if (mood === "working") {
           const styleVars = "--roam-dx:" + roamDx + "px;--roam-dur:" + roamDur + ";--roam-delay:" + roamDelay + ";--hop-delay:" + hopDelay + ";";
@@ -4245,15 +4928,18 @@
               '<span class="agent-desk-dot d2"></span>' +
               '<span class="agent-desk-dot d3"></span>' +
             '</span>';
+        } else if (mood === "waiting_ci") {
+          innerHtml =
+            '<span class="agent-ci-watch" style="--hop-delay:' + hopDelay + ';">' + svgHtml + '</span>' +
+            '<span class="agent-ci-bars" aria-hidden="true">' +
+              '<span class="agent-ci-bar b1"></span>' +
+              '<span class="agent-ci-bar b2"></span>' +
+              '<span class="agent-ci-bar b3"></span>' +
+            '</span>';
         } else if (mood === "waiting_external") {
           innerHtml =
-            '<span class="agent-sleep" style="--hop-delay:' + hopDelay + ';">' + svgHtml + '</span>' +
-            '<span class="agent-shadow"></span>' +
-            '<span class="agent-zzz-cloud" aria-hidden="true">' +
-              '<span class="agent-zzz-char z1">z</span>' +
-              '<span class="agent-zzz-char z2">Z</span>' +
-              '<span class="agent-zzz-char z3">z</span>' +
-            '</span>';
+            '<span class="agent-standby" style="--hop-delay:' + hopDelay + ';">' + svgHtml + '</span>' +
+            '<span class="agent-shadow"></span>';
         } else if (mood === "needs_decision") {
           innerHtml =
             '<span class="agent-alert" style="--hop-delay:' + hopDelay + ';">' + svgHtml + '</span>' +
@@ -4276,23 +4962,27 @@
         const tip = agentInfo.tooltip || agentInfo.statusText || "";
         if (mood === "working") {
           return '<span class="agent-mini mood-working" title="' + esc(tip) + '">' +
-            '<span class="agent-mini-bot">' + buildBotSvg("working", 16) + '</span>' +
+            '<span class="agent-mini-bot">' + buildBotSvg("working", 16, agentInfo) + '</span>' +
           '</span>';
         }
         if (mood === "waiting_review") {
           return '<span class="agent-mini mood-waiting-review" title="' + esc(tip) + '">' +
-            '<span class="agent-mini-bot">' + buildBotSvg("waiting_review", 17) + '</span>' +
+            '<span class="agent-mini-bot">' + buildBotSvg("waiting_review", 17, agentInfo) + '</span>' +
+          '</span>';
+        }
+        if (mood === "waiting_ci") {
+          return '<span class="agent-mini mood-waiting-ci" title="' + esc(tip) + '">' +
+            '<span class="agent-mini-bot">' + buildBotSvg("waiting_ci", 17, agentInfo) + '</span>' +
           '</span>';
         }
         if (mood === "waiting_external") {
           return '<span class="agent-mini mood-waiting-external" title="' + esc(tip) + '">' +
-            '<span class="agent-mini-bot">' + buildBotSvg("waiting_external", 16) + '</span>' +
-            '<span class="agent-mini-zzz" aria-hidden="true">zZ</span>' +
+            '<span class="agent-mini-bot">' + buildBotSvg("waiting_external", 17, agentInfo) + '</span>' +
           '</span>';
         }
         if (mood === "needs_decision") {
           return '<span class="agent-mini mood-needs-decision" title="' + esc(tip) + '">' +
-            '<span class="agent-mini-bot">' + buildBotSvg("needs_decision", 16) + '</span>' +
+            '<span class="agent-mini-bot">' + buildBotSvg("needs_decision", 16, agentInfo) + '</span>' +
             '<span class="agent-bang-inline" aria-hidden="true">!</span>' +
           '</span>';
         }
@@ -6414,6 +7104,7 @@
             termAgent.mood === "needs_decision" ||
             termAgent.mood === "working" ||
             termAgent.mood === "waiting_review" ||
+            termAgent.mood === "waiting_ci" ||
             termAgent.mood === "waiting_external"
           )
             ? renderAgentMini(termAgent)
@@ -6428,13 +7119,14 @@
               '</div>' +
               '<div class="status-sub muted">' + esc(t.effective_status) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</div>';
           } else if (t.attention_state === "waiting_external" && t.wait_state) {
-            const elapsed = formatElapsed(t.wait_state.since);
-            const waitLabel = (t.wait_state.label || t.wait_state.kind || "external") + (elapsed ? " · " + elapsed : "");
-            const waitPillCls = termAgent.mood === "waiting_review" ? "state-review-wait" : "state-wait";
+            const waitPillCls = termAgent.mood === "waiting_review"
+              ? "state-review-wait"
+              : (termAgent.mood === "waiting_ci" ? "state-ci-wait" : "state-wait");
+            const waitPillText = termAgent.waitReasonBadge || termAgent.statusText;
             statusCellHtml =
               '<div style="display:inline-flex;align-items:center;gap:6px;">' +
                 miniHtml +
-                '<span class="status-pill ' + waitPillCls + '" title="' + esc(t.wait_state.detail || "") + '">wait: ' + esc(waitLabel) + '</span>' +
+                '<span class="status-pill ' + waitPillCls + '" title="' + esc(t.wait_state.detail || "") + '">' + esc(waitPillText) + '</span>' +
               '</div>' +
               (t.wait_state.detail ? '<div class="status-sub muted" style="white-space:normal;max-width:220px;">' + esc(t.wait_state.detail) + '</div>' : "");
           } else if (miniHtml) {
@@ -8040,7 +8732,9 @@
               ? "needs_decision"
               : (agent.mood === "waiting_review"
                   ? "waiting_review"
-                  : (agent.mood === "waiting_external" ? "waiting_external" : agent.effectiveStatus))
+                  : (agent.mood === "waiting_ci"
+                      ? "waiting_ci"
+                      : (agent.mood === "waiting_external" ? "waiting_external" : agent.effectiveStatus)))
           );
           const btns = tkey
             ? '<div style="display:flex;gap:4px;">' +
@@ -8244,6 +8938,7 @@
                   cardSummary.mood === "needs_decision" ||
                   cardSummary.mood === "working" ||
                   cardSummary.mood === "waiting_review" ||
+                  cardSummary.mood === "waiting_ci" ||
                   cardSummary.mood === "waiting_external"
                 ) ? (" mood-" + cardSummary.mood.replace(/_/g, "-")) : "";
                 let agentStageHtml = "";
@@ -8257,7 +8952,8 @@
                   const durs = ["3.1s", "3.6s", "2.8s", "3.4s"];
                   const lanesHtml = shownAgents.map(function (ag, idx) {
                     const isWork = ag.mood === "working";
-                    const laneW = isWork ? (24 + roamDx) : (ag.mood === "waiting_review" ? 30 : 28);
+                    const isWide = ag.mood === "waiting_review" || ag.mood === "waiting_ci" || ag.mood === "waiting_external";
+                    const laneW = isWork ? (24 + roamDx) : (isWide ? 30 : 28);
                     return '<div class="kcard-agent-lane" style="width:' + laneW + 'px;">' +
                       renderAgentMascot(ag, {
                         size: 22,
@@ -8277,11 +8973,14 @@
                     const n = cardSummary.counts.working;
                     sumBadge = '<span class="status-pill state-ok">' + (n > 1 ? (n + " working") : "Working") + '</span>';
                   } else if (cardSummary.counts.waiting_review > 0) {
-                    const wLbl = (cardSummary.primary && cardSummary.primary.waitLabel) || "Waiting review";
+                    const wLbl = (cardSummary.primary && (cardSummary.primary.waitReasonBadge || cardSummary.primary.waitLabel)) || "Review";
                     sumBadge = '<span class="status-pill state-review-wait">' + esc(wLbl) + '</span>';
+                  } else if (cardSummary.counts.waiting_ci > 0) {
+                    const wLbl = (cardSummary.primary && (cardSummary.primary.waitReasonBadge || cardSummary.primary.waitLabel)) || "CI running";
+                    sumBadge = '<span class="status-pill state-ci-wait">' + esc(wLbl) + '</span>';
                   } else if (cardSummary.counts.waiting_external > 0) {
-                    const wLbl = (cardSummary.primary && cardSummary.primary.waitLabel) || "Waiting";
-                    sumBadge = '<span class="status-pill state-wait">zzz ' + esc(wLbl) + '</span>';
+                    const wLbl = (cardSummary.primary && (cardSummary.primary.waitReasonBadge || cardSummary.primary.waitLabel)) || "Waiting";
+                    sumBadge = '<span class="status-pill state-wait">' + esc(wLbl) + '</span>';
                   }
                   agentStageHtml = '<div class="kcard-agent-stage">' +
                     '<div class="kcard-agent-track">' + lanesHtml + '</div>' +
@@ -9059,7 +9758,13 @@
             const summary = itemSummaries[it.key] || summarizeSpacesMood(it.spaces || []);
             const primary = summary.primary;
             const mini = primary ? renderAgentMini(primary) : "";
-            const moodCls = (summary.mood === "needs_decision" || summary.mood === "working" || summary.mood === "waiting_review" || summary.mood === "waiting_external")
+            const moodCls = (
+              summary.mood === "needs_decision" ||
+              summary.mood === "working" ||
+              summary.mood === "waiting_review" ||
+              summary.mood === "waiting_ci" ||
+              summary.mood === "waiting_external"
+            )
               ? (" mood-" + summary.mood.replace(/_/g, "-"))
               : "";
             const actCls = it.key === selectedGraphItemKey ? " selected" : "";
@@ -9077,7 +9782,8 @@
             const durs = ["3.0s", "3.5s", "2.7s", "3.3s"];
             const slotsHtml = shown.map(function (ag, idx) {
               const isWork = ag.mood === "working";
-              const slotW = isWork ? (24 + perWorkDx) : (ag.mood === "waiting_review" ? 30 : 26);
+              const isWide = ag.mood === "waiting_review" || ag.mood === "waiting_ci" || ag.mood === "waiting_external";
+              const slotW = isWork ? (24 + perWorkDx) : (isWide ? 30 : 26);
               return '<div class="graph-node-agent-slot" style="width:' + slotW + 'px;">' +
                 renderAgentMascot(ag, {
                   size: 22,
@@ -9192,7 +9898,13 @@
                   const summary = summarizeSpacesMood(it.spaces || []);
                   const primary = summary.primary;
                   const mini = primary ? renderAgentMini(primary) : "";
-                  const moodCls = (summary.mood === "needs_decision" || summary.mood === "working" || summary.mood === "waiting_review" || summary.mood === "waiting_external")
+                  const moodCls = (
+                    summary.mood === "needs_decision" ||
+                    summary.mood === "working" ||
+                    summary.mood === "waiting_review" ||
+                    summary.mood === "waiting_ci" ||
+                    summary.mood === "waiting_external"
+                  )
                     ? (" mood-" + summary.mood.replace(/_/g, "-"))
                     : "";
                   const actCls = it.key === selectedGraphItemKey ? " selected" : "";
