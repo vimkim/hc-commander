@@ -392,7 +392,7 @@
     /* Generic Kanban Board */
     .kanban-board {
       display: grid;
-      grid-template-columns: repeat(var(--kanban-cols, 5), minmax(260px, 1fr));
+      grid-template-columns: var(--kanban-grid-cols, repeat(var(--kanban-cols, 5), minmax(260px, 1fr)));
       gap: 14px;
       align-items: start;
       overflow-x: auto;
@@ -407,19 +407,157 @@
       max-height: calc(100vh - 185px);
       min-width: 0;
     }
+    .kanban-col.is-collapsed {
+      width: 46px;
+      min-width: 46px;
+      min-height: 200px;
+      align-self: stretch;
+      overflow: hidden;
+      background: var(--surface);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .kanban-col.is-collapsed:hover {
+      border-color: var(--accent-border);
+      background: var(--hover);
+    }
+    .kanban-col.is-collapsed.has-search-matches {
+      border-color: var(--accent-border);
+    }
     .kanban-col-head {
-      padding: 10px 12px;
+      padding: 0;
       border-bottom: 1px solid var(--line);
       background: var(--surface);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-weight: 600;
-      font-size: 13px;
-      color: var(--ink-strong);
+      border-radius: 6px 6px 0 0;
       position: sticky;
       top: 0;
       z-index: 1;
+    }
+    .kanban-col.is-collapsed .kanban-col-head {
+      height: 100%;
+      border-bottom: none;
+      border-radius: 5px;
+      position: static;
+      background: transparent;
+    }
+    .kanban-col-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      margin: 0;
+      border: none;
+      border-radius: 5px 5px 0 0;
+      background: transparent;
+      color: var(--ink-strong);
+      font-weight: 600;
+      font-size: 13px;
+      line-height: 1.3;
+      text-align: left;
+      cursor: pointer;
+      white-space: normal;
+    }
+    .kanban-col-toggle:hover {
+      background: var(--hover);
+    }
+    .kanban-col.is-collapsed .kanban-col-toggle {
+      height: 100%;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 10px;
+      padding: 10px 4px 12px;
+      border-radius: 5px;
+    }
+    .kanban-col.is-collapsed .kanban-col-toggle:hover {
+      background: transparent;
+    }
+    .kanban-col-chevron-wrap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: var(--recessed);
+      color: var(--muted);
+      flex-shrink: 0;
+      transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .kanban-col-toggle:hover .kanban-col-chevron-wrap {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .kanban-col-chevron {
+      width: 12px;
+      height: 12px;
+      display: block;
+      transform: rotate(180deg);
+      transition: transform 0.16s ease;
+    }
+    .kanban-col.is-collapsed .kanban-col-chevron {
+      transform: rotate(0deg);
+    }
+    .kanban-col-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      letter-spacing: 0.01em;
+    }
+    .kanban-col-count {
+      flex-shrink: 0;
+    }
+    .kanban-col-count.has-matches {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .kanban-col-count.no-matches {
+      opacity: 0.65;
+    }
+    .kanban-col.is-collapsed .kanban-col-chevron-wrap {
+      order: 1;
+    }
+    .kanban-col.is-collapsed .kanban-col-count {
+      order: 2;
+      padding: 1px 4px;
+      font-size: 10.5px;
+      max-width: 38px;
+      text-align: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kanban-col.is-collapsed .kanban-col-title {
+      order: 3;
+      flex: 0 1 auto;
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      letter-spacing: 0.05em;
+      font-size: 12px;
+      color: var(--ink);
+      padding-top: 2px;
+    }
+    .kanban-col.is-collapsed .kanban-cards {
+      display: none;
+    }
+    .kb-expand-all-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-color: var(--line-strong);
+      color: var(--ink);
+      background: var(--surface);
+    }
+    .kb-expand-all-btn.has-search-matches {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
     }
     .kanban-cards {
       padding: 10px;
@@ -2579,6 +2717,11 @@
         border-top-color: currentColor;
         opacity: 0.7;
       }
+      .kanban-col,
+      .kanban-col-chevron-wrap,
+      .kanban-col-chevron {
+        transition: none;
+      }
     }
     .queue-pill {
       display: inline-flex;
@@ -3058,8 +3201,52 @@
       .chip-group::-webkit-scrollbar { display: none; }
       .tab-bar { max-width: 100%; overflow-x: auto; }
       .search-input { width: 100%; }
-      .kanban-board { grid-template-columns: 1fr; overflow-x: visible; }
+      .kanban-board { grid-template-columns: 1fr; overflow-x: visible; gap: 10px; }
       .kanban-col { max-height: none; }
+      .kanban-col.is-collapsed {
+        width: auto;
+        min-width: 0;
+        min-height: 0;
+        align-self: auto;
+      }
+      .kanban-col-toggle {
+        min-height: 44px;
+        padding: 10px 12px;
+      }
+      .kanban-col.is-collapsed .kanban-col-head {
+        height: auto;
+      }
+      .kanban-col.is-collapsed .kanban-col-toggle {
+        height: auto;
+        min-height: 46px;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+      .kanban-col-chevron {
+        transform: rotate(90deg);
+      }
+      .kanban-col.is-collapsed .kanban-col-chevron {
+        transform: rotate(0deg);
+      }
+      .kanban-col.is-collapsed .kanban-col-title {
+        order: 2;
+        flex: 1 1 auto;
+        writing-mode: horizontal-tb;
+        text-orientation: initial;
+        letter-spacing: 0.01em;
+        font-size: 13px;
+        color: var(--ink-strong);
+        padding-top: 0;
+      }
+      .kanban-col.is-collapsed .kanban-col-count {
+        order: 3;
+        padding: 1px 7px;
+        font-size: 11.5px;
+        max-width: none;
+      }
       .summary-cell { min-width: 0; max-width: none; }
       .term-cell, .group-cell, .status-cell, .actions-cell { min-width: 0; max-width: none; }
       button, select { min-height: 36px; }
@@ -3763,6 +3950,8 @@
       let graphZoom = 1.0;
       let graphLastLayout = null;
       let kanbanSearchQuery = "";
+      const kanbanCollapseMemory = {};
+      const KANBAN_COLLAPSE_STORAGE_PREFIX = "hcc-kanban-collapsed:";
 
       function esc(str) {
         return String(str == null ? "" : str)
@@ -7902,12 +8091,75 @@
         });
       }
 
+      function kanbanCollapseViewKey(viewPayload) {
+        return String((viewPayload && viewPayload.view_id) || activeMainView || "kanban");
+      }
+
+      function kanbanColumnKey(col, idx) {
+        if (col && col.id !== undefined && col.id !== null && String(col.id).trim() !== "") {
+          return String(col.id);
+        }
+        if (col && col.title !== undefined && col.title !== null && String(col.title).trim() !== "") {
+          return String(col.title);
+        }
+        return String(idx);
+      }
+
+      function loadKanbanCollapseOverrides(viewId) {
+        const storageKey = KANBAN_COLLAPSE_STORAGE_PREFIX + viewId;
+        try {
+          const raw = localStorage.getItem(storageKey);
+          if (raw === null) {
+            kanbanCollapseMemory[viewId] = {};
+            return {};
+          }
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            const clean = {};
+            Object.keys(parsed).forEach(function (k) {
+              if (typeof parsed[k] === "boolean") {
+                clean[k] = parsed[k];
+              }
+            });
+            kanbanCollapseMemory[viewId] = clean;
+            return clean;
+          }
+          kanbanCollapseMemory[viewId] = {};
+          return {};
+        } catch (e) {
+          return Object.assign({}, kanbanCollapseMemory[viewId] || {});
+        }
+      }
+
+      function saveKanbanCollapseOverrides(viewId, overrides) {
+        const clean = {};
+        Object.keys(overrides || {}).forEach(function (k) {
+          if (typeof overrides[k] === "boolean") {
+            clean[k] = overrides[k];
+          }
+        });
+        kanbanCollapseMemory[viewId] = clean;
+        try {
+          localStorage.setItem(KANBAN_COLLAPSE_STORAGE_PREFIX + viewId, JSON.stringify(clean));
+        } catch (e) {}
+      }
+
+      function isKanbanColumnCollapsed(col, idx, overrides) {
+        const key = kanbanColumnKey(col, idx);
+        if (overrides && Object.prototype.hasOwnProperty.call(overrides, key) && typeof overrides[key] === "boolean") {
+          return overrides[key];
+        }
+        return Boolean(col && col.default_collapsed === true);
+      }
+
       function renderKanbanView(viewPayload, container) {
         const data = viewPayload.data || {};
         const warnings = viewPayload.warnings || [];
         const filters = data.filters || [];
         const columns = data.columns || [];
         const qLower = kanbanSearchQuery.toLowerCase();
+        const viewId = kanbanCollapseViewKey(viewPayload);
+        const collapseOverrides = loadKanbanCollapseOverrides(viewId);
 
         const warnHtml = warnings.map(function (w) {
           return '<div class="banner">' + esc(w) + '</div>';
@@ -7918,7 +8170,14 @@
         }).join("");
 
         const serverPendingMap = buildServerPendingMap();
-        const colsHtml = columns.map(function (col) {
+        const collapsedSummary = [];
+        const gridTrackDefs = [];
+        const colsHtml = columns.map(function (col, colIdx) {
+          const colKey = kanbanColumnKey(col, colIdx);
+          const colTitle = String(col.title != null ? col.title : colKey);
+          const isCollapsed = isKanbanColumnCollapsed(col, colIdx, collapseOverrides);
+          gridTrackDefs.push(isCollapsed ? "46px" : "minmax(260px, 1fr)");
+
           const allCards = col.cards || [];
           const cards = qLower
             ? allCards.filter(function (c) {
@@ -7930,8 +8189,31 @@
               })
             : allCards;
 
-          const cardsHtml = cards.length
-            ? cards.map(function (c) {
+          const countText = qLower ? (cards.length + "/" + allCards.length) : String(allCards.length);
+          const countTitle = qLower
+            ? (cards.length + " of " + allCards.length + " matching")
+            : (allCards.length === 1 ? "1 item" : (allCards.length + " items"));
+          const countCls = "count-pill kanban-col-count" + (qLower ? (cards.length > 0 ? " has-matches" : " no-matches") : "");
+          const hasSearchHits = Boolean(qLower && cards.length > 0);
+
+          if (isCollapsed) {
+            collapsedSummary.push({
+              key: colKey,
+              title: colTitle,
+              matched: cards.length,
+              total: allCards.length,
+              countText: countText
+            });
+          }
+
+          const toggleTip = isCollapsed ? "Expand column" : "Collapse column";
+          const toggleAria = (isCollapsed ? "Expand " : "Collapse ") + colTitle + " column (" + countTitle + ")";
+          const chevronSvg = '<svg class="kanban-col-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5"/></svg>';
+
+          const cardsHtml = isCollapsed
+            ? ""
+            : (cards.length
+                ? cards.map(function (c) {
                 const wf = c.workflow || null;
                 const wfHtml = wf
                   ? '<span class="wf-pill" title="Workflow state">' + esc(wf.state) + '</span>' +
@@ -8027,10 +8309,17 @@
                   ((graphBtn || actBtns) ? '<div class="kcard-actions">' + graphBtn + actBtns + '</div>' : "") +
                 '</div>';
               }).join("")
-            : '<div class="empty">No issues</div>';
+            : '<div class="empty">No issues</div>');
 
-          return '<div class="kanban-col">' +
-            '<div class="kanban-col-head"><span>' + esc(col.title) + '</span><span class="count-pill">' + esc(cards.length) + '</span></div>' +
+          const colClasses = "kanban-col" + (isCollapsed ? " is-collapsed" : "") + (isCollapsed && hasSearchHits ? " has-search-matches" : "");
+          return '<div class="' + colClasses + '" data-kb-col-id="' + esc(colKey) + '">' +
+            '<div class="kanban-col-head">' +
+              '<button type="button" class="kanban-col-toggle" data-kb-col-toggle="' + esc(colKey) + '" aria-expanded="' + (isCollapsed ? "false" : "true") + '" aria-label="' + esc(toggleAria) + '" title="' + esc(toggleTip) + '">' +
+                '<span class="kanban-col-chevron-wrap" aria-hidden="true">' + chevronSvg + '</span>' +
+                '<span class="kanban-col-title">' + esc(colTitle) + '</span>' +
+                '<span class="' + countCls + '" title="' + esc(countTitle) + '">' + esc(countText) + '</span>' +
+              '</button>' +
+            '</div>' +
             '<div class="kanban-cards">' + cardsHtml + '</div>' +
           '</div>';
         }).join("");
@@ -8038,6 +8327,23 @@
         const extLink = data.external_url
           ? '<a href="' + esc(data.external_url) + '" target="_blank" rel="noopener" style="font-size:12.5px;color:var(--accent);">' + esc(data.external_label || "Open external") + '</a>'
           : "";
+
+        let expandAllHtml = "";
+        if (collapsedSummary.length > 0) {
+          const foldedMatches = collapsedSummary.reduce(function (acc, item) { return acc + item.matched; }, 0);
+          const foldedTip = "Expand all collapsed columns: " + collapsedSummary.map(function (item) {
+            return item.title + " (" + item.countText + ")";
+          }).join(", ");
+          const matchBadge = qLower && foldedMatches > 0
+            ? '<span class="count-pill kanban-col-count has-matches">' + esc(foldedMatches) + ' match' + (foldedMatches === 1 ? "" : "es") + '</span>'
+            : "";
+          expandAllHtml = '<button type="button" id="kb-expand-all-btn" class="kb-expand-all-btn' + (qLower && foldedMatches > 0 ? " has-search-matches" : "") + '" title="' + esc(foldedTip) + '" aria-label="' + esc(foldedTip) + '">' +
+            '<span>Expand folded (<span class="mono">' + esc(collapsedSummary.length) + '</span>)</span>' +
+            matchBadge +
+          '</button>';
+        }
+
+        const gridColsStyle = gridTrackDefs.length ? gridTrackDefs.join(" ") : "minmax(260px, 1fr)";
 
         container.innerHTML = warnHtml +
           '<div class="plugin-view-toolbar">' +
@@ -8047,11 +8353,12 @@
             '</div>' +
             '<div class="filter-bar">' +
               (filterChipsHtml ? '<div class="chip-group" role="group">' + filterChipsHtml + '</div>' : "") +
+              expandAllHtml +
               '<input type="search" id="kb-search-input" class="search-input" placeholder="Search issues or spaces..." value="' + esc(kanbanSearchQuery) + '">' +
               '<button type="button" id="kb-refresh-btn">' + esc(data.refresh_label || "Refresh") + '</button>' +
             '</div>' +
           '</div>' +
-          '<div class="kanban-board" style="--kanban-cols:' + Math.max(1, columns.length) + ';">' + colsHtml + '</div>';
+          '<div class="kanban-board" style="--kanban-cols:' + Math.max(1, columns.length) + ';--kanban-grid-cols:' + gridColsStyle + ';">' + colsHtml + '</div>';
 
         document.getElementById("kb-search-input").addEventListener("input", function (ev) {
           kanbanSearchQuery = ev.target.value.trim();
@@ -8064,6 +8371,35 @@
         });
         document.getElementById("kb-refresh-btn").addEventListener("click", function () {
           loadActivePluginView(true);
+        });
+        const expandAllBtn = document.getElementById("kb-expand-all-btn");
+        if (expandAllBtn) {
+          expandAllBtn.addEventListener("click", function () {
+            const nextOverrides = loadKanbanCollapseOverrides(viewId);
+            collapsedSummary.forEach(function (item) {
+              nextOverrides[item.key] = false;
+            });
+            saveKanbanCollapseOverrides(viewId, nextOverrides);
+            renderKanbanView(viewPayload, container);
+          });
+        }
+        container.querySelectorAll("[data-kb-col-toggle]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const colKey = btn.getAttribute("data-kb-col-toggle");
+            if (!colKey) return;
+            const currentlyExpanded = btn.getAttribute("aria-expanded") === "true";
+            const nextOverrides = loadKanbanCollapseOverrides(viewId);
+            nextOverrides[colKey] = currentlyExpanded;
+            saveKanbanCollapseOverrides(viewId, nextOverrides);
+            renderKanbanView(viewPayload, container);
+            const buttons = container.querySelectorAll("[data-kb-col-toggle]");
+            for (let i = 0; i < buttons.length; i += 1) {
+              if (buttons[i].getAttribute("data-kb-col-toggle") === colKey) {
+                buttons[i].focus();
+                break;
+              }
+            }
+          });
         });
         container.querySelectorAll("[data-kb-filter]").forEach(function (btn) {
           btn.addEventListener("click", function () {

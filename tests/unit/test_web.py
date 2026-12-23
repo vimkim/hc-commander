@@ -2309,6 +2309,156 @@ def test_index_html_cute_agent_state_animations() -> None:
         assert marker in index_html
 
 
+def test_index_html_kanban_column_collapse_and_default_collapsed(tmp_path: Path) -> None:
+    import re
+    import shutil
+    import subprocess
+
+    from hc_commander.domain.models import WebViewData, WebViewSpec
+
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    for marker in (
+        "--kanban-grid-cols",
+        ".kanban-col.is-collapsed",
+        ".kanban-col-toggle",
+        ".kanban-col-chevron",
+        ".kanban-col-title",
+        ".kanban-col-count",
+        "writing-mode: vertical-rl;",
+        "writing-mode: horizontal-tb;",
+        "KANBAN_COLLAPSE_STORAGE_PREFIX",
+        "hcc-kanban-collapsed:",
+        "function kanbanColumnKey",
+        "function loadKanbanCollapseOverrides",
+        "function saveKanbanCollapseOverrides",
+        "function isKanbanColumnCollapsed",
+        "default_collapsed",
+        'aria-expanded="',
+        "Collapse column",
+        "Expand column",
+        "data-kb-col-toggle",
+        'id="kb-expand-all-btn"',
+        "Expand folded",
+        "has-search-matches",
+    ):
+        assert marker in index_html
+
+    # Verify /api/views/<view_id> preserves optional default_collapsed on Kanban columns.
+    class _CollapseViewProvider:
+        plugin_id = "demo"
+
+        def views(self):
+            return (WebViewSpec("board", "demo", "Board", "kanban", order=10),)
+
+        def render_view(self, view_id, context, params):
+            return WebViewData(
+                view_id=view_id,
+                kind="kanban",
+                title="Board",
+                data={
+                    "columns": [
+                        {
+                            "id": "open",
+                            "title": "OPEN",
+                            "default_collapsed": True,
+                            "count": 1,
+                            "cards": [{"key": "ITEM-1", "summary": "Backlog item"}],
+                        },
+                        {
+                            "id": "active",
+                            "title": "ACTIVE",
+                            "count": 0,
+                            "cards": [],
+                        },
+                    ]
+                },
+            )
+
+    reg = PluginRegistry()
+    reg.register_web_view_provider(_CollapseViewProvider())
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    server = create_server(
+        CommanderConfig(),
+        reg,
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/views/board", timeout=5) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        cols = payload["data"]["columns"]
+        assert cols[0]["default_collapsed"] is True
+        assert "default_collapsed" not in cols[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+    # Syntax-check inline JS and exercise collapse state helpers when Node is available.
+    node_bin = shutil.which("node")
+    if node_bin:
+        scripts = re.findall(r"<script>([\s\S]*?)</script>", index_html)
+        assert scripts
+        main_script = scripts[-1]
+        syntax = subprocess.run(
+            [node_bin, "--check"],
+            input=main_script,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert syntax.returncode == 0, syntax.stderr
+
+        helper_match = re.search(
+            r"(function kanbanCollapseViewKey[\s\S]*?)function renderKanbanView\(",
+            main_script,
+        )
+        assert helper_match is not None
+        harness = (
+            "const store = {};\n"
+            "const localStorage = {\n"
+            "  getItem(k) { return k in store ? store[k] : null; },\n"
+            "  setItem(k, v) { store[k] = String(v); }\n"
+            "};\n"
+            "let activeMainView = 'issues';\n"
+            "const kanbanCollapseMemory = {};\n"
+            "const KANBAN_COLLAPSE_STORAGE_PREFIX = 'hcc-kanban-collapsed:';\n"
+            + helper_match.group(1)
+            + "\n"
+            "const openCol = { id: '700', title: 'OPEN', default_collapsed: true };\n"
+            "const devCol = { id: '503', title: 'DEVELOP' };\n"
+            "const assertEq = (a, b, msg) => { if (a !== b) throw new Error(msg); };\n"
+            "const initOv = loadKanbanCollapseOverrides('issues');\n"
+            "assertEq(isKanbanColumnCollapsed(openCol, 0, initOv), true, 'default_collapsed');\n"
+            "assertEq(isKanbanColumnCollapsed(devCol, 1, initOv), false, 'default_expanded');\n"
+            "saveKanbanCollapseOverrides('issues', { '700': false, '503': true });\n"
+            "const reloaded = loadKanbanCollapseOverrides('issues');\n"
+            "assertEq(isKanbanColumnCollapsed(openCol, 0, reloaded), false, 'override_expand');\n"
+            "assertEq(isKanbanColumnCollapsed(devCol, 1, reloaded), true, 'override_collapse');\n"
+            "const otherView = loadKanbanCollapseOverrides('other');\n"
+            "assertEq(isKanbanColumnCollapsed(openCol, 0, otherView), true, 'view_isolation');\n"
+            "console.log('OK');\n"
+        )
+        run = subprocess.run(
+            [node_bin, "-e", harness],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert run.returncode == 0, run.stderr
+        assert run.stdout.strip() == "OK"
+
+
 def test_web_screen_http_etag_304_and_gzip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hc_commander.domain.models import AgentStatus, ForegroundInfo
     from hc_commander.domain.screen_blocks import RenderPart, RenderTurn, ScreenView, with_revision
