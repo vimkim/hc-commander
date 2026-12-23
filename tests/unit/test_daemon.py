@@ -1041,3 +1041,50 @@ def test_get_auto_status_excludes_finished_paused_terminals(tmp_path: Path) -> N
         repo.upsert_terminal("core1:live_active", paused=False)
         st = daemon_mod.get_auto_status(repo, cfg, state_dir=tmp_path)
     assert st["paused_terminals"] == 1
+
+
+def test_process_pending_commands_spawn_forwards_model_and_effort(
+    tmp_path: Path, monkeypatch
+) -> None:
+    captured: list[dict[str, Any]] = []
+
+    def _fake_spawn_target(client, repo, config, registry, **kwargs):
+        captured.append(kwargs)
+        return {"reused": False, "terminal_key": "core1:cmd1"}
+
+    monkeypatch.setattr(daemon_mod, "spawn_target", _fake_spawn_target)
+
+    db = tmp_path / "state.db"
+    target = _target()
+    fake_client = _FakeClient(target)
+    with StateRepo(db) as repo:
+        repo.enqueue_command(
+            actor="web",
+            terminal_key="group:hc-commander",
+            expected_group="hc-commander",
+            action="spawn",
+            payload={
+                "group": "hc-commander",
+                "role": "commander",
+                "launcher": "ay",
+                "model": "gemini-4-neon-high",
+                "effort": "xhigh",
+                "on_existing": "new",
+                "prompt": "/hcc-commander",
+            },
+        )
+        results = daemon_mod.process_pending_commands(
+            fake_client, repo, CommanderConfig(), PluginRegistry()
+        )
+        assert len(results) == 1
+        assert results[0]["status"] == "done"
+        assert results[0]["terminal_key"] == "core1:cmd1"
+
+    assert len(captured) == 1
+    assert captured[0]["group"] == "hc-commander"
+    assert captured[0]["role"] == "commander"
+    assert captured[0]["launcher"] == "ay"
+    assert captured[0]["model"] == "gemini-4-neon-high"
+    assert captured[0]["effort"] == "xhigh"
+    assert captured[0]["on_existing"] == "new"
+    assert captured[0]["prompt"] == "/hcc-commander"

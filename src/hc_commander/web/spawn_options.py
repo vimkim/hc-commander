@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
+import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -15,14 +19,182 @@ from hc_commander.plugins.api import PluginRegistry
 from hc_commander.web.snapshot import _fetch_live_terminals
 
 __all__ = [
+    "CLAUDE_MODEL_PRESETS",
     "DEFAULT_SPAWN_ROLES",
+    "STANDARD_EFFORTS",
+    "build_launcher_models",
+    "clear_launcher_models_cache",
+    "discover_agy_models",
     "format_display_path",
     "load_cwd_history",
     "load_spawn_options",
     "list_directory_entries",
+    "parse_agy_models_output",
 ]
 
 DEFAULT_SPAWN_ROLES: tuple[str, ...] = ("lead", "worker", "review", "research", "shell")
+STANDARD_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh")
+CLAUDE_MODEL_PRESETS: tuple[dict[str, str], ...] = (
+    {"id": "opus", "label": "Claude Opus"},
+    {"id": "sonnet", "label": "Claude Sonnet"},
+    {"id": "haiku", "label": "Claude Haiku"},
+)
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
+_CLAUDE_SLOT_RE = re.compile(r"^ai\d+$")
+_AGY_MODELS_CACHE_TTL = 300.0
+_AGY_MODELS_FAIL_TTL = 30.0
+_AGY_MODELS_LOCK = threading.Lock()
+_AGY_MODELS_CACHE: tuple[float, float, list[dict[str, str]]] | None = None
+
+
+def clear_launcher_models_cache() -> None:
+    """Clear in-memory cached dynamic model lists (primarily for tests)."""
+    global _AGY_MODELS_CACHE
+    with _AGY_MODELS_LOCK:
+        _AGY_MODELS_CACHE = None
+
+
+def parse_agy_models_output(raw: str) -> list[dict[str, str]]:
+    """Parse `agy models` stdout into deduplicated {id, label} entries."""
+    models: list[dict[str, str]] = []
+    seen: set[str] = set()
+    skip_tokens = {"model", "models", "id", "name", "available", "fetching", "usage:"}
+    for raw_line in raw.splitlines():
+        segment = raw_line.rsplit("\r", 1)[-1]
+        cleaned = _ANSI_ESCAPE_RE.sub("", segment).strip()
+        if not cleaned or "fetching available models" in cleaned.lower():
+            continue
+        if "\t" in cleaned:
+            model_id, label = cleaned.split("\t", 1)
+        else:
+            parts = re.split(r"\s{2,}", cleaned, maxsplit=1)
+            if len(parts) == 2:
+                model_id, label = parts
+            else:
+                ws_parts = cleaned.split(None, 1)
+                model_id = ws_parts[0]
+                label = ws_parts[1] if len(ws_parts) > 1 else model_id
+        model_id = model_id.strip()
+        label = label.strip() or model_id
+        if not model_id or model_id.lower() in skip_tokens:
+            continue
+        if not _MODEL_ID_RE.match(model_id):
+            continue
+        if model_id in seen:
+            continue
+        seen.add(model_id)
+        models.append({"id": model_id, "label": label})
+    return models
+
+
+def discover_agy_models(
+    *,
+    timeout: float = 3.0,
+    force_refresh: bool = False,
+) -> list[dict[str, str]]:
+    """Discover available `agy` models dynamically with fail-open timeout and memory cache."""
+    global _AGY_MODELS_CACHE
+    now = time.monotonic()
+    if not force_refresh:
+        with _AGY_MODELS_LOCK:
+            if _AGY_MODELS_CACHE is not None and now < _AGY_MODELS_CACHE[0]:
+                return [dict(item) for item in _AGY_MODELS_CACHE[2]]
+
+    discovered: list[dict[str, str]] = []
+    ttl = _AGY_MODELS_FAIL_TTL
+    if shutil.which("agy"):
+        try:
+            proc = subprocess.run(
+                ["agy", "models"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                discovered = parse_agy_models_output(proc.stdout)
+                if discovered:
+                    ttl = _AGY_MODELS_CACHE_TTL
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            discovered = []
+
+    expires_at = time.monotonic() + ttl
+    with _AGY_MODELS_LOCK:
+        _AGY_MODELS_CACHE = (expires_at, ttl, [dict(item) for item in discovered])
+    return [dict(item) for item in discovered]
+
+
+def _is_agy_launcher(name: str) -> bool:
+    lower = name.lower()
+    return lower in ("agy", "ay") or lower.startswith("agy-")
+
+
+def _is_claude_family_launcher(name: str) -> bool:
+    lower = name.lower()
+    return (
+        lower == "claude"
+        or lower.startswith("claude-")
+        or lower in ("ai-round", "ai-best")
+        or bool(_CLAUDE_SLOT_RE.match(lower))
+    )
+
+
+def _is_codex_launcher(name: str) -> bool:
+    lower = name.lower()
+    return lower == "codex" or lower.startswith("codex-")
+
+
+def build_launcher_models(
+    launcher_names: Sequence[str],
+    *,
+    agy_models: Sequence[dict[str, str]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Build per-launcher model suggestions and supported efforts."""
+    unique_names = sorted({str(n).strip() for n in launcher_names if str(n).strip()})
+    needs_agy = any(_is_agy_launcher(n) or n.lower() == "ai-agent" for n in unique_names)
+    resolved_agy: list[dict[str, str]]
+    if agy_models is not None:
+        resolved_agy = [dict(item) for item in agy_models]
+    elif needs_agy:
+        resolved_agy = discover_agy_models()
+    else:
+        resolved_agy = []
+
+    result: dict[str, dict[str, Any]] = {}
+    for name in unique_names:
+        lower = name.lower()
+        if _is_agy_launcher(name):
+            models = [dict(item) for item in resolved_agy]
+            efforts = list(STANDARD_EFFORTS)
+        elif lower == "ai-agent":
+            combined: list[dict[str, str]] = []
+            seen_ids: set[str] = set()
+            for item in (*resolved_agy, *CLAUDE_MODEL_PRESETS):
+                mid = str(item.get("id", "")).strip()
+                if not mid or mid in seen_ids:
+                    continue
+                seen_ids.add(mid)
+                combined.append({"id": mid, "label": str(item.get("label") or mid)})
+            models = combined
+            efforts = list(STANDARD_EFFORTS)
+        elif _is_claude_family_launcher(name):
+            models = [dict(item) for item in CLAUDE_MODEL_PRESETS]
+            efforts = list(STANDARD_EFFORTS)
+        elif _is_codex_launcher(name) or lower == "shell":
+            models = []
+            efforts = []
+        else:
+            models = []
+            efforts = list(STANDARD_EFFORTS)
+
+        result[name] = {
+            "models": models,
+            "efforts": efforts,
+            "allow_custom": True,
+        }
+    return result
 
 
 def format_display_path(path_str: str, home_str: str | None = None) -> str:
@@ -197,9 +369,13 @@ def load_spawn_options(
         seen_roots.add(resolved)
         trusted_roots.append({"path": resolved, "label": format_display_path(resolved, home_str)})
 
+    sorted_launchers = sorted(launcher_names)
+    launcher_models = build_launcher_models(sorted_launchers)
+
     return {
         "default_launcher": config.core.default_launcher,
-        "launchers": sorted(launcher_names),
+        "launchers": sorted_launchers,
+        "launcher_models": launcher_models,
         "groups": groups,
         "roles": roles,
         "default_role": "lead",

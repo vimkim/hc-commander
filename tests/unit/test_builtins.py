@@ -161,3 +161,22 @@ stdin_prompt = false
             cancel_event=cancel_ev,
         )
     assert exc_info.value.code == "LLM_CANCELLED"
+
+
+def test_resolve_interactive_launcher_forwards_model_and_effort() -> None:
+    from hc_commander.plugins.api import PluginRegistry
+    from hc_commander.plugins.builtins import resolve_interactive_launcher
+
+    reg = PluginRegistry()
+    agy_plan = resolve_interactive_launcher("agy", reg, model="gemini-4-neon-high", effort="xhigh")
+    assert agy_plan.argv == ("agy", "--model", "gemini-4-neon-high", "--effort", "xhigh")
+
+    claude_plan = resolve_interactive_launcher("claude", reg, model="opus", effort="high")
+    assert claude_plan.argv == ("claude", "--model", "opus", "--effort", "high")
+
+    codex_plan = resolve_interactive_launcher("codex", reg, model="o3", effort="high")
+    assert codex_plan.argv == ("codex", "--no-daemon", "--model", "o3")
+
+    shell_plan = resolve_interactive_launcher("shell", reg, model="ignored", effort="high")
+    assert shell_plan.argv == ("/bin/sh",)
+    assert shell_plan.is_shell is True

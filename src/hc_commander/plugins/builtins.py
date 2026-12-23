@@ -85,7 +85,7 @@ def resolve_interactive_launcher(
         argv.append("--no-daemon")
     if model and name != "shell":
         argv.extend(["--model", model])
-    if effort and name == "claude":
+    if effort and name in ("claude", "agy"):
         argv.extend(["--effort", effort])
     return LaunchPlan(argv=tuple(argv), is_shell=(name == "shell"))
 

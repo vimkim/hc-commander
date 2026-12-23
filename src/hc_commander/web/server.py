@@ -985,7 +985,7 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 }
                 if bool(body.get("create_cwd", False)):
                     spawn_payload["create_cwd"] = True
-                for opt_key in ("cwd", "name", "launcher", "template", "prompt"):
+                for opt_key in ("cwd", "name", "launcher", "template", "model", "effort", "prompt"):
                     val = body.get(opt_key)
                     if isinstance(val, str) and val.strip():
                         spawn_payload[opt_key] = val.strip() if opt_key != "prompt" else val

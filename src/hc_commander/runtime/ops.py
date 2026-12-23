@@ -490,6 +490,10 @@ def spawn_target(
     )
     repo.upsert_terminal(target.terminal_key, group_key=group, role=role)
     audit_detail: dict[str, Any] = {"launcher": all_labels["hcc.launcher"], "cwd": resolved_cwd}
+    if model:
+        audit_detail["model"] = model
+    if effort:
+        audit_detail["effort"] = effort
     if created_cwd:
         audit_detail["created_cwd"] = True
     repo.append_audit(

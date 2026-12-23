@@ -526,6 +526,8 @@ def process_pending_commands(
                 launcher_val = payload.get("launcher")
                 template_val = payload.get("template")
                 prompt_val = payload.get("prompt")
+                model_val = payload.get("model")
+                effort_val = payload.get("effort")
                 on_existing_val = str(payload.get("on_existing") or "fail").strip() or "fail"
                 create_cwd_val = bool(payload.get("create_cwd", False))
                 spawn_res = spawn_target(
@@ -562,6 +564,16 @@ def process_pending_commands(
                     ),
                     on_existing=on_existing_val,
                     actor=cmd.actor,
+                    model=(
+                        str(model_val).strip()
+                        if isinstance(model_val, str) and model_val.strip()
+                        else None
+                    ),
+                    effort=(
+                        str(effort_val).strip()
+                        if isinstance(effort_val, str) and effort_val.strip()
+                        else None
+                    ),
                     create_cwd=create_cwd_val,
                 )
                 repo.mark_command(cmd.id, "done")

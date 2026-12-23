@@ -19,7 +19,7 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     (
         "GET",
         "/api/spawn/options",
-        "Available groups, roles, launchers, and recent directories for spawn",
+        "Available groups, roles, launchers, launcher models, and recent directories for spawn",
     ),
     (
         "GET",
@@ -365,6 +365,8 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                                 "role": {"type": "string"},
                                 "launcher": {"type": "string"},
                                 "template": {"type": "string"},
+                                "model": {"type": "string"},
+                                "effort": {"type": "string"},
                                 "prompt": {"type": "string"},
                                 "on_existing": {
                                     "type": "string",

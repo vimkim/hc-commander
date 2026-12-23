@@ -388,6 +388,335 @@
       border-color: var(--accent);
       color: #fff;
     }
+    .view-nav-badge {
+      display: inline-block;
+      margin-left: 5px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.5;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+      vertical-align: middle;
+    }
+    .view-nav-btn.active .view-nav-badge {
+      background: rgba(255, 255, 255, 0.22);
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    /* HC Commander Tab */
+    .commander-view {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-top: 12px;
+    }
+    .commander-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .commander-head-title {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .commander-head-title h2 {
+      margin: 0;
+      font-size: 16px;
+      color: var(--ink-strong);
+    }
+    .commander-head-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .commander-spawn-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 14px;
+      border-radius: 5px;
+      border: 1px solid var(--accent-border);
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+    }
+    .commander-spawn-banner.is-ready {
+      border-color: var(--ok);
+      border-left-color: var(--ok);
+      background: var(--ok-soft);
+    }
+    .commander-spawn-banner.is-failed {
+      border-color: var(--danger);
+      border-left-color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .commander-spawn-banner-msg {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .commander-spawn-banner-msg strong {
+      color: var(--ink-strong);
+      font-size: 13.5px;
+    }
+    .commander-spawn-banner-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .commander-sessions-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .commander-card {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .commander-card.is-primary {
+      border-left: 4px solid var(--accent);
+    }
+    .commander-card.is-highlighted {
+      border-color: var(--ok);
+      box-shadow: 0 0 0 2px var(--ok-soft);
+    }
+    .commander-card-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .commander-card-ident {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+      flex: 1 1 260px;
+    }
+    .commander-card-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+    }
+    .commander-card-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink-strong);
+      background: transparent;
+      border: none;
+      padding: 0;
+      text-align: left;
+      cursor: pointer;
+    }
+    .commander-card-name:hover {
+      color: var(--accent);
+      background: transparent;
+      text-decoration: underline;
+    }
+    .commander-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--recessed);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .commander-badge.is-primary {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+    .commander-card-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .commander-cwd {
+      word-break: break-all;
+      color: var(--ink);
+    }
+    .commander-card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-accent-fill {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+    }
+    .btn-accent-fill:hover {
+      background: var(--accent);
+      opacity: 0.92;
+    }
+    .commander-card-summary {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--ink);
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--line-strong);
+      border-radius: 4px;
+      padding: 8px 11px;
+      word-break: break-word;
+    }
+    .commander-quick-send {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+    }
+    .commander-quick-send-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+    .commander-quick-send-row textarea {
+      flex: 1 1 auto;
+      min-height: 38px;
+      max-height: 130px;
+      resize: vertical;
+      line-height: 1.4;
+      padding: 7px 10px;
+    }
+    .commander-quick-send-row button {
+      min-height: 38px;
+      padding: 6px 14px;
+    }
+    .commander-quick-feedback {
+      font-size: 12px;
+      min-height: 16px;
+    }
+    .commander-empty-callout {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--muted);
+      border-radius: 5px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .commander-empty-callout strong {
+      color: var(--ink-strong);
+      font-size: 14px;
+    }
+    .commander-empty-callout p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .commander-launch-card {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .commander-launch-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .commander-launch-head h3 {
+      margin: 0;
+      font-size: 15px;
+      color: var(--ink-strong);
+    }
+    .commander-launch-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin: 2px 0 0;
+    }
+    .commander-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px 14px;
+    }
+    .commander-form-grid .form-field.full {
+      grid-column: 1 / -1;
+    }
+    .commander-pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .commander-pill {
+      padding: 4px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--recessed);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .commander-pill:hover {
+      background: var(--hover);
+      border-color: var(--accent-border);
+    }
+    .commander-pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .commander-field-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .commander-launch-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+    }
+    .commander-launch-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .commander-launch-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
 
     /* Plugin View Container */
     .plugin-view-toolbar {
@@ -3760,6 +4089,52 @@
         border-color: var(--warn);
         color: var(--warn);
       }
+      .mobile-nav button.active {
+        color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .commander-form-grid {
+        grid-template-columns: 1fr;
+      }
+      .commander-card {
+        padding: 12px;
+      }
+      .commander-launch-card {
+        padding: 12px;
+      }
+      .commander-card-actions {
+        width: 100%;
+      }
+      .commander-card-actions button {
+        flex: 1 1 auto;
+        min-height: 40px;
+      }
+      .commander-quick-send-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .commander-quick-send-row button {
+        width: 100%;
+        min-height: 40px;
+      }
+      .commander-pill {
+        min-height: 36px;
+        padding: 5px 12px;
+      }
+      .commander-launch-actions {
+        width: 100%;
+      }
+      .commander-launch-actions button {
+        flex: 1 1 auto;
+        min-height: 42px;
+      }
+      .commander-spawn-banner-actions {
+        width: 100%;
+      }
+      .commander-spawn-banner-actions button {
+        flex: 1 1 auto;
+        min-height: 40px;
+      }
       .toast {
         bottom: calc(62px + env(safe-area-inset-bottom));
         left: 10px;
@@ -3841,7 +4216,13 @@
 
     <nav class="view-nav" id="view-nav" aria-label="Dashboard views">
       <button type="button" class="view-nav-btn active" data-main-view="overview">Overview</button>
+      <button type="button" class="view-nav-btn" data-main-view="commander">HC Commander <span class="view-nav-badge" id="nav-commander-badge" style="display:none">0</span></button>
     </nav>
+
+    <section id="commander-view-section" class="commander-view" style="display:none" aria-label="HC Commander">
+      <div id="commander-sessions-slot"></div>
+      <div id="commander-launch-slot"></div>
+    </section>
 
     <section id="plugin-view-section" style="display:none" aria-label="Plugin view"></section>
 
@@ -4100,6 +4481,27 @@
             <option value="">default</option>
           </select>
         </div>
+        <div class="form-field">
+          <label for="spawn-model-select">Model (optional)</label>
+          <div class="field-stack">
+            <select id="spawn-model-select">
+              <option value="">CLI default</option>
+              <option value="__custom__">+ Custom model...</option>
+            </select>
+            <input type="text" id="spawn-model-custom" placeholder="Enter custom model id" style="display:none" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="spawn-effort">Effort (optional)</label>
+          <select id="spawn-effort">
+            <option value="">default</option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+            <option value="xhigh">xhigh</option>
+          </select>
+          <span class="commander-field-hint" id="spawn-effort-hint" style="display:none"></span>
+        </div>
         <div class="form-field full">
           <label for="spawn-cwd-select">Working directory (optional)</label>
           <div class="field-stack">
@@ -4227,6 +4629,7 @@
   </div>
 
   <nav class="mobile-nav" id="mobile-nav" aria-label="Quick navigation">
+    <button type="button" data-main-view="commander" id="mnav-commander-btn">Commander <span class="mnav-badge" id="mnav-commander-badge" style="display:none">0</span></button>
     <button type="button" data-scroll-section="decisions-section">Decisions <span class="mnav-badge" id="mnav-dec">0</span></button>
     <button type="button" data-scroll-section="terminals-section">Terminals <span class="mnav-badge" id="mnav-attn">0</span></button>
     <button type="button" data-scroll-section="activity-section">Activity</button>
@@ -4395,9 +4798,30 @@
 
       let latestTerminals = [];
       let latestTerminalByKey = {};
+      let latestCommanderDoc = null;
       let latestDecisions = [];
       let latestCommands = [];
       let latestAudit = [];
+
+      let commanderLaunchFormOpen = false;
+      let commanderOptionsLoadedAuth = false;
+      const commanderQuickDrafts = {};
+      const commanderQuickFeedback = {};
+      const commanderLaunchDraft = {
+        launcher: "",
+        launcherTouched: false,
+        model: "",
+        modelCustom: "",
+        effort: "",
+        cwd: "",
+        cwdTouched: false,
+        initPrompt: "/hcc-commander",
+        extraPrompt: "",
+        submitting: false
+      };
+      let commanderSpawnTracker = null;
+      let spawnModelTouched = false;
+      let spawnEffortTouched = false;
 
       let registeredViews = [];
       let activeMainView = "overview";
@@ -5984,6 +6408,12 @@
         document.getElementById("mnav-spawn-btn").style.display = authenticated ? "" : "none";
         document.getElementById("auto-mode-select").disabled = !authenticated;
         updateScreenAuthControls();
+        if (activeMainView === "commander") {
+          if (authenticated && !commanderOptionsLoadedAuth) {
+            loadSpawnOptions();
+          }
+          renderCommanderView({ preserveLaunchFocus: true, preserveSessionFocus: true });
+        }
         if (screenMode === "pty" && selectedTerminalKey && ptyAuthenticated !== authenticated) {
           connectPty();
         }
@@ -8962,6 +9392,7 @@
         return {
           default_launcher: "",
           launchers: [],
+          launcher_models: {},
           groups: groups,
           roles: Array.from(roleSet),
           default_role: "lead",
@@ -8973,6 +9404,270 @@
           warnings: []
         };
       }
+
+      /* ---- HC Commander detection and launcher model helpers ---- */
+      function extractPathBasename(rawPath) {
+        const cleaned = String(rawPath || "").trim().replace(/\/+$/, "");
+        if (!cleaned) return "";
+        const idx = cleaned.lastIndexOf("/");
+        return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
+      }
+
+      function commanderDocReferencesTerminal(commanderDoc, term) {
+        if (!commanderDoc || typeof commanderDoc !== "object" || !term) return false;
+        const candidates = [];
+        ["from_terminal", "terminal_key", "address", "terminal", "commander_terminal"].forEach(function (field) {
+          const val = commanderDoc[field];
+          if (typeof val === "string" && val.trim()) {
+            candidates.push(val.trim());
+          }
+        });
+        if (!candidates.length) return false;
+        const tkey = String(term.terminal_key || "").trim();
+        const addr = String(term.address || "").trim();
+        const name = String(term.name || "").trim();
+        const tkeyTail = tkey.indexOf(":") >= 0 ? tkey.slice(tkey.indexOf(":") + 1) : tkey;
+        return candidates.some(function (ref) {
+          const refTail = ref.indexOf(":") >= 0 ? ref.slice(ref.indexOf(":") + 1) : ref;
+          if (tkey && (ref === tkey || refTail === tkeyTail)) return true;
+          if (addr && (ref === addr || refTail === addr)) return true;
+          if (name && ref === name) return true;
+          return false;
+        });
+      }
+
+      function terminalMentionsCommanderText(term) {
+        if (!term) return false;
+        const chunks = [];
+        if (typeof term.title === "string") chunks.push(term.title);
+        if (typeof term.status_title === "string") chunks.push(term.status_title);
+        if (typeof term.status_msg === "string") chunks.push(term.status_msg);
+        if (term.status && typeof term.status === "object") {
+          if (typeof term.status.title === "string") chunks.push(term.status.title);
+          if (typeof term.status.msg === "string") chunks.push(term.status.msg);
+        }
+        if (term.space_hint && typeof term.space_hint.tab_name === "string") {
+          chunks.push(term.space_hint.tab_name);
+        }
+        if (typeof term.first_message === "string") {
+          chunks.push(term.first_message);
+        } else if (term.first_message && typeof term.first_message === "object") {
+          ["text", "prompt", "message", "reason"].forEach(function (k) {
+            if (typeof term.first_message[k] === "string") chunks.push(term.first_message[k]);
+          });
+        }
+        if (term.triage && typeof term.triage.summary === "string") {
+          chunks.push(term.triage.summary);
+        }
+        const hay = chunks.join("\n");
+        return /(?:\/hcc-commander\b|\bhc-commander\b)/i.test(hay);
+      }
+
+      function findCommanderSessions(terminals, commanderDoc) {
+        const list = Array.isArray(terminals) ? terminals : [];
+        const matches = [];
+        list.forEach(function (t) {
+          if (!t) return;
+          const state = String(t.state || "live").toLowerCase();
+          const eff = String(t.effective_status || "").toLowerCase();
+          if (state !== "live" || eff === "finished") return;
+
+          const role = String(t.role || "").trim().toLowerCase();
+          const group = String(t.group || "").trim().toLowerCase();
+          const name = String(t.name || "").trim();
+          const cwdBase = extractPathBasename(t.cwd).toLowerCase();
+
+          let priority = 0;
+          let tier = "";
+          let reason = "";
+          if (role === "commander") {
+            priority = 1;
+            tier = "role";
+            reason = "role: commander";
+          } else if (group === "hc-commander") {
+            priority = 2;
+            tier = "group";
+            reason = "group: hc-commander";
+          } else if (/^hc-commander/i.test(name)) {
+            priority = 3;
+            tier = "name";
+            reason = "name: hc-commander";
+          } else if (commanderDocReferencesTerminal(commanderDoc, t)) {
+            priority = 4;
+            tier = "doc";
+            reason = "hcc.commander ref";
+          } else if (cwdBase === "hc-commander") {
+            priority = 5;
+            tier = "cwd";
+            reason = "cwd: hc-commander";
+          } else if (terminalMentionsCommanderText(t)) {
+            priority = 5;
+            tier = "text";
+            reason = "mentions hc-commander";
+          }
+
+          if (priority > 0) {
+            matches.push({
+              terminal: t,
+              matchPriority: priority,
+              matchTier: tier,
+              matchReason: reason
+            });
+          }
+        });
+
+        matches.sort(function (a, b) {
+          if (a.matchPriority !== b.matchPriority) return a.matchPriority - b.matchPriority;
+          const ap = Number(a.terminal.attention_priority != null ? a.terminal.attention_priority : 5);
+          const bp = Number(b.terminal.attention_priority != null ? b.terminal.attention_priority : 5);
+          if (ap !== bp) return ap - bp;
+          const at = Number(a.terminal.turn || 0);
+          const bt = Number(b.terminal.turn || 0);
+          if (at !== bt) return bt - at;
+          return String(a.terminal.address || "").localeCompare(String(b.terminal.address || ""));
+        });
+        return matches;
+      }
+
+      function resolveEffectiveLauncher(selectedLauncher, options) {
+        const picked = String(selectedLauncher || "").trim();
+        if (picked) return picked;
+        return String((options && options.default_launcher) || "").trim();
+      }
+
+      function getLauncherModelMeta(launcherName, options) {
+        const map = (options && options.launcher_models && typeof options.launcher_models === "object")
+          ? options.launcher_models
+          : {};
+        const key = String(launcherName || "").trim();
+        if (key && map[key]) return map[key];
+        const lower = key.toLowerCase();
+        const foundKey = Object.keys(map).find(function (k) { return k.toLowerCase() === lower; });
+        if (foundKey) return map[foundKey];
+        if (lower === "codex" || lower.indexOf("codex-") === 0 || lower === "shell") {
+          return { models: [], efforts: [], allow_custom: true };
+        }
+        return { models: [], efforts: ["low", "medium", "high", "xhigh"], allow_custom: true };
+      }
+
+      function pickQuickLaunchers(launchers) {
+        const list = Array.isArray(launchers) ? launchers : [];
+        const preferred = ["ay", "ai-agent", "claude", "codex", "agy", "ai-round", "ai-best"];
+        const picked = [];
+        preferred.forEach(function (name) {
+          if (list.indexOf(name) >= 0 && picked.indexOf(name) < 0) {
+            picked.push(name);
+          }
+        });
+        return picked.slice(0, 6);
+      }
+
+      function pickDefaultCommanderCwd(sessions, options) {
+        if (Array.isArray(sessions)) {
+          for (let i = 0; i < sessions.length; i++) {
+            const c = sessions[i] && sessions[i].terminal && sessions[i].terminal.cwd;
+            if (typeof c === "string" && c.trim()) return c.trim();
+          }
+        }
+        const candidates = [];
+        const seen = new Set();
+        ["cwd_history", "active_cwds", "trusted_roots"].forEach(function (bucket) {
+          const arr = Array.isArray(options && options[bucket]) ? options[bucket] : [];
+          arr.forEach(function (item) {
+            const p = item && typeof item.path === "string" ? item.path.trim() : "";
+            if (p && !seen.has(p)) {
+              seen.add(p);
+              candidates.push(p);
+            }
+          });
+        });
+        for (let i = 0; i < candidates.length; i++) {
+          if (extractPathBasename(candidates[i]).toLowerCase() === "hc-commander") {
+            return candidates[i];
+          }
+        }
+        for (let i = 0; i < candidates.length; i++) {
+          if (candidates[i].toLowerCase().indexOf("hc-commander") >= 0) {
+            return candidates[i];
+          }
+        }
+        if (candidates.length) return candidates[0];
+        return (options && typeof options.home === "string") ? options.home : "";
+      }
+
+      function buildCommanderPrompt(initPrompt, extraInstruction) {
+        const base = String(initPrompt || "").trim();
+        const extra = String(extraInstruction || "").trim();
+        if (base && extra) return base + "\n\n" + extra;
+        return base || extra;
+      }
+
+      function populateLauncherModelControls(cfg) {
+        const options = cfg.options || spawnOptionsData || {};
+        const effectiveLauncher = resolveEffectiveLauncher(cfg.launcher, options);
+        const meta = getLauncherModelMeta(effectiveLauncher, options);
+        const models = Array.isArray(meta.models) ? meta.models : [];
+        const efforts = Array.isArray(meta.efforts) ? meta.efforts : [];
+
+        const modelSel = cfg.modelSelectEl;
+        const modelCustom = cfg.modelCustomEl;
+        if (modelSel) {
+          const prevVal = cfg.prevModel != null ? String(cfg.prevModel) : modelSel.value;
+          const prevCustom = cfg.prevCustom != null ? String(cfg.prevCustom) : (modelCustom ? modelCustom.value : "");
+          let html = '<option value="">CLI default</option>';
+          models.forEach(function (m) {
+            if (!m || !m.id) return;
+            const label = (m.label && m.label !== m.id) ? (m.label + " (" + m.id + ")") : m.id;
+            html += '<option value="' + esc(m.id) + '">' + esc(label) + "</option>";
+          });
+          html += '<option value="__custom__">+ Custom model...</option>';
+          modelSel.innerHTML = html;
+
+          if (prevVal === "__custom__") {
+            modelSel.value = "__custom__";
+          } else if (prevVal && models.some(function (m) { return m.id === prevVal; })) {
+            modelSel.value = prevVal;
+          } else {
+            modelSel.value = "";
+          }
+          if (modelCustom) {
+            if (modelSel.value === "__custom__") {
+              modelCustom.value = prevCustom;
+              modelCustom.style.display = "";
+            } else {
+              modelCustom.style.display = "none";
+            }
+          }
+        }
+
+        const effortSel = cfg.effortSelectEl;
+        const effortHint = cfg.effortHintEl;
+        if (effortSel) {
+          const prevEffort = cfg.prevEffort != null ? String(cfg.prevEffort) : effortSel.value;
+          if (!efforts.length) {
+            effortSel.innerHTML = '<option value="">default (not used)</option>';
+            effortSel.value = "";
+            effortSel.disabled = true;
+            if (effortHint) {
+              effortHint.textContent = (effectiveLauncher || "This launcher") + " does not accept --effort.";
+              effortHint.style.display = "";
+            }
+          } else {
+            let eHtml = '<option value="">default</option>';
+            efforts.forEach(function (ef) {
+              eHtml += '<option value="' + esc(ef) + '">' + esc(ef) + "</option>";
+            });
+            effortSel.innerHTML = eHtml;
+            effortSel.disabled = false;
+            effortSel.value = (prevEffort && efforts.indexOf(prevEffort) >= 0) ? prevEffort : "";
+            if (effortHint) {
+              effortHint.textContent = "";
+              effortHint.style.display = "none";
+            }
+          }
+        }
+      }
+      /* ---- End HC Commander detection and launcher model helpers ---- */
 
       function populateSpawnGroupSelect(options) {
         const sel = document.getElementById("spawn-group-select");
@@ -9092,6 +9787,7 @@
         spawnOptionsData = options;
         populateSpawnGroupSelect(options);
         populateSpawnLauncherSelect(options);
+        syncSpawnModelControls(options);
         populateSpawnCwdSelect(options);
         populateSpawnRoleSelect(options);
         renderSpawnNavHistory();
@@ -9099,19 +9795,45 @@
         const histTab = document.getElementById("spawn-nav-tab-history");
         const histItems = combinedHistoryItems();
         histTab.textContent = "History (" + histItems.length + ")";
+        if (activeMainView === "commander") {
+          renderCommanderLaunchSlot({ preserveFocus: true });
+        }
+      }
+
+      function syncSpawnModelControls(options) {
+        const opts = options || spawnOptionsData || {};
+        const launcher = document.getElementById("spawn-launcher").value;
+        const modelSel = document.getElementById("spawn-model-select");
+        const modelCustom = document.getElementById("spawn-model-custom");
+        const effortSel = document.getElementById("spawn-effort");
+        const effortHint = document.getElementById("spawn-effort-hint");
+        populateLauncherModelControls({
+          launcher: launcher,
+          options: opts,
+          modelSelectEl: modelSel,
+          modelCustomEl: modelCustom,
+          effortSelectEl: effortSel,
+          effortHintEl: effortHint,
+          prevModel: spawnModelTouched ? modelSel.value : "",
+          prevCustom: spawnModelTouched ? modelCustom.value : "",
+          prevEffort: spawnEffortTouched ? effortSel.value : ""
+        });
       }
 
       async function loadSpawnOptions() {
         const fallback = buildFallbackSpawnOptions();
         applySpawnOptions(fallback);
-        try {
-          const res = await fetch("/api/spawn/options");
-          if (res.ok) {
-            const data = await res.json();
-            applySpawnOptions(data);
-            return;
-          }
-        } catch (e) {}
+        if (authenticated) {
+          try {
+            const res = await fetch("/api/spawn/options");
+            if (res.ok) {
+              const data = await res.json();
+              commanderOptionsLoadedAuth = true;
+              applySpawnOptions(data);
+              return;
+            }
+          } catch (e) {}
+        }
         try {
           const res = await fetch("/api/launchers");
           if (res.ok) {
@@ -9299,10 +10021,16 @@
         spawnExistingTouched = false;
         spawnCwdTouched = false;
         spawnRoleTouched = false;
+        spawnModelTouched = false;
+        spawnEffortTouched = false;
         spawnNavCurrentPath = "";
         spawnNavData = null;
         document.getElementById("spawn-group-select").value = "__new__";
         document.getElementById("spawn-group").value = "";
+        document.getElementById("spawn-model-select").value = "";
+        document.getElementById("spawn-model-custom").value = "";
+        document.getElementById("spawn-model-custom").style.display = "none";
+        document.getElementById("spawn-effort").value = "";
         document.getElementById("spawn-cwd").value = "";
         document.getElementById("spawn-create-cwd").checked = false;
         document.getElementById("spawn-existing").value = "fail";
@@ -9355,6 +10083,26 @@
 
       document.getElementById("spawn-existing").addEventListener("change", function () {
         spawnExistingTouched = true;
+      });
+
+      document.getElementById("spawn-launcher").addEventListener("change", function () {
+        syncSpawnModelControls(spawnOptionsData);
+      });
+
+      document.getElementById("spawn-model-select").addEventListener("change", function (ev) {
+        spawnModelTouched = true;
+        const customInput = document.getElementById("spawn-model-custom");
+        const isCustom = ev.target.value === "__custom__";
+        customInput.style.display = isCustom ? "" : "none";
+        if (isCustom) customInput.focus();
+      });
+
+      document.getElementById("spawn-model-custom").addEventListener("input", function () {
+        spawnModelTouched = true;
+      });
+
+      document.getElementById("spawn-effort").addEventListener("change", function () {
+        spawnEffortTouched = true;
       });
 
       document.getElementById("spawn-cwd-select").addEventListener("change", function (ev) {
@@ -9449,11 +10197,19 @@
           on_existing: document.getElementById("spawn-existing").value || "fail"
         };
         const launcher = document.getElementById("spawn-launcher").value;
+        const modelSel = document.getElementById("spawn-model-select").value;
+        const model = (modelSel === "__custom__"
+          ? document.getElementById("spawn-model-custom").value
+          : modelSel).trim();
+        const effortEl = document.getElementById("spawn-effort");
+        const effort = (!effortEl.disabled ? effortEl.value : "").trim();
         const cwd = document.getElementById("spawn-cwd").value.trim();
         const createCwd = document.getElementById("spawn-create-cwd").checked;
         const name = document.getElementById("spawn-name").value.trim();
         const prompt = document.getElementById("spawn-prompt").value;
         if (launcher) payload.launcher = launcher;
+        if (model) payload.model = model;
+        if (effort) payload.effort = effort;
         if (cwd) {
           payload.cwd = cwd;
           if (createCwd) payload.create_cwd = true;
@@ -9536,12 +10292,23 @@
       document.querySelectorAll("[data-scroll-section]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           const targetId = btn.getAttribute("data-scroll-section");
+          if (activeMainView !== "overview") {
+            switchMainView("overview", {});
+          }
           const sec = document.getElementById(targetId);
           if (sec && typeof sec.scrollIntoView === "function") {
             sec.scrollIntoView({ behavior: "smooth", block: "start" });
           }
         });
       });
+
+      const mnavCommanderBtn = document.getElementById("mnav-commander-btn");
+      if (mnavCommanderBtn) {
+        mnavCommanderBtn.addEventListener("click", function () {
+          switchMainView("commander", {});
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+      }
 
       document.addEventListener("keydown", function (ev) {
         if (ev.key !== "Escape") return;
@@ -9672,6 +10439,7 @@
         await postJson("/api/auth/logout", {});
         authenticated = false;
         authPanelOpen = false;
+        commanderOptionsLoadedAuth = false;
         setAuthFeedback("Signed out. Switched back to read-only mode.", "muted");
         renderAuth();
         await refresh({ forceAuth: true });
@@ -9779,6 +10547,7 @@
           }).join(""));
 
           latestTerminals = termRes.terminals || [];
+          latestCommanderDoc = termRes.commander || statusRes.commander || null;
           latestTerminalByKey = {};
           latestTerminals.forEach(function (t) {
             latestTerminalByKey[t.terminal_key] = t;
@@ -9787,6 +10556,8 @@
           latestCommands = cmdRes.commands || [];
           latestAudit = auditRes.audit || [];
           pruneResolvedPending();
+          updateCommanderBadges();
+          reconcileCommanderSpawnTracker();
 
           const activeEl = document.activeElement;
           const editingHero = Boolean(
@@ -9824,7 +10595,9 @@
             } catch (e) {}
           }
 
-          if (activeMainView !== "overview") {
+          if (activeMainView === "commander") {
+            renderCommanderView({ preserveLaunchFocus: true, preserveSessionFocus: true });
+          } else if (activeMainView !== "overview") {
             const curTermSig = terminalAttentionSignature();
             const kbSearchEl = document.getElementById("kb-search-input");
             const typingKbSearch = Boolean(kbSearchEl && document.activeElement === kbSearchEl);
@@ -9854,6 +10627,18 @@
         if (!raw || raw === "overview") {
           return { view: "overview", params: {} };
         }
+        if (raw === "commander" || raw === "view=commander") {
+          return { view: "commander", params: {} };
+        }
+        if (raw.indexOf("view=") === 0) {
+          const sp = new URLSearchParams(raw);
+          const viewId = sp.get("view") || "overview";
+          const params = {};
+          sp.forEach(function (v, k) {
+            if (k !== "view") params[k] = v;
+          });
+          return { view: viewId, params: params };
+        }
         if (raw.indexOf("view/") === 0) {
           const rest = raw.slice(5);
           const qIdx = rest.indexOf("?");
@@ -9875,6 +10660,12 @@
           }
           return;
         }
+        if (viewId === "commander") {
+          if (window.location.hash !== "#view=commander") {
+            window.location.hash = "view=commander";
+          }
+          return;
+        }
         const sp = new URLSearchParams();
         if (params) {
           Object.keys(params).forEach(function (k) {
@@ -9890,12 +10681,601 @@
         }
       }
 
+      function updateCommanderBadges() {
+        const count = findCommanderSessions(latestTerminals, latestCommanderDoc).length;
+        const navBadge = document.getElementById("nav-commander-badge");
+        if (navBadge) {
+          navBadge.textContent = String(count);
+          navBadge.style.display = count > 0 ? "" : "none";
+        }
+        const mnavBadge = document.getElementById("mnav-commander-badge");
+        if (mnavBadge) {
+          mnavBadge.textContent = String(count);
+          mnavBadge.style.display = count > 0 ? "" : "none";
+        }
+      }
+
+      function reconcileCommanderSpawnTracker() {
+        if (!commanderSpawnTracker) return;
+        const sessions = findCommanderSessions(latestTerminals, latestCommanderDoc);
+        if (!commanderSpawnTracker.detectedKey && sessions.length) {
+          const fresh = sessions.find(function (s) {
+            return !commanderSpawnTracker.prevKeys.has(s.terminal.terminal_key);
+          });
+          if (fresh) {
+            commanderSpawnTracker.detectedKey = fresh.terminal.terminal_key;
+            commanderSpawnTracker.phase = "ready";
+            commanderLaunchFormOpen = false;
+          }
+        }
+        if (commanderSpawnTracker.commandId) {
+          const cmd = latestCommands.find(function (c) { return c.id === commanderSpawnTracker.commandId; });
+          if (cmd) {
+            if (cmd.status === "failed" || cmd.status === "cancelled") {
+              commanderSpawnTracker.phase = "failed";
+              commanderSpawnTracker.error = cmd.error || ("Command " + cmd.status);
+            } else if (cmd.status === "done" && !commanderSpawnTracker.detectedKey && sessions.length) {
+              commanderSpawnTracker.detectedKey = sessions[0].terminal.terminal_key;
+              commanderSpawnTracker.phase = "ready";
+              commanderLaunchFormOpen = false;
+            }
+          }
+        }
+      }
+
+      function commanderSessionSummaryText(t) {
+        if (!t) return "";
+        if (t.triage && typeof t.triage.summary === "string" && t.triage.summary.trim()) {
+          return t.triage.summary.trim();
+        }
+        if (typeof t.status_msg === "string" && t.status_msg.trim()) {
+          return t.status_msg.trim();
+        }
+        if (typeof t.status_title === "string" && t.status_title.trim()) {
+          return t.status_title.trim();
+        }
+        if (typeof t.title === "string" && t.title.trim()) {
+          return t.title.trim();
+        }
+        return "";
+      }
+
+      function renderCommanderSessionsSlot(opts) {
+        const slot = document.getElementById("commander-sessions-slot");
+        if (!slot) return;
+        const options = opts || {};
+        if (options.preserveFocus) {
+          const active = document.activeElement;
+          if (active && slot.contains(active) && (active.tagName === "TEXTAREA" || active.tagName === "INPUT")) {
+            return;
+          }
+        }
+        const sessions = findCommanderSessions(latestTerminals, latestCommanderDoc);
+        const countLabel = sessions.length === 0
+          ? "No live session"
+          : (sessions.length === 1 ? "1 live session" : (sessions.length + " live sessions"));
+
+        let html = '<div class="commander-head">' +
+          '<div class="commander-head-title">' +
+            '<h2>HC Commander</h2>' +
+            '<span class="count-pill">' + esc(countLabel) + '</span>' +
+          '</div>' +
+          '<div class="commander-head-actions">' +
+            (sessions.length > 0
+              ? '<button type="button" id="cmd-toggle-launch-btn" class="' + (commanderLaunchFormOpen ? "active-view" : "primary") + '">' +
+                  (commanderLaunchFormOpen ? "Hide launch form" : "+ Launch new HC Commander") +
+                '</button>'
+              : "") +
+            '<button type="button" class="sm" id="cmd-refresh-btn">Refresh</button>' +
+          '</div>' +
+        '</div>';
+
+        if (commanderSpawnTracker) {
+          const tr = commanderSpawnTracker;
+          const bannerCls = tr.phase === "ready"
+            ? "is-ready"
+            : (tr.phase === "failed" ? "is-failed" : "");
+          const detectedTerm = tr.detectedKey ? latestTerminalByKey[tr.detectedKey] : null;
+          const detectedLabel = detectedTerm
+            ? (detectedTerm.name || detectedTerm.address || stripCorePrefix(tr.detectedKey))
+            : (tr.detectedKey ? stripCorePrefix(tr.detectedKey) : "");
+          let title = "Launching HC Commander...";
+          let desc = "Queued command #" + tr.commandId + ". Waiting for the new terminal to appear.";
+          if (tr.phase === "ready") {
+            title = "HC Commander is live" + (detectedLabel ? ": " + detectedLabel : "");
+            desc = "Open it directly in the terminal drawer or switch to Live PTY.";
+          } else if (tr.phase === "failed") {
+            title = "Failed to launch HC Commander";
+            desc = tr.error || "Spawn command failed.";
+          }
+          html += '<div class="commander-spawn-banner ' + bannerCls + '" id="commander-spawn-banner">' +
+            '<div class="commander-spawn-banner-msg">' +
+              '<strong>' + esc(title) + '</strong>' +
+              '<span class="muted" style="font-size:12.5px;">' + esc(desc) + '</span>' +
+            '</div>' +
+            '<div class="commander-spawn-banner-actions">' +
+              (tr.phase === "ready" && tr.detectedKey
+                ? '<button type="button" class="btn-accent-fill" data-open-terminal="' + esc(tr.detectedKey) + '">Open HC Commander</button>' +
+                  '<button type="button" data-open-pty="' + esc(tr.detectedKey) + '">Live PTY</button>'
+                : "") +
+              '<button type="button" class="sm" id="cmd-dismiss-spawn-banner">Dismiss</button>' +
+            '</div>' +
+          '</div>';
+        }
+
+        if (!sessions.length) {
+          html += '<div class="commander-empty-callout">' +
+            '<strong>No live HC Commander session found</strong>' +
+            '<p>Launch a new HC Commander session below with your preferred launcher, model, and working directory.</p>' +
+          '</div>';
+        } else {
+          html += '<div class="commander-sessions-list">';
+          sessions.forEach(function (entry, idx) {
+            const t = entry.terminal;
+            const tkey = t.terminal_key;
+            const displayName = t.name || t.address || stripCorePrefix(tkey);
+            const effStatus = t.effective_status || t.state || "live";
+            const statusCls = stateClass(t.attention_state === "needs_decision" ? "needs_decision" : effStatus);
+            const launcherLabel = t.launcher || t.app || "agent";
+            const appSuffix = (t.app && t.launcher && t.app.toLowerCase() !== t.launcher.toLowerCase())
+              ? (" / " + t.app)
+              : "";
+            const turnNum = Number(t.turn || 0);
+            const summary = commanderSessionSummaryText(t);
+            const draft = commanderQuickDrafts[tkey] || "";
+            const fb = commanderQuickFeedback[tkey] || null;
+            const isHighlighted = Boolean(commanderSpawnTracker && commanderSpawnTracker.detectedKey === tkey);
+
+            html += '<article class="commander-card' + (idx === 0 ? " is-primary" : "") + (isHighlighted ? " is-highlighted" : "") + '" data-commander-key="' + esc(tkey) + '">' +
+              '<div class="commander-card-top">' +
+                '<div class="commander-card-ident">' +
+                  '<div class="commander-card-title-row">' +
+                    '<button type="button" class="commander-card-name" data-open-terminal="' + esc(tkey) + '">' + esc(displayName) + '</button>' +
+                    (idx === 0 && sessions.length > 1 ? '<span class="commander-badge is-primary">Primary</span>' : "") +
+                    '<span class="status-pill ' + statusCls + '">' + esc(effStatus) + '</span>' +
+                    '<span class="commander-badge">' + esc(launcherLabel + appSuffix) + '</span>' +
+                    '<span class="commander-badge">Turn ' + esc(turnNum) + '</span>' +
+                    '<span class="commander-badge" title="Auto-detection match">' + esc(entry.matchReason) + '</span>' +
+                    (t.paused ? '<span class="status-pill state-warn">paused</span>' : "") +
+                    ((t.open_decisions || 0) > 0 ? '<span class="status-pill state-danger">decisions: ' + esc(t.open_decisions) + '</span>' : "") +
+                  '</div>' +
+                  '<div class="commander-card-meta">' +
+                    '<span class="mono">' + esc(t.address || stripCorePrefix(tkey)) + '</span>' +
+                    (t.group ? '<span>Group: <strong>' + esc(t.group) + '</strong></span>' : "") +
+                    (t.role ? '<span>Role: <strong>' + esc(t.role) + '</strong></span>' : "") +
+                    (t.cwd ? '<span class="mono commander-cwd" title="' + esc(t.cwd) + '">' + esc(t.cwd) + '</span>' : "") +
+                  '</div>' +
+                '</div>' +
+                '<div class="commander-card-actions">' +
+                  '<button type="button" class="btn-accent-fill" data-open-terminal="' + esc(tkey) + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>' +
+                  '<button type="button" data-open-pty="' + esc(tkey) + '">Live PTY</button>' +
+                  '<button type="button" data-open-screen="' + esc(tkey) + '">Transcript</button>' +
+                '</div>' +
+              '</div>' +
+              (summary
+                ? '<div class="commander-card-summary">' + esc(summary) + '</div>'
+                : '<div class="muted" style="font-size:12.5px;">Ready for instructions. Open the drawer to inspect full output.</div>') +
+              '<div class="commander-quick-send">' +
+                (authenticated
+                  ? '<form class="commander-quick-send-form" data-cmd-send-form="' + esc(tkey) + '">' +
+                      '<div class="commander-quick-send-row">' +
+                        '<textarea rows="1" data-cmd-send-input="' + esc(tkey) + '" placeholder="Send quick instruction to HC Commander...">' + esc(draft) + '</textarea>' +
+                        '<button type="submit" class="primary" data-cmd-send-btn="' + esc(tkey) + '">Send</button>' +
+                      '</div>' +
+                    '</form>'
+                  : '<div class="muted" style="font-size:12.5px;"><button type="button" class="link-btn" data-open-signin="1">Sign in</button> to send quick instructions directly to HC Commander.</div>') +
+                '<div class="commander-quick-feedback ' + esc((fb && fb.cls) || "muted") + '" data-cmd-send-fb="' + esc(tkey) + '">' + esc((fb && fb.msg) || "") + '</div>' +
+              '</div>' +
+            '</article>';
+          });
+          html += '</div>';
+        }
+
+        slot.innerHTML = html;
+
+        const toggleBtn = document.getElementById("cmd-toggle-launch-btn");
+        if (toggleBtn) {
+          toggleBtn.addEventListener("click", function () {
+            commanderLaunchFormOpen = !commanderLaunchFormOpen;
+            renderCommanderSessionsSlot({ preserveFocus: false });
+            renderCommanderLaunchSlot({ preserveFocus: false });
+            if (commanderLaunchFormOpen) {
+              const launchSlot = document.getElementById("commander-launch-slot");
+              if (launchSlot && typeof launchSlot.scrollIntoView === "function") {
+                launchSlot.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }
+            }
+          });
+        }
+        const refBtn = document.getElementById("cmd-refresh-btn");
+        if (refBtn) {
+          refBtn.addEventListener("click", function () { refresh({ forceAuth: true }); });
+        }
+        const dismissBannerBtn = document.getElementById("cmd-dismiss-spawn-banner");
+        if (dismissBannerBtn) {
+          dismissBannerBtn.addEventListener("click", function () {
+            commanderSpawnTracker = null;
+            renderCommanderSessionsSlot({ preserveFocus: false });
+          });
+        }
+
+        slot.querySelectorAll("[data-cmd-send-input]").forEach(function (ta) {
+          const key = ta.getAttribute("data-cmd-send-input");
+          ta.addEventListener("input", function () {
+            commanderQuickDrafts[key] = ta.value;
+          });
+          ta.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+              ev.preventDefault();
+              const form = slot.querySelector('[data-cmd-send-form="' + key.replace(/"/g, '\\"') + '"]');
+              if (form) form.requestSubmit();
+            }
+          });
+        });
+
+        slot.querySelectorAll("[data-cmd-send-form]").forEach(function (form) {
+          form.addEventListener("submit", async function (ev) {
+            ev.preventDefault();
+            const key = form.getAttribute("data-cmd-send-form");
+            const ta = form.querySelector("textarea");
+            const btn = form.querySelector('button[type="submit"]');
+            const fbEl = slot.querySelector('[data-cmd-send-fb="' + key.replace(/"/g, '\\"') + '"]');
+            const text = (ta ? ta.value : "").trim();
+            if (!text) return;
+            const term = latestTerminalByKey[key];
+            const payload = { text: text };
+            if (term && term.group) payload.expected_group = term.group;
+            if (btn) btn.disabled = true;
+            commanderQuickFeedback[key] = { msg: "Queueing instruction...", cls: "muted" };
+            if (fbEl) {
+              fbEl.textContent = "Queueing instruction...";
+              fbEl.className = "commander-quick-feedback muted";
+            }
+            const res = await postJson("/api/terminals/" + encodeURIComponent(key) + "/send", payload);
+            if (btn) btn.disabled = false;
+            if (res && res.ok) {
+              commanderQuickDrafts[key] = "";
+              if (ta) ta.value = "";
+              await trackCommand(res.command_id, "Send to HC Commander", function (msg, tone) {
+                const cls = tone === "muted" ? "muted" : "state-" + tone;
+                commanderQuickFeedback[key] = { msg: msg, cls: cls };
+                const liveFb = document.querySelector('[data-cmd-send-fb="' + key.replace(/"/g, '\\"') + '"]');
+                if (liveFb) {
+                  liveFb.textContent = msg;
+                  liveFb.className = "commander-quick-feedback " + cls;
+                }
+              });
+            } else {
+              const errMsg = lastPostError || "Failed to send instruction.";
+              commanderQuickFeedback[key] = { msg: errMsg, cls: "state-danger" };
+              if (fbEl) {
+                fbEl.textContent = errMsg;
+                fbEl.className = "commander-quick-feedback state-danger";
+              }
+            }
+          });
+        });
+
+        wireSpaceAndGraphTriggers(slot);
+      }
+
+      function renderCommanderLaunchSlot(opts) {
+        const slot = document.getElementById("commander-launch-slot");
+        if (!slot) return;
+        const options = opts || {};
+        const sessions = findCommanderSessions(latestTerminals, latestCommanderDoc);
+        const shouldShow = sessions.length === 0 || commanderLaunchFormOpen;
+        if (!shouldShow) {
+          slot.innerHTML = "";
+          return;
+        }
+        if (options.preserveFocus) {
+          const active = document.activeElement;
+          if (active && slot.contains(active) && (active.tagName === "TEXTAREA" || active.tagName === "INPUT" || active.tagName === "SELECT")) {
+            return;
+          }
+        }
+
+        const spawnOpts = spawnOptionsData || buildFallbackSpawnOptions();
+        const launchers = Array.isArray(spawnOpts.launchers) ? spawnOpts.launchers : [];
+        const defLauncher = spawnOpts.default_launcher || "";
+        const quickLaunchers = pickQuickLaunchers(launchers);
+
+        if (!commanderLaunchDraft.cwdTouched && !commanderLaunchDraft.cwd) {
+          commanderLaunchDraft.cwd = pickDefaultCommanderCwd(sessions, spawnOpts);
+        }
+
+        const selectedLauncher = commanderLaunchDraft.launcher;
+        const effectiveLauncher = resolveEffectiveLauncher(selectedLauncher, spawnOpts);
+
+        const cwdOptions = [];
+        const seenCwds = new Set();
+        ["cwd_history", "active_cwds", "trusted_roots"].forEach(function (bucket) {
+          const arr = Array.isArray(spawnOpts[bucket]) ? spawnOpts[bucket] : [];
+          arr.forEach(function (item) {
+            if (item && item.path && !seenCwds.has(item.path)) {
+              seenCwds.add(item.path);
+              cwdOptions.push(item);
+            }
+          });
+        });
+
+        let pillsHtml = "";
+        if (quickLaunchers.length) {
+          pillsHtml = '<div class="commander-pill-row" id="cmd-launcher-pills">' +
+            quickLaunchers.map(function (name) {
+              const isActive = (selectedLauncher === name) || (!selectedLauncher && defLauncher === name);
+              return '<button type="button" class="commander-pill' + (isActive ? " active" : "") + '" data-cmd-launcher-pill="' + esc(name) + '">' + esc(name) + '</button>';
+            }).join("") +
+          '</div>';
+        }
+
+        const launcherOptsHtml = '<option value="">default' + (defLauncher ? " (" + esc(defLauncher) + ")" : "") + '</option>' +
+          launchers.map(function (name) {
+            return '<option value="' + esc(name) + '"' + (selectedLauncher === name ? " selected" : "") + '>' + esc(name) + '</option>';
+          }).join("");
+
+        const cwdSelectHtml = '<option value="">Choose recent directory...</option>' +
+          cwdOptions.map(function (item) {
+            const sel = item.path === commanderLaunchDraft.cwd ? " selected" : "";
+            return '<option value="' + esc(item.path) + '"' + sel + '>' + esc(item.label || item.path) + '</option>';
+          }).join("");
+
+        slot.innerHTML =
+          '<div class="commander-launch-card">' +
+            '<div class="commander-launch-head">' +
+              '<div>' +
+                '<h3>Launch HC Commander</h3>' +
+                '<p class="commander-launch-sub">Spawns a managed terminal in group <code>hc-commander</code> with role <code>commander</code> and initializes it with your prompt.</p>' +
+              '</div>' +
+              (sessions.length > 0
+                ? '<button type="button" class="sm" id="cmd-close-launch-btn">Hide</button>'
+                : "") +
+            '</div>' +
+            '<form id="commander-launch-form">' +
+              '<div class="commander-form-grid">' +
+                '<div class="form-field full">' +
+                  '<label for="cmd-launcher">Launcher</label>' +
+                  '<div class="field-stack">' +
+                    pillsHtml +
+                    '<select id="cmd-launcher">' + launcherOptsHtml + '</select>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="form-field">' +
+                  '<label for="cmd-model-select">Model</label>' +
+                  '<div class="field-stack">' +
+                    '<select id="cmd-model-select"></select>' +
+                    '<input type="text" id="cmd-model-custom" placeholder="Enter custom model id" autocomplete="off" spellcheck="false" style="display:none" value="' + esc(commanderLaunchDraft.modelCustom) + '">' +
+                  '</div>' +
+                '</div>' +
+                '<div class="form-field">' +
+                  '<label for="cmd-effort">Effort</label>' +
+                  '<select id="cmd-effort"></select>' +
+                  '<span class="commander-field-hint" id="cmd-effort-hint" style="display:none"></span>' +
+                '</div>' +
+                '<div class="form-field full">' +
+                  '<label for="cmd-cwd">Working directory</label>' +
+                  '<div class="field-stack">' +
+                    (cwdOptions.length ? '<select id="cmd-cwd-select">' + cwdSelectHtml + '</select>' : "") +
+                    '<input type="text" id="cmd-cwd" placeholder="/path/to/workspace" autocomplete="off" value="' + esc(commanderLaunchDraft.cwd) + '">' +
+                  '</div>' +
+                '</div>' +
+                '<div class="form-field full">' +
+                  '<label for="cmd-init-prompt">Commander init prompt</label>' +
+                  '<input type="text" id="cmd-init-prompt" autocomplete="off" value="' + esc(commanderLaunchDraft.initPrompt) + '" placeholder="/hcc-commander">' +
+                '</div>' +
+                '<div class="form-field full">' +
+                  '<label for="cmd-extra-prompt">Optional initial instruction</label>' +
+                  '<textarea id="cmd-extra-prompt" rows="2" placeholder="Optional focus or task appended cleanly after the init prompt...">' + esc(commanderLaunchDraft.extraPrompt) + '</textarea>' +
+                '</div>' +
+              '</div>' +
+              '<div class="commander-launch-footer">' +
+                '<div class="commander-launch-meta" id="cmd-launch-meta">' +
+                  'Target: <code>group=hc-commander</code>, <code>role=commander</code>' +
+                  (effectiveLauncher ? (', launcher <code>' + esc(effectiveLauncher) + '</code>') : "") +
+                '</div>' +
+                '<div class="commander-launch-actions">' +
+                  (!authenticated
+                    ? '<button type="button" class="primary" data-open-signin="1">Sign in to launch</button>'
+                    : '<button type="submit" id="cmd-launch-submit-btn" class="btn-accent-fill"' + (commanderLaunchDraft.submitting ? " disabled" : "") + '>' +
+                        (commanderLaunchDraft.submitting ? "Launching..." : "Launch HC Commander") +
+                      '</button>') +
+                '</div>' +
+              '</div>' +
+            '</form>' +
+          '</div>';
+
+        const launcherSel = document.getElementById("cmd-launcher");
+        const modelSel = document.getElementById("cmd-model-select");
+        const modelCustom = document.getElementById("cmd-model-custom");
+        const effortSel = document.getElementById("cmd-effort");
+        const effortHint = document.getElementById("cmd-effort-hint");
+
+        function syncCmdModels() {
+          populateLauncherModelControls({
+            launcher: launcherSel.value,
+            options: spawnOpts,
+            modelSelectEl: modelSel,
+            modelCustomEl: modelCustom,
+            effortSelectEl: effortSel,
+            effortHintEl: effortHint,
+            prevModel: commanderLaunchDraft.model,
+            prevCustom: commanderLaunchDraft.modelCustom,
+            prevEffort: commanderLaunchDraft.effort
+          });
+          commanderLaunchDraft.model = modelSel.value;
+          commanderLaunchDraft.effort = effortSel.disabled ? "" : effortSel.value;
+        }
+        syncCmdModels();
+
+        function syncLauncherPills() {
+          const eff = resolveEffectiveLauncher(launcherSel.value, spawnOpts);
+          slot.querySelectorAll("[data-cmd-launcher-pill]").forEach(function (pill) {
+            pill.classList.toggle("active", pill.getAttribute("data-cmd-launcher-pill") === eff);
+          });
+          const metaEl = document.getElementById("cmd-launch-meta");
+          if (metaEl) {
+            metaEl.innerHTML = 'Target: <code>group=hc-commander</code>, <code>role=commander</code>' +
+              (eff ? (', launcher <code>' + esc(eff) + '</code>') : "");
+          }
+        }
+
+        slot.querySelectorAll("[data-cmd-launcher-pill]").forEach(function (pill) {
+          pill.addEventListener("click", function () {
+            const name = pill.getAttribute("data-cmd-launcher-pill") || "";
+            commanderLaunchDraft.launcher = name;
+            commanderLaunchDraft.launcherTouched = true;
+            launcherSel.value = name;
+            syncLauncherPills();
+            syncCmdModels();
+          });
+        });
+
+        launcherSel.addEventListener("change", function () {
+          commanderLaunchDraft.launcher = launcherSel.value;
+          commanderLaunchDraft.launcherTouched = true;
+          syncLauncherPills();
+          syncCmdModels();
+        });
+
+        modelSel.addEventListener("change", function () {
+          commanderLaunchDraft.model = modelSel.value;
+          const isCustom = modelSel.value === "__custom__";
+          modelCustom.style.display = isCustom ? "" : "none";
+          if (isCustom) modelCustom.focus();
+        });
+
+        modelCustom.addEventListener("input", function () {
+          commanderLaunchDraft.modelCustom = modelCustom.value;
+        });
+
+        effortSel.addEventListener("change", function () {
+          commanderLaunchDraft.effort = effortSel.value;
+        });
+
+        const cwdSel = document.getElementById("cmd-cwd-select");
+        const cwdInput = document.getElementById("cmd-cwd");
+        if (cwdSel) {
+          cwdSel.addEventListener("change", function () {
+            if (cwdSel.value) {
+              commanderLaunchDraft.cwd = cwdSel.value;
+              commanderLaunchDraft.cwdTouched = true;
+              cwdInput.value = cwdSel.value;
+            }
+          });
+        }
+        cwdInput.addEventListener("input", function () {
+          commanderLaunchDraft.cwd = cwdInput.value;
+          commanderLaunchDraft.cwdTouched = true;
+          if (cwdSel) {
+            cwdSel.value = cwdOptions.some(function (i) { return i.path === cwdInput.value.trim(); })
+              ? cwdInput.value.trim()
+              : "";
+          }
+        });
+
+        const initPromptEl = document.getElementById("cmd-init-prompt");
+        const extraPromptEl = document.getElementById("cmd-extra-prompt");
+        initPromptEl.addEventListener("input", function () {
+          commanderLaunchDraft.initPrompt = initPromptEl.value;
+        });
+        extraPromptEl.addEventListener("input", function () {
+          commanderLaunchDraft.extraPrompt = extraPromptEl.value;
+        });
+
+        const closeLaunchBtn = document.getElementById("cmd-close-launch-btn");
+        if (closeLaunchBtn) {
+          closeLaunchBtn.addEventListener("click", function () {
+            commanderLaunchFormOpen = false;
+            renderCommanderSessionsSlot({ preserveFocus: false });
+            renderCommanderLaunchSlot({ preserveFocus: false });
+          });
+        }
+
+        const form = document.getElementById("commander-launch-form");
+        form.addEventListener("submit", async function (ev) {
+          ev.preventDefault();
+          if (!authenticated) {
+            openAuthPanel();
+            return;
+          }
+          if (commanderLaunchDraft.submitting) return;
+          commanderLaunchDraft.submitting = true;
+          const submitBtn = document.getElementById("cmd-launch-submit-btn");
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Launching...";
+          }
+
+          const modelVal = (modelSel.value === "__custom__" ? modelCustom.value : modelSel.value).trim();
+          const effortVal = (!effortSel.disabled ? effortSel.value : "").trim();
+          const cwdVal = cwdInput.value.trim();
+          const combinedPrompt = buildCommanderPrompt(initPromptEl.value, extraPromptEl.value);
+
+          const payload = {
+            group: "hc-commander",
+            role: "commander",
+            on_existing: "new"
+          };
+          if (launcherSel.value) payload.launcher = launcherSel.value;
+          if (modelVal) payload.model = modelVal;
+          if (effortVal) payload.effort = effortVal;
+          if (cwdVal) payload.cwd = cwdVal;
+          if (combinedPrompt) payload.prompt = combinedPrompt;
+
+          const prevKeys = new Set(latestTerminals.map(function (t) { return t.terminal_key; }));
+          try {
+            const res = await postJson("/api/terminals/spawn", payload);
+            if (res && res.ok) {
+              commanderLaunchDraft.extraPrompt = "";
+              commanderSpawnTracker = {
+                commandId: res.command_id,
+                prevKeys: prevKeys,
+                detectedKey: null,
+                phase: "spawning",
+                error: ""
+              };
+              showToast("Queued HC Commander spawn (#" + res.command_id + ")", "ok");
+              renderCommanderSessionsSlot({ preserveFocus: false });
+              const doneCmd = await waitForCommand(res.command_id);
+              await refresh();
+              if (doneCmd && (doneCmd.status === "failed" || doneCmd.status === "cancelled")) {
+                if (commanderSpawnTracker && commanderSpawnTracker.commandId === res.command_id) {
+                  commanderSpawnTracker.phase = "failed";
+                  commanderSpawnTracker.error = doneCmd.error || ("Command " + doneCmd.status);
+                }
+                showToast("HC Commander launch failed: " + (doneCmd.error || doneCmd.status), "danger");
+              } else {
+                reconcileCommanderSpawnTracker();
+                showToast("HC Commander is ready to open.", "ok");
+              }
+              renderCommanderView({ preserveLaunchFocus: false, preserveSessionFocus: false });
+            }
+          } finally {
+            commanderLaunchDraft.submitting = false;
+            const btn = document.getElementById("cmd-launch-submit-btn");
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = "Launch HC Commander";
+            }
+          }
+        });
+      }
+
+      function renderCommanderView(opts) {
+        const options = opts || {};
+        renderCommanderSessionsSlot({ preserveFocus: Boolean(options.preserveSessionFocus) });
+        renderCommanderLaunchSlot({ preserveFocus: Boolean(options.preserveLaunchFocus) });
+      }
+
       function applyMainViewVisibility() {
         const isOverview = activeMainView === "overview";
+        const isCommander = activeMainView === "commander";
         document.getElementById("decisions-section").style.display = isOverview ? "" : "none";
         document.getElementById("terminals-section").style.display = isOverview ? "" : "none";
         document.getElementById("activity-section").style.display = isOverview ? "" : "none";
-        document.getElementById("plugin-view-section").style.display = isOverview ? "none" : "";
+        document.getElementById("commander-view-section").style.display = isCommander ? "" : "none";
+        document.getElementById("plugin-view-section").style.display = (!isOverview && !isCommander) ? "" : "none";
         document.querySelectorAll("[data-main-view]").forEach(function (btn) {
           btn.classList.toggle("active", btn.getAttribute("data-main-view") === activeMainView);
         });
@@ -9904,7 +11284,11 @@
       function renderViewNav() {
         const nav = document.getElementById("view-nav");
         if (!nav) return;
-        const buttons = ['<button type="button" class="view-nav-btn' + (activeMainView === "overview" ? " active" : "") + '" data-main-view="overview">Overview</button>'];
+        const cmdCount = findCommanderSessions(latestTerminals, latestCommanderDoc).length;
+        const buttons = [
+          '<button type="button" class="view-nav-btn' + (activeMainView === "overview" ? " active" : "") + '" data-main-view="overview">Overview</button>',
+          '<button type="button" class="view-nav-btn' + (activeMainView === "commander" ? " active" : "") + '" data-main-view="commander">HC Commander <span class="view-nav-badge" id="nav-commander-badge"' + (cmdCount > 0 ? "" : ' style="display:none"') + '>' + esc(cmdCount) + '</span></button>'
+        ];
         registeredViews.forEach(function (v) {
           const isAct = activeMainView === v.view_id;
           buttons.push(
@@ -9933,12 +11317,22 @@
           setHashRoute(activeMainView, activeViewParams);
         }
         applyMainViewVisibility();
-        if (activeMainView !== "overview") {
+        if (activeMainView === "commander") {
+          renderCommanderView({ preserveLaunchFocus: false, preserveSessionFocus: false });
+          if (!spawnOptionsData || (authenticated && !commanderOptionsLoadedAuth)) {
+            loadSpawnOptions();
+          }
+        } else if (activeMainView !== "overview") {
           loadActivePluginView(false);
         }
       }
 
       async function loadPluginViewsMeta() {
+        renderViewNav();
+        const initialRoute = parseHashRoute();
+        if (initialRoute.view === "commander") {
+          switchMainView("commander", initialRoute.params, true);
+        }
         try {
           const res = await fetch("/api/views");
           if (!res.ok) return;
@@ -9946,14 +11340,16 @@
           registeredViews = payload.views || [];
           renderViewNav();
           const route = parseHashRoute();
-          if (route.view !== "overview" && registeredViews.some(function (v) { return v.view_id === route.view; })) {
+          if (route.view === "commander") {
+            switchMainView("commander", route.params, true);
+          } else if (route.view !== "overview" && registeredViews.some(function (v) { return v.view_id === route.view; })) {
             switchMainView(route.view, route.params, true);
           }
         } catch (e) {}
       }
 
       async function loadActivePluginView(forceRefresh) {
-        if (activeMainView === "overview") return;
+        if (activeMainView === "overview" || activeMainView === "commander") return;
         const container = document.getElementById("plugin-view-section");
         const reqSeq = ++pluginViewReqSeq;
         pluginViewInFlight = true;

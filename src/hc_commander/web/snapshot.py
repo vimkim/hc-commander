@@ -50,6 +50,7 @@ _TERMINALS_CACHE: dict[
     tuple[str | None, str | None],
     tuple[float, list[dict[str, Any]], list[Any]],
 ] = {}
+_COMMANDER_DOC_CACHE: dict[tuple[str | None, str | None], tuple[float, Any]] = {}
 _TERMINALS_INFLIGHT: dict[tuple[str | None, str | None], threading.Event] = {}
 
 
@@ -158,6 +159,15 @@ def _open_ro_if_exists(state_dir: Path) -> StateRepo | None:
     return StateRepo(db_path, readonly=True)
 
 
+def _get_cached_commander_doc(session: str | None, socket_path: str | None) -> Any:
+    cache_key = (session, socket_path)
+    with _TERMINALS_CACHE_LOCK:
+        cached = _COMMANDER_DOC_CACHE.get(cache_key)
+        if cached is not None and (time.monotonic() - cached[0]) < max(_TERMINALS_CACHE_TTL, 5.0):
+            return cached[1]
+    return None
+
+
 def _fetch_live_terminals(
     session: str | None,
     socket_path: str | None,
@@ -195,6 +205,11 @@ def _fetch_live_terminals(
                     hints = parse_herdr_app_doc(doc_val)
                 except Exception:
                     hints = {}
+                commander_doc: Any = None
+                try:
+                    commander_doc, _ = client.doc_get("hcc.commander")
+                except Exception:
+                    commander_doc = None
                 rows = []
                 for t in targets:
                     hint = hints.get(t.address) or hints.get(t.terminal_key)
@@ -215,15 +230,24 @@ def _fetch_live_terminals(
                             "turn": t.turn,
                             "cwd": t.cwd,
                             "where": t.where,
+                            "title": t.title,
+                            "app": t.status.app if t.status else "",
+                            "status_title": t.status.title if t.status else "",
+                            "status_msg": t.status.msg if t.status else "",
+                            "first_message": (
+                                to_jsonable(t.first_message) if t.first_message else None
+                            ),
                             "space_hint": to_jsonable(hint) if hint else None,
                         }
                     )
+                cached_at = time.monotonic()
                 with _TERMINALS_CACHE_LOCK:
                     _TERMINALS_CACHE[cache_key] = (
-                        time.monotonic(),
+                        cached_at,
                         [dict(r) for r in rows],
                         list(targets),
                     )
+                    _COMMANDER_DOC_CACHE[cache_key] = (cached_at, commander_doc)
                 return rows, targets, ""
         except CommanderError as exc:
             return [], [], exc.message
@@ -465,6 +489,7 @@ def load_web_status(
         "live_terminals": len(rows),
         "attention_terminals": needs_decision_count,
         "waiting_external_terminals": waiting_external_count,
+        "commander": _get_cached_commander_doc(session, socket_path),
         "banners": _dedupe_banners(banners),
         "warnings": warnings,
     }
@@ -519,6 +544,7 @@ def load_web_terminals(
 
     return {
         "terminals": enriched,
+        "commander": _get_cached_commander_doc(session, socket_path),
         "banners": _dedupe_banners(banners),
         "warnings": warnings,
     }

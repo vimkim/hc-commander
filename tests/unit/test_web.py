@@ -2899,3 +2899,326 @@ def test_index_html_mobile_open_drawer_ergonomics() -> None:
     ):
         assert marker in sr_css, f"missing screen-renderer.css marker: {marker}"
     assert "scrollToBottomIfFollowing" in sr_js
+
+
+def test_spawn_options_launcher_models_discovery_cache_and_fail_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    from hc_commander.web import spawn_options as web_spawn_options
+
+    parsed = web_spawn_options.parse_agy_models_output(
+        "\r⠋ Fetching available models...\r"
+        "gemini-4-neon-high\tGemini Neon (High)\n"
+        "gemini-4-hydrogen-high   Gemini Hydrogen (High)\n"
+        "gemini-4-neon-high\tDuplicate Should Skip\n"
+        "claude-opus-5-5-high\tClaude Opus 5.5 (High)\n"
+    )
+    assert parsed == [
+        {"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"},
+        {"id": "gemini-4-hydrogen-high", "label": "Gemini Hydrogen (High)"},
+        {"id": "claude-opus-5-5-high", "label": "Claude Opus 5.5 (High)"},
+    ]
+
+    # Dynamic discovery + memory cache.
+    web_spawn_options.clear_launcher_models_cache()
+    calls = 0
+
+    def _fake_run(cmd, **kwargs):
+        nonlocal calls
+        calls += 1
+        assert cmd == ["agy", "models"]
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout="gemini-4-neon-high\tGemini Neon (High)\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(web_spawn_options.shutil, "which", lambda exe: "/usr/bin/agy")
+    monkeypatch.setattr(web_spawn_options.subprocess, "run", _fake_run)
+
+    first = web_spawn_options.discover_agy_models()
+    second = web_spawn_options.discover_agy_models()
+    assert first == [{"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"}]
+    assert second == first
+    assert calls == 1
+
+    # Fail-open on timeout.
+    web_spawn_options.clear_launcher_models_cache()
+
+    def _timeout_run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 3.0)
+
+    monkeypatch.setattr(web_spawn_options.subprocess, "run", _timeout_run)
+    assert web_spawn_options.discover_agy_models() == []
+
+    # build_launcher_models per family.
+    lm = web_spawn_options.build_launcher_models(
+        [
+            "ay",
+            "agy",
+            "ai-agent",
+            "claude",
+            "claude-cubrid",
+            "ai-round",
+            "ai-best",
+            "ai0",
+            "codex",
+            "codex-cubrid",
+            "pi",
+            "shell",
+        ],
+        agy_models=[{"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"}],
+    )
+    assert lm["ay"]["models"] == [{"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"}]
+    assert lm["agy"]["models"] == [{"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"}]
+    assert "xhigh" in lm["ay"]["efforts"]
+    ai_agent_ids = [m["id"] for m in lm["ai-agent"]["models"]]
+    assert ai_agent_ids == ["gemini-4-neon-high", "opus", "sonnet", "haiku"]
+    for claude_name in ("claude", "claude-cubrid", "ai-round", "ai-best", "ai0"):
+        assert [m["id"] for m in lm[claude_name]["models"]] == ["opus", "sonnet", "haiku"]
+        assert lm[claude_name]["efforts"] == ["low", "medium", "high", "xhigh"]
+        assert lm[claude_name]["allow_custom"] is True
+    assert lm["codex"]["models"] == []
+    assert lm["codex"]["efforts"] == []
+    assert lm["codex"]["allow_custom"] is True
+    assert lm["codex-cubrid"]["allow_custom"] is True
+    assert lm["pi"]["allow_custom"] is True
+
+
+def test_web_spawn_forwards_model_effort_and_openapi(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hc_commander.web import spawn_options as web_spawn_options
+
+    monkeypatch.setattr(web_spawn_options, "_fetch_live_terminals", lambda _s, _p: ([], [], ""))
+    monkeypatch.setattr(
+        web_spawn_options,
+        "discover_agy_models",
+        lambda **_kw: [{"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"}],
+    )
+
+    spec = build_openapi_spec("0.1.0")
+    spawn_props = spec["paths"]["/api/terminals/spawn"]["post"]["requestBody"]["content"][
+        "application/json"
+    ]["schema"]["properties"]
+    assert spawn_props["model"] == {"type": "string"}
+    assert spawn_props["effort"] == {"type": "string"}
+    assert spawn_props["on_existing"]["enum"] == ["fail", "reuse", "new"]
+
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    server = create_server(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        auth_headers = {"Authorization": f"Bearer {token}"}
+
+        req_opts = urllib.request.Request(f"{base}/api/spawn/options", headers=auth_headers)
+        with urllib.request.urlopen(req_opts, timeout=5) as resp:
+            opts = json.loads(resp.read().decode())
+        assert "launcher_models" in opts
+        assert [m["id"] for m in opts["launcher_models"]["claude"]["models"]] == [
+            "opus",
+            "sonnet",
+            "haiku",
+        ]
+        assert opts["launcher_models"]["agy"]["models"] == [
+            {"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"}
+        ]
+
+        # Valid spawn with model, effort, and on_existing=new.
+        req_spawn = urllib.request.Request(
+            f"{base}/api/terminals/spawn",
+            data=json.dumps(
+                {
+                    "group": "hc-commander",
+                    "role": "commander",
+                    "launcher": "agy",
+                    "model": "gemini-4-neon-high",
+                    "effort": "high",
+                    "on_existing": "new",
+                    "prompt": "/hcc-commander",
+                }
+            ).encode(),
+            headers={**auth_headers, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_spawn, timeout=5) as resp:
+            spawn_res = json.loads(resp.read().decode())
+        assert spawn_res["ok"] is True
+
+        with StateRepo(state_dir / "state.db", readonly=True) as ro:
+            cmds = ro.list_commands(status="pending")
+            assert len(cmds) == 1
+            payload = json.loads(cmds[0].payload_json)
+            assert payload["model"] == "gemini-4-neon-high"
+            assert payload["effort"] == "high"
+            assert payload["on_existing"] == "new"
+            assert payload["group"] == "hc-commander"
+            assert payload["role"] == "commander"
+
+        # Invalid on_existing is rejected with 400.
+        req_bad = urllib.request.Request(
+            f"{base}/api/terminals/spawn",
+            data=json.dumps({"group": "hc-commander", "on_existing": "overwrite"}).encode(),
+            headers={**auth_headers, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_bad:
+            urllib.request.urlopen(req_bad, timeout=5)
+        assert exc_bad.value.code == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+
+def test_index_html_commander_tab_and_detection_behavior() -> None:
+    import shutil
+    import subprocess
+
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    for marker in (
+        'data-main-view="commander"',
+        'id="commander-view-section"',
+        'id="commander-sessions-slot"',
+        'id="commander-launch-slot"',
+        'id="mnav-commander-btn"',
+        'id="spawn-model-select"',
+        'id="spawn-model-custom"',
+        'id="spawn-effort"',
+        'window.location.hash = "view=commander"',
+        "function findCommanderSessions",
+        "function populateLauncherModelControls",
+        "function renderCommanderView",
+        "function pickDefaultCommanderCwd",
+    ):
+        assert marker in index_html, f"missing commander UI marker: {marker}"
+    assert "—" not in index_html
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not available for JS unit verification")
+
+    start = index_html.index("/* ---- HC Commander detection and launcher model helpers ---- */")
+    end = index_html.index("/* ---- End HC Commander detection and launcher model helpers ---- */")
+    snippet = index_html[start:end]
+
+    harness = (
+        "function esc(v) { return String(v == null ? '' : v); }\n"
+        "let spawnOptionsData = null;\n"
+        + snippet
+        + """
+const assert = require('assert');
+
+// Priority order: role > group > name > hcc.commander doc > cwd/title/first_message
+const terminals = [
+  {
+    terminal_key: 'c1:t_finished', address: 't_finished', name: 'hc-commander',
+    group: 'hc-commander', role: 'commander', state: 'finished', effective_status: 'finished',
+    cwd: '/work/hc-commander'
+  },
+  {
+    terminal_key: 'c1:t_text', address: 't_text', name: 'misc-a',
+    group: 'other', role: 'lead', state: 'live', effective_status: 'idle',
+    cwd: '/work/app', title: 'Session running /hcc-commander'
+  },
+  {
+    terminal_key: 'c1:t_cwd', address: 't_cwd', name: 'misc-b',
+    group: 'other', role: 'lead', state: 'live', effective_status: 'idle',
+    cwd: '/home/dev/gh/hc-commander/'
+  },
+  {
+    terminal_key: 'c1:t_doc', address: 't_doc', name: 'agent-doc',
+    group: 'ops', role: 'lead', state: 'live', effective_status: 'idle',
+    cwd: '/work/ops'
+  },
+  {
+    terminal_key: 'c1:t_name', address: 't_name', name: 'HC-Commander-2',
+    group: 'ops', role: 'lead', state: 'live', effective_status: 'idle',
+    cwd: '/work/ops'
+  },
+  {
+    terminal_key: 'c1:t_group', address: 't_group', name: 'lead-1',
+    group: 'hc-commander', role: 'lead', state: 'live', effective_status: 'idle',
+    cwd: '/work/ops'
+  },
+  {
+    terminal_key: 'c1:t_role', address: 't_role', name: 'boss',
+    group: 'misc', role: 'commander', state: 'live', effective_status: 'idle',
+    cwd: '/work/ops'
+  },
+  {
+    terminal_key: 'c1:t_unrelated', address: 't_unrelated', name: 'worker-9',
+    group: 'task-9', role: 'worker', state: 'live', effective_status: 'working',
+    cwd: '/work/other', title: 'Building tests'
+  }
+];
+
+const found = findCommanderSessions(terminals, { from_terminal: 't_doc' });
+assert.deepStrictEqual(
+  found.map(f => f.terminal.address),
+  ['t_role', 't_group', 't_name', 't_doc', 't_cwd', 't_text']
+);
+assert.strictEqual(found[0].matchPriority, 1);
+assert.strictEqual(found[1].matchPriority, 2);
+assert.strictEqual(found[2].matchPriority, 3);
+assert.strictEqual(found[3].matchPriority, 4);
+assert.strictEqual(found[4].matchPriority, 5);
+assert.strictEqual(found[5].matchPriority, 5);
+
+// Smart default cwd & prompt composition.
+const opts = {
+  default_launcher: 'ay',
+  launchers: ['ai-agent', 'ay', 'claude', 'codex'],
+  launcher_models: {
+    ay: {
+      models: [{ id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' }],
+      efforts: ['low', 'high'],
+      allow_custom: true
+    },
+    claude: {
+      models: [{ id: 'opus', label: 'Claude Opus' }],
+      efforts: ['low', 'medium', 'high', 'xhigh'],
+      allow_custom: true
+    }
+  },
+  cwd_history: [{ path: '/work/foo' }, { path: '/work/hc-commander' }],
+  home: '/home/dev'
+};
+assert.strictEqual(pickDefaultCommanderCwd([], opts), '/work/hc-commander');
+assert.strictEqual(
+  pickDefaultCommanderCwd([{ terminal: { cwd: '/custom/cmd' } }], opts),
+  '/custom/cmd'
+);
+assert.deepStrictEqual(pickQuickLaunchers(opts.launchers), ['ay', 'ai-agent', 'claude', 'codex']);
+assert.strictEqual(buildCommanderPrompt('/hcc-commander', ''), '/hcc-commander');
+assert.strictEqual(
+  buildCommanderPrompt('/hcc-commander', 'Check open PRs'),
+  '/hcc-commander\\n\\nCheck open PRs'
+);
+assert.strictEqual(resolveEffectiveLauncher('', opts), 'ay');
+assert.strictEqual(getLauncherModelMeta('ay', opts).models[0].id, 'gemini-4-neon-high');
+console.log('COMMANDER_JS_OK');
+"""
+    )
+    proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"node test failed: {proc.stderr}\n{proc.stdout}"
+    assert "COMMANDER_JS_OK" in proc.stdout
