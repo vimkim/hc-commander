@@ -3228,3 +3228,172 @@ console.log('COMMANDER_JS_OK');
     proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"node test failed: {proc.stderr}\n{proc.stdout}"
     assert "COMMANDER_JS_OK" in proc.stdout
+
+
+def test_index_html_action_hero_links_top_nav_and_global_search() -> None:
+    import shutil
+    import subprocess
+
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    # Generic OSS core invariants.
+    assert "—" not in index_html
+    assert "prefers-color-scheme" not in index_html
+    assert "jira.cubrid.org" not in index_html
+    assert "CUBRID/cubrid" not in index_html
+
+    # Sticky top bar with #view-nav and #terminal-search sits ABOVE #action-hero.
+    pos_top_bar = index_html.index('id="workspace-top-bar"')
+    pos_view_nav = index_html.index('id="view-nav"')
+    pos_search = index_html.index('id="terminal-search"')
+    pos_hero = index_html.index('id="action-hero"')
+    pos_decisions = index_html.index('id="decisions-section"')
+    assert pos_top_bar < pos_view_nav < pos_search < pos_hero < pos_decisions
+
+    for marker in (
+        'id="terminal-search-clear"',
+        'id="top-search-match"',
+        "ACTION_HERO_COLLAPSED_KEY",
+        'id="action-hero-collapse-btn"',
+        "action-hero-compact",
+        'data-hero-goto-overview="1"',
+        'data-clear-search="1"',
+        "action-ext-link",
+        "function collectActionLinks",
+        "function renderActionLinks",
+        "function setWorkspaceSearchQuery",
+        "function updateTopSearchUi",
+        "matchesDecisionSearch",
+        "matchesTerminalSearch",
+        "matchesCommanderSessionSearch",
+        "matchesGraphItemSearch",
+        "Action Required (",
+    ):
+        assert marker in index_html, f"missing Action Hero / Top Nav UX marker: {marker}"
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not available for JS unit verification")
+
+    start = index_html.index("/* ---- Action link extraction and workspace search helpers ---- */")
+    end = index_html.index(
+        "/* ---- End action link extraction and workspace search helpers ---- */"
+    )
+    snippet = index_html[start:end]
+
+    harness = (
+        "function esc(v) {"
+        "  return String(v == null ? '' : v)"
+        "    .replace(/&/g, '&amp;').replace(/</g, '&lt;')"
+        "    .replace(/>/g, '&gt;').replace(/\"/g, '&quot;');"
+        "}\n"
+        + snippet
+        + """
+const assert = require('assert');
+
+// 1. XSS filtering and protocol enforcement.
+assert.strictEqual(normalizeSafeHttpUrl('javascript:alert(1)'), null);
+assert.strictEqual(normalizeSafeHttpUrl('JAVASCRIPT:alert(1)'), null);
+assert.strictEqual(normalizeSafeHttpUrl('data:text/html,<script>alert(1)</script>'), null);
+assert.strictEqual(normalizeSafeHttpUrl('vbscript:msgbox(1)'), null);
+assert.strictEqual(normalizeSafeHttpUrl('/relative/path'), null);
+assert.strictEqual(
+  normalizeSafeHttpUrl('https://github.com/acme/app/pull/42'),
+  'https://github.com/acme/app/pull/42'
+);
+
+// 2. collectActionLinks merges terminal.links, wait_state.url, and inline text URLs,
+//    rejects unsafe schemes, trims trailing punctuation, deduplicates in order, and formats labels.
+const term = {
+  terminal_key: 'c1:t1',
+  address: 't1',
+  name: 'worker-42',
+  group: 'PROJ-42-pr-123',
+  role: 'worker',
+  cwd: '/work/proj-42',
+  effective_status: 'blocked',
+  attention_state: 'needs_decision',
+  badges: [{ label: 'PROJ-42' }, { label: 'PR #123' }],
+  links: [
+    { label: 'Evil', url: 'javascript:alert(1)' },
+    { label: 'JIRA', url: 'https://tracker.example.com/browse/PROJ-42' },
+    { label: 'PR', url: 'https://github.com/acme/repo/pull/123' },
+    { label: 'PR #123 duplicate', url: 'https://github.com/acme/repo/pull/123' }
+  ],
+  wait_state: {
+    kind: 'ci',
+    label: 'CI running',
+    url: 'https://github.com/acme/repo/actions/runs/778899'
+  },
+  triage: {
+    summary: 'See (https://tracker.example.com/browse/PROJ-99), https://github.com/acme/repo/pull/123.',
+    recommendation:
+      'Inspect https://docs.example.org/guides/deploy?step=2]; ignore javascript:void(0).'
+  }
+};
+
+const collected = collectActionLinks(term, [term.triage.summary, term.triage.recommendation]);
+assert.deepStrictEqual(collected, [
+  { label: 'JIRA PROJ-42', url: 'https://tracker.example.com/browse/PROJ-42' },
+  { label: 'PR #123', url: 'https://github.com/acme/repo/pull/123' },
+  { label: 'Run #778899', url: 'https://github.com/acme/repo/actions/runs/778899' },
+  { label: 'PROJ-99', url: 'https://tracker.example.com/browse/PROJ-99' },
+  { label: 'docs.example.org/deploy', url: 'https://docs.example.org/guides/deploy?step=2' }
+]);
+
+// 3. renderActionLinks escapes attributes and uses rel="noopener noreferrer".
+const rendered = renderActionLinks([
+  { label: 'PR #123 <ok>', url: 'https://github.com/acme/repo/pull/123?a=1&b="x"' }
+]);
+assert(rendered.includes('class="action-ext-link"'));
+assert(rendered.includes('target="_blank" rel="noopener noreferrer"'));
+assert(rendered.includes('PR #123 &lt;ok&gt;'));
+assert(!rendered.includes('<ok>'));
+assert(rendered.includes('&amp;b=&quot;x&quot;'));
+assert.strictEqual(renderActionLinks([]), '');
+
+// 4. Cross-view search matchers cover terminal metadata, badges, and collected links.
+const decision = {
+  id: 7,
+  terminal_key: 'c1:t1',
+  group_key: 'PROJ-42-pr-123',
+  category: 'ci_failure',
+  status: 'open',
+  summary: 'Approval required for rollback',
+  recommendation: 'Check https://tracker.example.com/browse/PROJ-42 before retrying'
+};
+const meta = { short: 't1', sub: 'PROJ-42-pr-123', live: true, terminal: term };
+assert.strictEqual(matchesDecisionSearch(decision, meta, 'PROJ-42'), true);
+assert.strictEqual(matchesDecisionSearch(decision, meta, '778899'), true);
+assert.strictEqual(matchesDecisionSearch(decision, meta, 'rollback'), true);
+assert.strictEqual(matchesDecisionSearch(decision, meta, 'nonexistent-xyz'), false);
+
+assert.strictEqual(matchesTerminalSearch(term, 'PROJ-99'), true);
+assert.strictEqual(matchesTerminalSearch(term, 'docs.example.org'), true);
+assert.strictEqual(matchesTerminalSearch(term, 'worker'), true);
+assert.strictEqual(matchesTerminalSearch(term, 'missing-token'), false);
+
+const cmdEntry = { terminal: term, matchReason: 'role=commander' };
+assert.strictEqual(matchesCommanderSessionSearch(cmdEntry, 'PROJ-42'), true);
+assert.strictEqual(matchesCommanderSessionSearch(cmdEntry, 'commander'), true);
+assert.strictEqual(matchesCommanderSessionSearch(cmdEntry, 'other-box'), false);
+
+const graphItem = {
+  key: 'PROJ-42',
+  state: 'PR_OPEN',
+  summary: 'Fix cache race',
+  pr_number: 123,
+  spaces: [{ label: 'proj-42-space', cwd: '/work/proj-42' }]
+};
+assert.strictEqual(matchesGraphItemSearch(graphItem, 'PR #123'), true);
+assert.strictEqual(matchesGraphItemSearch(graphItem, 'proj-42-space'), true);
+assert.strictEqual(matchesGraphItemSearch(graphItem, 'no-match'), false);
+
+console.log('ACTION_HERO_UX_JS_OK');
+"""
+    )
+    proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"node test failed: {proc.stderr}\n{proc.stdout}"
+    assert "ACTION_HERO_UX_JS_OK" in proc.stdout

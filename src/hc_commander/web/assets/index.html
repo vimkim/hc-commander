@@ -267,6 +267,110 @@
       gap: 8px;
       margin-bottom: 10px;
     }
+    .action-hero.is-collapsed {
+      padding: 9px 14px;
+    }
+    .action-hero.is-collapsed .action-hero-head {
+      margin-bottom: 0;
+    }
+    .action-hero-head-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .action-hero-collapse-btn {
+      border-color: var(--line-strong);
+      background: var(--surface);
+      color: var(--ink-strong);
+      font-weight: 600;
+    }
+    .action-hero-collapse-btn:hover {
+      background: var(--hover);
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+    .action-hero.action-hero-compact {
+      padding: 7px 12px;
+      margin-bottom: 12px;
+    }
+    .action-hero-compact-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 12px;
+    }
+    .action-hero-compact-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .action-hero-compact-hint {
+      font-size: 12px;
+    }
+    .action-hero-empty {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      padding: 9px 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .action-ext-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .decision-item .action-ext-links {
+      margin-top: 6px;
+    }
+    .action-ext-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      text-decoration: none;
+      white-space: nowrap;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+    .action-ext-link:hover {
+      background: var(--hover);
+      border-color: var(--accent);
+      text-decoration: underline;
+    }
+    .action-ext-link-arrow {
+      font-size: 10.5px;
+      opacity: 0.85;
+      flex-shrink: 0;
+    }
+    :root[data-theme="dark"] .action-ext-link {
+      background: rgba(97, 175, 239, 0.16);
+      border-color: rgba(97, 175, 239, 0.48);
+      color: #7cc0f8;
+    }
+    :root[data-theme="dark"] .action-ext-link:hover {
+      background: rgba(97, 175, 239, 0.25);
+      border-color: var(--accent);
+    }
     .action-hero-title {
       display: flex;
       align-items: center;
@@ -361,6 +465,105 @@
     .summary-item strong {
       font-weight: 600;
       color: var(--ink-strong);
+    }
+
+    /* Sticky top workspace bar (navigation + global search) */
+    .workspace-top-bar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      box-shadow: 0 2px 8px rgba(17, 20, 24, 0.05);
+    }
+    :root[data-theme="dark"] .workspace-top-bar {
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+    }
+    .workspace-top-bar .view-nav {
+      margin-bottom: 0;
+      border-bottom: none;
+      padding-bottom: 0;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .top-search-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 1 380px;
+      width: 380px;
+      max-width: 100%;
+      min-width: 0;
+    }
+    .top-search-field {
+      position: relative;
+      display: flex;
+      align-items: center;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .top-search-field .top-search-input {
+      width: 100%;
+      min-width: 0;
+      padding: 6px 30px 6px 10px;
+      border-radius: 4px;
+      background: var(--bg);
+    }
+    .top-search-field .top-search-input:focus {
+      background: var(--surface);
+    }
+    input[type="search"].top-search-input::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .top-search-clear {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      min-height: 0;
+      padding: 0;
+      border: none;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1;
+    }
+    .top-search-clear:hover {
+      background: var(--hover);
+      color: var(--ink-strong);
+    }
+    .top-search-match {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .top-search-match.is-zero {
+      border-color: var(--warn);
+      background: var(--warn-soft);
+      color: var(--warn);
     }
 
     /* Top View Switcher */
@@ -4099,6 +4302,59 @@
       .commander-card {
         padding: 12px;
       }
+      .workspace-top-bar {
+        padding: 6px 8px;
+        gap: 6px;
+        flex-direction: column;
+        align-items: stretch;
+        border-radius: 4px;
+      }
+      .workspace-top-bar .view-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        gap: 5px;
+      }
+      .workspace-top-bar .view-nav::-webkit-scrollbar { display: none; }
+      .workspace-top-bar .view-nav-btn {
+        padding: 5px 10px;
+        font-size: 12.5px;
+        min-height: 34px;
+        flex-shrink: 0;
+      }
+      .top-search-wrap {
+        width: 100%;
+        flex: 0 0 auto;
+        max-width: none;
+      }
+      .top-search-input {
+        min-height: 34px;
+        padding: 5px 30px 5px 9px;
+        font-size: 13px;
+      }
+      .top-search-clear {
+        width: 28px;
+        height: 28px;
+        min-height: 28px;
+      }
+      .action-ext-link {
+        min-height: 32px;
+        padding: 4px 10px;
+        font-size: 12px;
+      }
+      .action-hero-collapse-btn {
+        min-height: 34px;
+      }
+      .action-hero-compact-hint {
+        display: none;
+      }
+      .action-hero.action-hero-compact {
+        padding: 6px 10px;
+      }
+      .action-hero.action-hero-compact button {
+        min-height: 32px;
+      }
       .commander-launch-card {
         padding: 12px;
       }
@@ -4212,12 +4468,21 @@
 
     <div id="banners"></div>
 
-    <section id="action-hero" class="action-hero" style="display:none" aria-label="Action required"></section>
+    <div class="workspace-top-bar" id="workspace-top-bar">
+      <nav class="view-nav" id="view-nav" aria-label="Dashboard views">
+        <button type="button" class="view-nav-btn active" data-main-view="overview">Overview</button>
+        <button type="button" class="view-nav-btn" data-main-view="commander">HC Commander <span class="view-nav-badge" id="nav-commander-badge" style="display:none">0</span></button>
+      </nav>
+      <div class="top-search-wrap" id="top-search-wrap">
+        <div class="top-search-field">
+          <input type="search" id="terminal-search" class="search-input top-search-input" placeholder="Search tickets, PRs, terminals, decisions..." aria-label="Search workspace">
+          <button type="button" id="terminal-search-clear" class="top-search-clear" aria-label="Clear search" title="Clear search" style="display:none">&times;</button>
+        </div>
+        <span class="top-search-match" id="top-search-match" style="display:none"></span>
+      </div>
+    </div>
 
-    <nav class="view-nav" id="view-nav" aria-label="Dashboard views">
-      <button type="button" class="view-nav-btn active" data-main-view="overview">Overview</button>
-      <button type="button" class="view-nav-btn" data-main-view="commander">HC Commander <span class="view-nav-badge" id="nav-commander-badge" style="display:none">0</span></button>
-    </nav>
+    <section id="action-hero" class="action-hero" style="display:none" aria-label="Action required"></section>
 
     <section id="commander-view-section" class="commander-view" style="display:none" aria-label="HC Commander">
       <div id="commander-sessions-slot"></div>
@@ -4259,7 +4524,6 @@
             <button type="button" class="chip-btn" data-term-filter="working">Working</button>
             <button type="button" class="chip-btn" data-term-filter="done">Done</button>
           </div>
-          <input type="search" id="terminal-search" class="search-input" placeholder="Filter terminals..." aria-label="Filter terminals">
         </div>
       </div>
       <div class="table-wrap">
@@ -4787,6 +5051,17 @@
 
       let terminalFilter = "all";
       let terminalQuery = "";
+      const ACTION_HERO_COLLAPSED_KEY = "hcc-action-hero-collapsed";
+      let actionHeroCollapsed = false;
+      try {
+        actionHeroCollapsed = localStorage.getItem(ACTION_HERO_COLLAPSED_KEY) === "1";
+      } catch (e) {}
+      function saveActionHeroCollapsed(val) {
+        actionHeroCollapsed = Boolean(val);
+        try {
+          localStorage.setItem(ACTION_HERO_COLLAPSED_KEY, actionHeroCollapsed ? "1" : "0");
+        } catch (e) {}
+      }
       let activeActivityTab = "commands";
       let activityShowAll = false;
       let activeReplyDecisionId = null;
@@ -6162,6 +6437,7 @@
         renderedPluginView = JSON.stringify([
           authenticated,
           activeViewParams,
+          kanbanSearchQuery,
           pluginPendingSignature(),
           termSig,
           Object.assign({}, latestPluginViewData, { generated_at: "" })
@@ -8059,6 +8335,243 @@
         return Math.floor(diffHr / 24) + "d";
       }
 
+      /* ---- Action link extraction and workspace search helpers ---- */
+      function normalizeSafeHttpUrl(raw) {
+        if (typeof raw !== "string") return null;
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return null;
+          }
+          return parsed.href;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function deriveLinkLabel(url, explicitLabel) {
+        const cleanLabel = typeof explicitLabel === "string" ? explicitLabel.trim() : "";
+        const ghPr = url.match(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)(?:[/?#]|$)/i);
+        const ghIssue = url.match(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/issues\/(\d+)(?:[/?#]|$)/i);
+        const ghRun = url.match(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\/(\d+)(?:[/?#]|$)/i);
+        const browseKey = url.match(/\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:[/?#]|$)/);
+
+        if (cleanLabel) {
+          const lower = cleanLabel.toLowerCase();
+          if (lower === "jira" && browseKey) {
+            return "JIRA " + browseKey[1].toUpperCase();
+          }
+          if (lower === "pr" && ghPr) {
+            return "PR #" + ghPr[1];
+          }
+          if (lower !== "link") {
+            return cleanLabel;
+          }
+        }
+
+        if (ghPr) return "PR #" + ghPr[1];
+        if (ghIssue) return "Issue #" + ghIssue[1];
+        if (ghRun) return "Run #" + ghRun[1];
+        if (browseKey) return browseKey[1].toUpperCase();
+
+        try {
+          const parsed = new URL(url);
+          const host = parsed.hostname.replace(/^www\./i, "");
+          const pathParts = parsed.pathname.split("/").filter(Boolean);
+          const tail = pathParts.length ? ("/" + pathParts[pathParts.length - 1]) : "";
+          const combined = host + tail;
+          return combined.length > 34 ? (combined.slice(0, 31) + "...") : combined;
+        } catch (e) {
+          return cleanLabel || "Link";
+        }
+      }
+
+      function extractInlineUrls(text) {
+        if (typeof text !== "string" || !text) return [];
+        const matches = text.match(/https?:\/\/[^\s<>"'`]+/gi);
+        if (!matches) return [];
+        const urls = [];
+        for (let i = 0; i < matches.length; i += 1) {
+          const candidate = matches[i].replace(/[.,;:!?)\]\}>'"]+$/g, "");
+          const safe = normalizeSafeHttpUrl(candidate);
+          if (safe) urls.push(safe);
+        }
+        return urls;
+      }
+
+      function collectActionLinks(terminal, texts) {
+        const result = [];
+        const seen = new Set();
+        function add(rawUrl, explicitLabel) {
+          const safeUrl = normalizeSafeHttpUrl(rawUrl);
+          if (!safeUrl || seen.has(safeUrl)) return;
+          seen.add(safeUrl);
+          result.push({
+            label: deriveLinkLabel(safeUrl, explicitLabel),
+            url: safeUrl
+          });
+        }
+
+        if (terminal && Array.isArray(terminal.links)) {
+          terminal.links.forEach(function (lnk) {
+            if (lnk && typeof lnk === "object") {
+              add(lnk.url, lnk.label);
+            }
+          });
+        }
+        if (terminal && terminal.wait_state && terminal.wait_state.url) {
+          add(terminal.wait_state.url, "");
+        }
+        if (Array.isArray(texts)) {
+          texts.forEach(function (txt) {
+            extractInlineUrls(txt).forEach(function (u) {
+              add(u, "");
+            });
+          });
+        }
+        return result;
+      }
+
+      function renderActionLinks(links) {
+        if (!Array.isArray(links) || !links.length) return "";
+        return '<div class="action-ext-links">' +
+          links.map(function (l) {
+            return '<a class="action-ext-link" href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(l.url) + '">' +
+              '<span>' + esc(l.label) + '</span>' +
+              '<span class="action-ext-link-arrow" aria-hidden="true">&#8599;</span>' +
+            '</a>';
+          }).join("") +
+        '</div>';
+      }
+
+      function matchesSearchQuery(query, parts) {
+        const q = String(query || "").trim().toLowerCase();
+        if (!q) return true;
+        const hay = (parts || []).filter(Boolean).join(" ").toLowerCase();
+        return hay.indexOf(q) !== -1;
+      }
+
+      function matchesDecisionSearch(d, meta, query, links) {
+        const q = String(query || "").trim();
+        if (!q) return true;
+        const term = meta && meta.terminal ? meta.terminal : null;
+        const linkList = Array.isArray(links)
+          ? links
+          : collectActionLinks(term, [d.summary, d.recommendation, d.resolution_note]);
+        const parts = [
+          d.id != null ? ("#" + d.id) : "",
+          d.terminal_key,
+          meta && meta.short,
+          meta && meta.sub,
+          d.group_key,
+          d.category,
+          d.status,
+          d.summary,
+          d.recommendation,
+          d.reply_prompt,
+          d.resolution_note
+        ];
+        if (term) {
+          parts.push(
+            term.address,
+            term.name,
+            term.group,
+            term.role,
+            term.cwd,
+            term.where,
+            term.effective_status,
+            term.attention_state,
+            term.triage && term.triage.summary,
+            term.triage && term.triage.recommendation,
+            (term.badges || []).map(function (b) { return b.label || b.text || ""; }).join(" ")
+          );
+        }
+        linkList.forEach(function (l) {
+          parts.push(l.label, l.url);
+        });
+        return matchesSearchQuery(q, parts);
+      }
+
+      function matchesTerminalSearch(t, query, links) {
+        const q = String(query || "").trim();
+        if (!q) return true;
+        const linkList = Array.isArray(links)
+          ? links
+          : collectActionLinks(t, [t.triage && t.triage.summary, t.triage && t.triage.recommendation]);
+        const parts = [
+          t.terminal_key,
+          t.address,
+          t.group,
+          t.name,
+          t.role,
+          t.where,
+          t.cwd,
+          t.effective_status,
+          t.attention_state,
+          t.pause_reason,
+          t.wait_state && t.wait_state.kind,
+          t.wait_state && t.wait_state.label,
+          t.wait_state && t.wait_state.detail,
+          t.triage && t.triage.summary,
+          t.triage && t.triage.recommendation,
+          (t.badges || []).map(function (b) { return b.label || b.text || ""; }).join(" ")
+        ];
+        linkList.forEach(function (l) {
+          parts.push(l.label, l.url);
+        });
+        return matchesSearchQuery(q, parts);
+      }
+
+      function matchesCommanderSessionSearch(entry, query) {
+        const q = String(query || "").trim();
+        if (!q) return true;
+        const t = entry && entry.terminal ? entry.terminal : null;
+        if (!t) return false;
+        const linkList = collectActionLinks(t, [t.triage && t.triage.summary, t.status_msg]);
+        const parts = [
+          t.terminal_key,
+          t.address,
+          t.name,
+          t.group,
+          t.role,
+          t.cwd,
+          t.launcher,
+          t.app,
+          t.effective_status,
+          t.attention_state,
+          t.status_title,
+          t.status_msg,
+          t.title,
+          t.triage && t.triage.summary,
+          t.triage && t.triage.recommendation,
+          entry.matchReason,
+          (t.badges || []).map(function (b) { return b.label || b.text || ""; }).join(" ")
+        ];
+        linkList.forEach(function (l) {
+          parts.push(l.label, l.url);
+        });
+        return matchesSearchQuery(q, parts);
+      }
+
+      function matchesGraphItemSearch(item, query) {
+        const q = String(query || "").trim();
+        if (!q) return true;
+        const parts = [
+          item.key,
+          item.state,
+          item.summary,
+          item.pr_number ? ("PR #" + item.pr_number) : "",
+          item.url,
+          item.pr_url
+        ].concat((item.spaces || []).map(function (s) {
+          return [s.label, s.cwd, s.address, s.group].filter(Boolean).join(" ");
+        }));
+        return matchesSearchQuery(q, parts);
+      }
+      /* ---- End action link extraction and workspace search helpers ---- */
+
       function renderActionHero() {
         const heroEl = document.getElementById("action-hero");
         if (!heroEl) return;
@@ -8076,15 +8589,86 @@
 
         if (totalUrgent === 0) {
           heroEl.style.display = "none";
+          heroEl.classList.remove("is-collapsed", "action-hero-compact");
           replaceHtml(heroEl, "");
           return;
         }
         heroEl.style.display = "";
 
-        const serverPendingMap = buildServerPendingMap();
-        const cards = [];
+        if (activeMainView !== "overview") {
+          heroEl.classList.remove("is-collapsed");
+          heroEl.classList.add("action-hero-compact");
+          const compactHtml =
+            '<div class="action-hero-compact-row">' +
+              '<div class="action-hero-title"><span class="pulse-dot" aria-hidden="true"></span><span>Action Required (' + totalUrgent + ')</span></div>' +
+              '<div class="action-hero-compact-actions">' +
+                '<span class="muted action-hero-compact-hint">Workers waiting on your decision</span>' +
+                '<button type="button" class="sm primary" id="action-hero-view-overview-btn" data-hero-goto-overview="1">View in Overview</button>' +
+              '</div>' +
+            '</div>';
+          if (!replaceHtml(heroEl, compactHtml)) return;
+          const gotoBtn = heroEl.querySelector("[data-hero-goto-overview]");
+          if (gotoBtn) {
+            gotoBtn.addEventListener("click", function () {
+              switchMainView("overview", {});
+            });
+          }
+          return;
+        }
+
+        heroEl.classList.remove("action-hero-compact");
+        heroEl.classList.toggle("is-collapsed", actionHeroCollapsed);
+
+        const qActive = Boolean(terminalQuery);
+        const matchedOpenEntries = [];
         openDecs.forEach(function (d) {
           const meta = terminalDisplayMeta(d.terminal_key);
+          const extLinks = collectActionLinks(meta.terminal, [d.summary, d.recommendation]);
+          if (matchesDecisionSearch(d, meta, terminalQuery, extLinks)) {
+            matchedOpenEntries.push({ d: d, meta: meta, extLinks: extLinks });
+          }
+        });
+        const matchedUrgentEntries = [];
+        extraUrgentTerms.forEach(function (t) {
+          const extLinks = collectActionLinks(t, [t.triage && t.triage.summary, t.triage && t.triage.recommendation]);
+          if (matchesTerminalSearch(t, terminalQuery, extLinks)) {
+            matchedUrgentEntries.push({ t: t, extLinks: extLinks });
+          }
+        });
+        const matchedUrgent = matchedOpenEntries.length + matchedUrgentEntries.length;
+        const countText = qActive
+          ? ("Action Required (" + matchedUrgent + " / " + totalUrgent + ")")
+          : ("Action Required (" + totalUrgent + ")");
+
+        const headHtml =
+          '<div class="action-hero-head">' +
+            '<div class="action-hero-title"><span class="pulse-dot" aria-hidden="true"></span><span>' + esc(countText) + '</span></div>' +
+            '<div class="action-hero-head-right">' +
+              '<span class="muted" style="font-size:12px;">Workers waiting on your decision</span>' +
+              '<button type="button" class="sm action-hero-collapse-btn" id="action-hero-collapse-btn" aria-expanded="' + (actionHeroCollapsed ? "false" : "true") + '">' +
+                (actionHeroCollapsed ? "Expand" : "Collapse") +
+              '</button>' +
+            '</div>' +
+          '</div>';
+
+        if (actionHeroCollapsed) {
+          if (!replaceHtml(heroEl, headHtml)) return;
+          const colBtn = document.getElementById("action-hero-collapse-btn");
+          if (colBtn) {
+            colBtn.addEventListener("click", function () {
+              saveActionHeroCollapsed(false);
+              renderActionHero();
+            });
+          }
+          return;
+        }
+
+        const serverPendingMap = buildServerPendingMap();
+        const cards = [];
+        matchedOpenEntries.forEach(function (entry) {
+          const d = entry.d;
+          const meta = entry.meta;
+          const extLinksHtml = renderActionLinks(entry.extLinks);
           const groupHint = meta.live ? (meta.sub || d.group_key || "") : (d.group_key || "");
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
           const canActOnTerminal = hasTerminal && meta.live;
@@ -8135,6 +8719,7 @@
                 '</div>' +
                 '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
               '</div>' +
+              extLinksHtml +
               '<div class="action-hero-summary">' + esc(d.summary) + '</div>' +
               (d.recommendation ? '<div class="action-hero-rec"><strong>Recommended action:</strong> ' + esc(d.recommendation) + '</div>' : "") +
               (replyPrompt ? '<div class="action-hero-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(replyPrompt) + '</span></div>' : "") +
@@ -8144,7 +8729,9 @@
           );
         });
 
-        extraUrgentTerms.forEach(function (t) {
+        matchedUrgentEntries.forEach(function (entry) {
+          const t = entry.t;
+          const extLinksHtml = renderActionLinks(entry.extLinks);
           const groupLabel = t.group || (t.cwd ? basename(t.cwd) : "");
           const scopeKey = "term:" + t.terminal_key;
           const pending = getPendingState(scopeKey, serverPendingMap);
@@ -8186,6 +8773,7 @@
                 '</div>' +
                 '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
               '</div>' +
+              extLinksHtml +
               '<div class="action-hero-summary">' + esc(summary) + '</div>' +
               (t.triage && t.triage.recommendation ? '<div class="action-hero-rec"><strong>Recommended action:</strong> ' + esc(t.triage.recommendation) + '</div>' : "") +
               (t.triage && t.triage.reply_prompt && String(t.triage.reply_prompt).trim() ? '<div class="action-hero-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(String(t.triage.reply_prompt).trim()) + '</span></div>' : "") +
@@ -8195,14 +8783,23 @@
           );
         });
 
-        const html =
-          '<div class="action-hero-head">' +
-            '<div class="action-hero-title"><span class="pulse-dot" aria-hidden="true"></span><span>Action Required (' + totalUrgent + ')</span></div>' +
-            '<span class="muted" style="font-size:12px;">Workers waiting on your decision</span>' +
-          '</div>' +
-          '<div class="action-hero-list">' + cards.join("") + '</div>';
+        const bodyHtml = cards.length
+          ? '<div class="action-hero-list">' + cards.join("") + '</div>'
+          : '<div class="action-hero-empty">' +
+              '<span>No urgent items match "' + esc(terminalQuery) + '".</span>' +
+              '<button type="button" class="sm" data-clear-search="1">Clear filter</button>' +
+            '</div>';
+        const html = headHtml + bodyHtml;
         if (!replaceHtml(heroEl, html)) return;
         wireInlineQueueActions(heroEl);
+
+        const collapseBtn = document.getElementById("action-hero-collapse-btn");
+        if (collapseBtn) {
+          collapseBtn.addEventListener("click", function () {
+            saveActionHeroCollapsed(true);
+            renderActionHero();
+          });
+        }
 
         heroEl.querySelectorAll("[data-hero-view]").forEach(function (el) {
           el.addEventListener("click", function () {
@@ -8335,15 +8932,32 @@
         const filterVal = document.getElementById("decision-filter").value;
 
         const openCount = latestDecisions.filter(function (d) { return d.status === "open"; }).length;
-        countPill.textContent = String(latestDecisions.length);
+        const matchedEntries = [];
+        latestDecisions.forEach(function (d) {
+          const meta = terminalDisplayMeta(d.terminal_key);
+          const extLinks = collectActionLinks(meta.terminal, [d.summary, d.recommendation, d.resolution_note]);
+          if (matchesDecisionSearch(d, meta, terminalQuery, extLinks)) {
+            matchedEntries.push({ d: d, meta: meta, extLinks: extLinks });
+          }
+        });
+
+        countPill.textContent = matchedEntries.length === latestDecisions.length
+          ? String(latestDecisions.length)
+          : (matchedEntries.length + " / " + latestDecisions.length);
         countPill.className = "count-pill" + (openCount > 0 ? " has-open" : "");
 
-        emptyEl.textContent = filterVal === "open" ? "No open decisions." : "No decisions.";
-        emptyEl.style.display = latestDecisions.length ? "none" : "block";
+        if (latestDecisions.length && !matchedEntries.length) {
+          emptyEl.textContent = "No decisions match the current filter.";
+        } else {
+          emptyEl.textContent = filterVal === "open" ? "No open decisions." : "No decisions.";
+        }
+        emptyEl.style.display = matchedEntries.length ? "none" : "block";
 
         const serverPendingMap = buildServerPendingMap();
-        const html = latestDecisions.map(function (d) {
-          const meta = terminalDisplayMeta(d.terminal_key);
+        const html = matchedEntries.map(function (entry) {
+          const d = entry.d;
+          const meta = entry.meta;
+          const extLinksHtml = renderActionLinks(entry.extLinks);
           const groupHint = meta.live ? (meta.sub || d.group_key || "") : (d.group_key || "");
           const isOpen = d.status === "open";
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
@@ -8407,6 +9021,7 @@
               '</div>' +
               '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
             '</div>' +
+            extLinksHtml +
             '<div class="decision-summary">' + esc(d.summary) + '</div>' +
             (d.recommendation
               ? '<div class="decision-rec"><strong>Recommended action:</strong> ' + esc(d.recommendation) + '</div>'
@@ -8529,23 +9144,7 @@
         } else if (terminalFilter === "done") {
           if (t.effective_status !== "done" && t.effective_status !== "idle" && t.attention_state !== "paused") return false;
         }
-        if (!terminalQuery) return true;
-        const q = terminalQuery.toLowerCase();
-        const haystack = [
-          t.address,
-          t.group,
-          t.name,
-          t.where,
-          t.cwd,
-          t.effective_status,
-          t.attention_state,
-          t.wait_state && t.wait_state.kind,
-          t.wait_state && t.wait_state.label,
-          t.wait_state && t.wait_state.detail,
-          t.triage && t.triage.summary,
-          (t.badges || []).map(function (b) { return b.label || b.text || ""; }).join(" ")
-        ].filter(Boolean).join(" ").toLowerCase();
-        return haystack.indexOf(q) !== -1;
+        return matchesTerminalSearch(t, terminalQuery);
       }
 
       function renderTerminals() {
@@ -10343,6 +10942,129 @@
         }
       });
 
+      function updateTopSearchUi() {
+        const inputEl = document.getElementById("terminal-search");
+        const clearBtn = document.getElementById("terminal-search-clear");
+        const matchEl = document.getElementById("top-search-match");
+        const q = terminalQuery;
+        if (inputEl && document.activeElement !== inputEl && inputEl.value !== q) {
+          inputEl.value = q;
+        }
+        if (clearBtn) {
+          clearBtn.style.display = q ? "" : "none";
+        }
+        if (!matchEl) return;
+        if (!q) {
+          matchEl.style.display = "none";
+          matchEl.textContent = "";
+          matchEl.classList.remove("is-zero");
+          return;
+        }
+        let label = "";
+        let isZero = false;
+        if (activeMainView === "overview") {
+          const openDecs = latestDecisions.filter(function (d) { return d.status === "open"; });
+          const openDecTerms = new Set(openDecs.map(function (d) { return d.terminal_key; }).filter(Boolean));
+          const extraUrgent = latestTerminals.filter(function (t) {
+            return t.attention_state === "needs_decision" && !openDecTerms.has(t.terminal_key);
+          });
+          const urgentMatches = openDecs.filter(function (d) {
+            return matchesDecisionSearch(d, terminalDisplayMeta(d.terminal_key), q);
+          }).length + extraUrgent.filter(function (t) {
+            return matchesTerminalSearch(t, q);
+          }).length;
+          const termMatches = latestTerminals.filter(matchesTerminalFilter).length;
+          const decMatches = latestDecisions.filter(function (d) {
+            return matchesDecisionSearch(d, terminalDisplayMeta(d.terminal_key), q);
+          }).length;
+          const totalMatches = urgentMatches + termMatches + decMatches;
+          isZero = totalMatches === 0;
+          if (openDecs.length + extraUrgent.length > 0) {
+            label = urgentMatches + " urgent · " + termMatches + " terms";
+          } else {
+            label = termMatches + " / " + latestTerminals.length;
+          }
+        } else if (activeMainView === "commander") {
+          const allCmd = findCommanderSessions(latestTerminals, latestCommanderDoc);
+          const matchedCmd = allCmd.filter(function (entry) {
+            return matchesCommanderSessionSearch(entry, q);
+          });
+          isZero = matchedCmd.length === 0;
+          label = matchedCmd.length + " / " + allCmd.length;
+        } else if (latestPluginViewData && latestPluginViewData.view_id === activeMainView) {
+          const pData = latestPluginViewData.data || {};
+          if (latestPluginViewData.kind === "kanban") {
+            const qLower = q.toLowerCase();
+            let hitCount = 0;
+            (pData.columns || []).forEach(function (col) {
+              (col.cards || []).forEach(function (c) {
+                const hay = [
+                  c.key,
+                  c.summary,
+                  c.assignee,
+                  c.pr_number ? ("PR #" + c.pr_number) : "",
+                  c.pr_url || "",
+                  c.url || "",
+                  (c.workflow && c.workflow.state) || ""
+                ]
+                  .concat((c.spaces || []).map(function (s) { return (s.label || "") + " " + (s.cwd || ""); }))
+                  .join(" ")
+                  .toLowerCase();
+                if (hay.indexOf(qLower) !== -1) hitCount += 1;
+              });
+            });
+            isZero = hitCount === 0;
+            label = hitCount + (hitCount === 1 ? " match" : " matches");
+          } else if (latestPluginViewData.kind === "state_graph") {
+            const allItems = (pData.items || []).concat(pData.unregistered_items || []);
+            const hitCount = allItems.filter(function (it) { return matchesGraphItemSearch(it, q); }).length;
+            isZero = hitCount === 0;
+            label = hitCount + " / " + allItems.length;
+          }
+        }
+        if (label) {
+          matchEl.textContent = label;
+          matchEl.style.display = "";
+          matchEl.classList.toggle("is-zero", isZero);
+        } else {
+          matchEl.style.display = "none";
+        }
+      }
+
+      function setWorkspaceSearchQuery(nextVal, opts) {
+        const options = opts || {};
+        const cleaned = String(nextVal == null ? "" : nextVal).trim();
+        terminalQuery = cleaned;
+        kanbanSearchQuery = cleaned;
+
+        if (!options.fromTopInput) {
+          const topInput = document.getElementById("terminal-search");
+          if (topInput && topInput.value !== cleaned) {
+            topInput.value = cleaned;
+          }
+        }
+
+        if (activeMainView === "overview") {
+          renderActionHero();
+          renderDecisions();
+          renderTerminals();
+        } else if (activeMainView === "commander") {
+          renderCommanderSessionsSlot({ preserveFocus: true });
+        } else if (
+          !options.fromKanbanInput &&
+          latestPluginViewData &&
+          latestPluginViewData.view_id === activeMainView
+        ) {
+          rerenderActivePluginView();
+        }
+
+        updateTopSearchUi();
+        if (options.focusTopInput) {
+          const topInput = document.getElementById("terminal-search");
+          if (topInput) topInput.focus();
+        }
+      }
+
       document.querySelectorAll("[data-term-filter]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           terminalFilter = btn.getAttribute("data-term-filter") || "all";
@@ -10350,11 +11072,23 @@
             b.classList.toggle("active", b === btn);
           });
           renderTerminals();
+          updateTopSearchUi();
         });
       });
       document.getElementById("terminal-search").addEventListener("input", function (ev) {
-        terminalQuery = ev.target.value.trim();
-        renderTerminals();
+        setWorkspaceSearchQuery(ev.target.value, { fromTopInput: true });
+      });
+      const terminalSearchClearBtn = document.getElementById("terminal-search-clear");
+      if (terminalSearchClearBtn) {
+        terminalSearchClearBtn.addEventListener("click", function () {
+          setWorkspaceSearchQuery("", { focusTopInput: true });
+        });
+      }
+      document.addEventListener("click", function (ev) {
+        const clearTrigger = ev.target && ev.target.closest ? ev.target.closest("[data-clear-search]") : null;
+        if (clearTrigger) {
+          setWorkspaceSearchQuery("", { focusTopInput: true });
+        }
       });
 
       document.querySelectorAll("[data-activity-tab]").forEach(function (btn) {
@@ -10583,6 +11317,7 @@
           renderScreenTerminalActions();
           renderPtyBanner();
           checkAttentionAlerts();
+          updateTopSearchUi();
 
           if (!deepLinkHandled) {
             deepLinkHandled = true;
@@ -10750,10 +11485,15 @@
             return;
           }
         }
-        const sessions = findCommanderSessions(latestTerminals, latestCommanderDoc);
-        const countLabel = sessions.length === 0
+        const allSessions = findCommanderSessions(latestTerminals, latestCommanderDoc);
+        const sessions = terminalQuery
+          ? allSessions.filter(function (entry) { return matchesCommanderSessionSearch(entry, terminalQuery); })
+          : allSessions;
+        const countLabel = allSessions.length === 0
           ? "No live session"
-          : (sessions.length === 1 ? "1 live session" : (sessions.length + " live sessions"));
+          : (terminalQuery
+            ? (sessions.length + " / " + allSessions.length + " live sessions")
+            : (sessions.length === 1 ? "1 live session" : (sessions.length + " live sessions")));
 
         let html = '<div class="commander-head">' +
           '<div class="commander-head-title">' +
@@ -10761,7 +11501,7 @@
             '<span class="count-pill">' + esc(countLabel) + '</span>' +
           '</div>' +
           '<div class="commander-head-actions">' +
-            (sessions.length > 0
+            (allSessions.length > 0
               ? '<button type="button" id="cmd-toggle-launch-btn" class="' + (commanderLaunchFormOpen ? "active-view" : "primary") + '">' +
                   (commanderLaunchFormOpen ? "Hide launch form" : "+ Launch new HC Commander") +
                 '</button>'
@@ -10804,10 +11544,18 @@
         }
 
         if (!sessions.length) {
-          html += '<div class="commander-empty-callout">' +
-            '<strong>No live HC Commander session found</strong>' +
-            '<p>Launch a new HC Commander session below with your preferred launcher, model, and working directory.</p>' +
-          '</div>';
+          if (allSessions.length > 0 && terminalQuery) {
+            html += '<div class="commander-empty-callout">' +
+              '<strong>No HC Commander sessions match "' + esc(terminalQuery) + '"</strong>' +
+              '<p>Clear the top search filter to see all ' + esc(allSessions.length) + ' live session' + (allSessions.length === 1 ? "" : "s") + '.</p>' +
+              '<div style="margin-top:6px;"><button type="button" class="sm" data-clear-search="1">Clear filter</button></div>' +
+            '</div>';
+          } else {
+            html += '<div class="commander-empty-callout">' +
+              '<strong>No live HC Commander session found</strong>' +
+              '<p>Launch a new HC Commander session below with your preferred launcher, model, and working directory.</p>' +
+            '</div>';
+          }
         } else {
           html += '<div class="commander-sessions-list">';
           sessions.forEach(function (entry, idx) {
@@ -11317,7 +12065,11 @@
           setHashRoute(activeMainView, activeViewParams);
         }
         applyMainViewVisibility();
-        if (activeMainView === "commander") {
+        renderActionHero();
+        if (activeMainView === "overview") {
+          renderDecisions();
+          renderTerminals();
+        } else if (activeMainView === "commander") {
           renderCommanderView({ preserveLaunchFocus: false, preserveSessionFocus: false });
           if (!spawnOptionsData || (authenticated && !commanderOptionsLoadedAuth)) {
             loadSpawnOptions();
@@ -11325,6 +12077,7 @@
         } else if (activeMainView !== "overview") {
           loadActivePluginView(false);
         }
+        updateTopSearchUi();
       }
 
       async function loadPluginViewsMeta() {
@@ -11378,7 +12131,7 @@
           latestPluginViewData = payload;
           const termSig = terminalAttentionSignature();
           const viewState = JSON.stringify(
-            [authenticated, activeViewParams, pluginPendingSignature(), termSig, Object.assign({}, payload, { generated_at: "" })]
+            [authenticated, activeViewParams, kanbanSearchQuery, pluginPendingSignature(), termSig, Object.assign({}, payload, { generated_at: "" })]
           );
           if (viewState === renderedPluginView) return;
           lastRenderedPluginTermSig = termSig;
@@ -11390,6 +12143,7 @@
           } else {
             container.innerHTML = '<pre class="mono">' + esc(JSON.stringify(payload, null, 2)) + '</pre>';
           }
+          updateTopSearchUi();
         } catch (err) {
           if (reqSeq === pluginViewReqSeq) {
             renderedPluginView = null;
@@ -11586,7 +12340,15 @@
           const allCards = col.cards || [];
           const cards = qLower
             ? allCards.filter(function (c) {
-                const hay = [c.key, c.summary, c.assignee, (c.workflow && c.workflow.state) || ""]
+                const hay = [
+                  c.key,
+                  c.summary,
+                  c.assignee,
+                  c.pr_number ? ("PR #" + c.pr_number) : "",
+                  c.pr_url || "",
+                  c.url || "",
+                  (c.workflow && c.workflow.state) || ""
+                ]
                   .concat((c.spaces || []).map(function (s) { return (s.label || "") + " " + (s.cwd || ""); }))
                   .join(" ")
                   .toLowerCase();
@@ -11771,8 +12533,15 @@
           '<div class="kanban-board" style="--kanban-cols:' + Math.max(1, columns.length) + ';--kanban-grid-cols:' + gridColsStyle + ';">' + colsHtml + '</div>';
 
         document.getElementById("kb-search-input").addEventListener("input", function (ev) {
-          kanbanSearchQuery = ev.target.value.trim();
+          const val = ev.target.value;
+          kanbanSearchQuery = val.trim();
+          terminalQuery = kanbanSearchQuery;
+          const topInput = document.getElementById("terminal-search");
+          if (topInput && topInput.value !== val) {
+            topInput.value = val;
+          }
           renderKanbanView(viewPayload, container);
+          updateTopSearchUi();
           const inp = document.getElementById("kb-search-input");
           if (inp) {
             inp.focus();
@@ -12253,8 +13022,14 @@
         });
         const nodes = data.nodes || [];
         const edges = data.edges || [];
-        const items = data.items || [];
-        const unregistered = data.unregistered_items || [];
+        const allItems = data.items || [];
+        const allUnregistered = data.unregistered_items || [];
+        const items = kanbanSearchQuery
+          ? allItems.filter(function (it) { return matchesGraphItemSearch(it, kanbanSearchQuery); })
+          : allItems;
+        const unregistered = kanbanSearchQuery
+          ? allUnregistered.filter(function (it) { return matchesGraphItemSearch(it, kanbanSearchQuery); })
+          : allUnregistered;
         const transitionAction = data.transition_action || null;
         const initAction = data.init_action || null;
         const guardDescriptions = data.guard_descriptions || {};
