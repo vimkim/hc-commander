@@ -2420,3 +2420,51 @@ def test_web_screen_http_etag_304_and_gzip(tmp_path: Path, monkeypatch: pytest.M
         server.shutdown()
         server.server_close()
         thread.join(timeout=2.0)
+
+
+def test_index_html_mobile_open_drawer_ergonomics() -> None:
+    assets_dir = Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets"
+    index_html = (assets_dir / "index.html").read_text(encoding="utf-8")
+    sr_css = (assets_dir / "screen-renderer.css").read_text(encoding="utf-8")
+    sr_js = (assets_dir / "screen-renderer.js").read_text(encoding="utf-8")
+
+    # Mobile drawer controls, body scroll lock, visualViewport keyboard handling, safe areas,
+    # landscape support, touch-safe tooltips, and readable mobile Live PTY floor.
+    for marker in (
+        'id="screen-options-btn"',
+        'id="screen-drawer-details"',
+        'id="screen-keys-toggle-btn"',
+        'id="screen-auth-note" class="screen-auth-banner"',
+        "html.screen-open, body.screen-open",
+        "overscroll-behavior: contain;",
+        "var(--screen-vh, 100dvh)",
+        "var(--screen-vtop, 0px)",
+        "env(safe-area-inset-top)",
+        "env(safe-area-inset-bottom)",
+        "@media (max-width: 900px), (max-height: 540px)",
+        "@media (max-height: 540px) and (min-width: 600px)",
+        "window.visualViewport",
+        "function syncScreenViewport()",
+        "function autoResizeScreenInput()",
+        "function supportsHoverTooltips()",
+        "is-kbd-open",
+        "PTY_FONT_MIN_MOBILE",
+        ".screen-context-inner",
+        ':root[data-theme="dark"] #screen-send-btn',
+    ):
+        assert marker in index_html, f"missing mobile drawer marker: {marker}"
+
+    # No prefers-color-scheme or em-dash regressions.
+    assert "prefers-color-scheme" not in index_html
+    assert "—" not in index_html
+
+    # Screen renderer mobile touch scrolling, safe-area padding, and keyboard-open compaction.
+    for marker in (
+        "overscroll-behavior: contain;",
+        "-webkit-overflow-scrolling: touch;",
+        "env(safe-area-inset-left)",
+        ".screen-panel.is-kbd-open .sr-prompt-detail",
+        "@media (max-width: 900px), (max-height: 540px)",
+    ):
+        assert marker in sr_css, f"missing screen-renderer.css marker: {marker}"
+    assert "scrollToBottomIfFollowing" in sr_js

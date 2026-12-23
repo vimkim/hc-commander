@@ -679,10 +679,18 @@
       }
     }
 
+    function scrollToBottomIfFollowing() {
+      if (followBottom) {
+        containerEl.scrollTop = containerEl.scrollHeight;
+      }
+      updateJumpButton();
+    }
+
     return {
       render: render,
       updateAuth: updateAuth,
       reset: reset,
+      scrollToBottomIfFollowing: scrollToBottomIfFollowing,
     };
   }
 

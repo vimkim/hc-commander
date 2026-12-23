@@ -1990,6 +1990,11 @@
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
 
+    html.screen-open, body.screen-open {
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
     /* Slide-over Inspector Drawer */
     .screen-backdrop {
       display: none;
@@ -2010,6 +2015,7 @@
       border-left: 1px solid var(--line-strong);
       background: var(--surface);
       box-shadow: var(--shadow-drawer);
+      overscroll-behavior: contain;
     }
     .screen-panel.wide {
       width: min(1280px, 96vw);
@@ -2029,6 +2035,20 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+    }
+    .screen-header-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .screen-view-opts,
+    .screen-quick-actions,
+    .screen-drawer-details {
+      display: contents;
+    }
+    .screen-mobile-only {
+      display: none;
     }
     .screen-meta {
       display: flex;
@@ -2074,6 +2094,8 @@
       flex: 1 1 auto;
       min-height: 0;
       overflow: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
       white-space: pre-wrap;
       word-break: break-word;
       border-bottom: 1px solid var(--line);
@@ -2086,6 +2108,13 @@
       background: var(--surface);
       flex-shrink: 0;
     }
+    .screen-auth-banner {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .screen-auth-banner:empty {
+      display: none;
+    }
     .screen-keys {
       display: flex;
       flex-wrap: nowrap;
@@ -2094,6 +2123,7 @@
       align-items: center;
       gap: 6px;
       padding-bottom: 2px;
+      scrollbar-width: thin;
     }
     .screen-keys button {
       flex: 0 0 auto;
@@ -2113,10 +2143,16 @@
       line-height: 1.4;
       font-family: var(--font-sans);
     }
+    .screen-attach-icon {
+      display: none;
+    }
     .screen-feedback {
       font-size: 12px;
       color: var(--muted);
-      min-height: 16px;
+      line-height: 1.35;
+    }
+    .screen-feedback:empty {
+      display: none;
     }
     .pty-wrap {
       display: none;
@@ -2145,6 +2181,9 @@
       flex: 1 1 auto;
       min-height: 0;
       overflow: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-x pan-y;
     }
     .pty-stage .xterm {
       width: max-content;
@@ -2624,28 +2663,413 @@
       gap: 8px;
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 900px), (max-height: 540px) {
       .screen-backdrop.active { display: block; }
       .screen-panel, .screen-panel.wide {
-        width: 100vw;
-        height: 100dvh;
+        top: var(--screen-vtop, 0px);
+        left: 0;
+        right: 0;
+        bottom: auto;
+        width: auto;
+        height: var(--screen-vh, 100dvh);
+        max-height: var(--screen-vh, 100dvh);
         border-left: none;
+        box-shadow: none;
+      }
+      .screen-mobile-only {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .screen-header {
+        gap: 6px;
+        padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left));
+      }
+      .screen-header-top {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+        align-items: center;
+        gap: 6px;
+      }
+      .screen-header-controls {
+        display: contents;
+      }
+      #screen-close-btn {
+        grid-row: 1;
+        grid-column: 1;
+        min-height: 36px;
+        padding: 0 10px;
+        font-weight: 600;
+        border-radius: 6px;
+      }
+      #screen-close-btn::before {
+        content: "\2039\00a0";
+        font-size: 16px;
+        line-height: 1;
+      }
+      .screen-meta {
+        grid-row: 1;
+        grid-column: 2;
+        flex-wrap: nowrap;
+        gap: 6px;
+        min-width: 0;
+        overflow: hidden;
+      }
+      #screen-addr {
+        flex: 0 0 auto;
+        font-size: 13px;
+      }
+      #screen-group {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+      #screen-status {
+        flex: 0 0 auto;
+        font-size: 10.5px;
+        padding: 1px 6px;
+      }
+      #screen-read-meta {
+        display: none;
+      }
+      #screen-options-btn {
+        grid-row: 1;
+        grid-column: 3;
+        min-height: 36px;
+        padding: 0 9px;
+        font-size: 12px;
+        font-weight: 500;
+        border-radius: 6px;
+        gap: 4px;
+      }
+      #screen-options-btn[aria-expanded="true"] {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+        color: var(--accent);
+        font-weight: 600;
+      }
+      #screen-options-btn.has-badge::after {
+        content: "";
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--warn);
+      }
+      .screen-mode-tabs {
+        grid-row: 2;
+        grid-column: 1 / 3;
+        display: flex;
+        width: 100%;
+        border-radius: 6px;
+      }
+      .screen-mode-tabs .tab-btn {
+        flex: 1 1 0;
+        min-height: 34px;
+        padding: 4px 8px;
+        font-size: 12.5px;
+        text-align: center;
+      }
+      .screen-quick-actions {
+        grid-row: 2;
+        grid-column: 3;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .screen-quick-actions button {
+        min-height: 34px;
+        padding: 4px 9px;
+        font-size: 12px;
+        border-radius: 6px;
+      }
+      .screen-view-opts {
+        display: none;
+      }
+      .screen-header.options-open .screen-view-opts {
+        grid-row: 3;
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding-top: 6px;
+        border-top: 1px solid var(--line);
+      }
+      .screen-header.options-open .screen-view-opts select {
+        flex: 1 1 110px;
+        min-height: 36px;
+        font-size: 12.5px;
+      }
+      .screen-header.options-open #screen-auto-label {
+        min-height: 34px;
+        padding: 0 4px;
+      }
+      .screen-drawer-details {
+        display: none;
+      }
+      .screen-header.options-open .screen-drawer-details {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding-top: 6px;
+        border-top: 1px solid var(--line);
+      }
+      .screen-header.options-open .screen-submeta {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+      .screen-header.options-open #screen-term-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .screen-header.options-open #screen-term-actions button {
+        flex: 1 1 auto;
+        min-height: 38px;
+        border-radius: 6px;
+      }
+      .screen-header.options-open #screen-term-actions .action-divider {
+        display: none;
+      }
+      .screen-context {
+        padding: 6px calc(10px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left));
+        font-size: 12px;
+        line-height: 1.4;
+        max-height: none;
+        overflow: hidden;
+        cursor: pointer;
+      }
+      .screen-context-inner {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .screen-context.expanded {
+        max-height: 140px;
+        overflow-y: auto;
+      }
+      .screen-context.expanded .screen-context-inner {
+        display: block;
+        -webkit-line-clamp: unset;
+        overflow: visible;
+      }
+      .screen-pre {
+        padding: 10px calc(10px + env(safe-area-inset-right)) 12px calc(10px + env(safe-area-inset-left));
+        font-size: 12px;
+      }
+      .pty-banner {
+        padding: 5px calc(10px + env(safe-area-inset-right)) 5px calc(10px + env(safe-area-inset-left));
+        font-size: 11.5px;
+        gap: 6px;
+      }
+      .pty-banner button {
+        min-height: 32px;
+        flex-shrink: 0;
       }
       .screen-controls {
-        padding-bottom: calc(10px + env(safe-area-inset-bottom));
+        gap: 6px;
+        padding: 7px calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+        border-top: 1px solid var(--line);
+      }
+      .screen-controls:not(.keys-open) .screen-keys {
+        display: none;
+      }
+      .screen-keys {
+        gap: 6px;
+        padding: 1px 0 3px;
+        scrollbar-width: none;
+        mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+        -webkit-mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+      }
+      .screen-keys::-webkit-scrollbar {
+        display: none;
+      }
+      .screen-keys button {
+        min-height: 34px;
+        min-width: 40px;
+        padding: 4px 10px;
+        font-size: 12px;
+        font-weight: 500;
+        border-radius: 6px;
+        background: var(--recessed);
+      }
+      .screen-send-row {
+        flex-wrap: nowrap;
+        align-items: flex-end;
+        gap: 6px;
+      }
+      .screen-send-row textarea {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 40px;
+        min-height: 40px;
+        max-height: 112px;
+        padding: 8px 10px;
+        font-size: 16px;
+        line-height: 1.35;
+        border-radius: 10px;
+        resize: none;
+      }
+      #screen-attach-btn,
+      #screen-keys-toggle-btn {
+        flex: 0 0 auto;
+        min-height: 40px;
+        padding: 0 9px;
+        border-radius: 10px;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      #screen-attach-btn {
+        min-width: 40px;
+        padding: 0 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .screen-attach-text {
+        display: none;
+      }
+      .screen-attach-icon {
+        display: inline-block;
+      }
+      #screen-keys-toggle-btn[aria-pressed="true"] {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+        color: var(--accent);
+        font-weight: 600;
+      }
+      #screen-send-btn {
+        flex: 0 0 auto;
+        min-height: 40px;
+        min-width: 58px;
+        padding: 0 13px;
+        border-radius: 10px;
+        font-size: 13.5px;
+        font-weight: 600;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+      :root[data-theme="dark"] #screen-send-btn {
+        color: #1c2026;
+      }
+      #screen-send-btn:disabled {
+        opacity: 0.45;
+      }
+      .screen-panel.is-kbd-open .screen-context {
+        display: none !important;
+      }
+      .screen-panel.is-kbd-open .screen-controls {
+        padding-top: 6px;
+        padding-bottom: 6px;
+      }
+      body.screen-open .mobile-nav {
+        pointer-events: none;
+      }
+      body.screen-open .toast {
+        top: calc(10px + env(safe-area-inset-top));
+        bottom: auto;
+        left: 10px;
+        right: 10px;
+        max-width: none;
       }
       #screen-wide-btn { display: none; }
+    }
+    @media (max-height: 540px) and (min-width: 600px) {
+      .screen-header {
+        padding-top: calc(4px + env(safe-area-inset-top));
+        padding-bottom: 4px;
+      }
+      .screen-header-top {
+        grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+        grid-template-rows: auto;
+      }
+      #screen-close-btn {
+        grid-row: 1;
+        grid-column: 1;
+        min-height: 32px;
+      }
+      .screen-meta {
+        grid-row: 1;
+        grid-column: 2;
+      }
+      .screen-mode-tabs {
+        grid-row: 1;
+        grid-column: 3;
+        width: auto;
+      }
+      .screen-mode-tabs .tab-btn {
+        flex: 0 0 auto;
+        min-height: 32px;
+        padding: 3px 10px;
+      }
+      .screen-quick-actions {
+        grid-row: 1;
+        grid-column: 4;
+      }
+      .screen-quick-actions button {
+        min-height: 32px;
+      }
+      #screen-options-btn {
+        grid-row: 1;
+        grid-column: 5;
+        min-height: 32px;
+      }
+      .screen-header.options-open .screen-view-opts {
+        grid-row: 2;
+        grid-column: 1 / -1;
+      }
+      .screen-context {
+        display: none !important;
+      }
+      .screen-controls {
+        padding-top: 5px;
+        padding-bottom: calc(5px + env(safe-area-inset-bottom));
+      }
+      .screen-send-row textarea {
+        height: 36px;
+        min-height: 36px;
+        padding: 6px 10px;
+      }
+      #screen-attach-btn,
+      #screen-keys-toggle-btn,
+      #screen-send-btn {
+        min-height: 36px;
+      }
     }
     @media (max-width: 720px) {
       .wrap { padding: 12px 10px calc(76px + env(safe-area-inset-bottom)); }
       .auth-steps { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
+      .filter-bar { max-width: 100%; min-width: 0; }
+      .chip-group {
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+      }
+      .chip-group::-webkit-scrollbar { display: none; }
+      .tab-bar { max-width: 100%; overflow-x: auto; }
       .search-input { width: 100%; }
       .kanban-board { grid-template-columns: 1fr; overflow-x: visible; }
       .kanban-col { max-height: none; }
       .summary-cell { min-width: 0; max-width: none; }
       .term-cell, .group-cell, .status-cell, .actions-cell { min-width: 0; max-width: none; }
       button, select { min-height: 36px; }
+      .decision-actions button { min-height: 40px; }
+      .decision-actions button[data-view],
+      .decision-actions button[data-hero-view] {
+        font-weight: 600;
+        border-color: var(--accent-border);
+        color: var(--accent);
+      }
       #terminals-section .table-wrap { border: none; background: transparent; overflow: visible; }
       #terminals-section thead { display: none; }
       #terminals-section tbody { display: flex; flex-direction: column; gap: 8px; }
@@ -2655,7 +3079,7 @@
         gap: 6px;
         background: var(--surface);
         border: 1px solid var(--line);
-        border-radius: 4px;
+        border-radius: 6px;
         padding: 10px 12px;
       }
       #terminals-section tr.selected {
@@ -2675,16 +3099,29 @@
         justify-content: space-between;
         gap: 6px;
       }
+      #terminals-section .term-addr-btn {
+        min-height: 36px;
+        padding: 4px 0;
+        font-size: 13.5px;
+      }
       #terminals-section td.actions-cell {
-        padding-top: 4px;
+        padding-top: 6px;
         border-top: 1px solid var(--line);
       }
       #terminals-section .actions-stack {
         flex-wrap: wrap;
+        gap: 8px;
       }
       #terminals-section .actions-stack button {
         flex: 1 1 auto;
-        min-height: 40px;
+        min-height: 42px;
+        border-radius: 6px;
+      }
+      #terminals-section .actions-stack button[data-view] {
+        font-weight: 600;
+        border-color: var(--accent);
+        color: var(--accent);
+        background: var(--accent-soft);
       }
       .mobile-nav {
         position: fixed;
@@ -2925,7 +3362,7 @@
 
   <div class="screen-backdrop" id="screen-backdrop"></div>
   <aside class="screen-panel" id="screen-panel" style="display:none" aria-label="Terminal screen viewer">
-    <div class="screen-header">
+    <div class="screen-header" id="screen-header">
       <div class="screen-header-top">
         <div class="screen-meta">
           <strong class="mono" id="screen-addr">-</strong>
@@ -2933,35 +3370,42 @@
           <span id="screen-status" class="status-pill">-</span>
           <span id="screen-read-meta" class="muted" style="font-size:12px;"></span>
         </div>
-        <div class="controls">
-          <div class="tab-bar" role="tablist" aria-label="Terminal view mode">
+        <div class="controls screen-header-controls">
+          <div class="tab-bar screen-mode-tabs" role="tablist" aria-label="Terminal view mode">
             <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="screen-tab-snapshot" data-tip="Read-only polling snapshot (Formatted / Parsed / Raw). Bottom input goes through daemon safety rules.">Transcript</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" id="screen-tab-pty" data-tip="Direct interactive terminal over WebSocket (hc attach). Bypasses daemon safety rules; connection is logged.">Live PTY</button>
           </div>
-          <select id="screen-render-mode" aria-label="Screen format">
-            <option value="auto" selected>Formatted</option>
-            <option value="screen">Parsed screen</option>
-            <option value="raw">Raw</option>
-          </select>
-          <select id="screen-lines" aria-label="History lines">
-            <option value="0">Visible screen</option>
-            <option value="120" selected>120 lines</option>
-            <option value="400">400 lines</option>
-          </select>
-          <label class="muted" id="screen-auto-label" style="font-size:12px;display:flex;align-items:center;gap:4px;">
-            <input type="checkbox" id="screen-auto" checked> Auto (3s)
-          </label>
-          <button id="screen-refresh-btn" type="button" class="sm">Refresh</button>
-          <button id="screen-pty-fit-btn" type="button" class="sm" style="display:none" title="Resize the real terminal to this window. Everyone attached to it sees the new size.">Fit to window</button>
-          <button id="screen-pty-reconnect-btn" type="button" class="sm" style="display:none">Reconnect</button>
+          <div class="screen-view-opts" id="screen-view-opts">
+            <select id="screen-render-mode" aria-label="Screen format">
+              <option value="auto" selected>Formatted</option>
+              <option value="screen">Parsed screen</option>
+              <option value="raw">Raw</option>
+            </select>
+            <select id="screen-lines" aria-label="History lines">
+              <option value="0">Visible screen</option>
+              <option value="120" selected>120 lines</option>
+              <option value="400">400 lines</option>
+            </select>
+            <label class="muted" id="screen-auto-label" style="font-size:12px;display:flex;align-items:center;gap:4px;">
+              <input type="checkbox" id="screen-auto" checked> Auto (3s)
+            </label>
+          </div>
+          <div class="screen-quick-actions">
+            <button id="screen-refresh-btn" type="button" class="sm">Refresh</button>
+            <button id="screen-pty-fit-btn" type="button" class="sm" style="display:none" title="Resize the real terminal to this window. Everyone attached to it sees the new size.">Fit to window</button>
+            <button id="screen-pty-reconnect-btn" type="button" class="sm" style="display:none">Reconnect</button>
+          </div>
           <button id="screen-wide-btn" type="button" class="sm">Wide</button>
+          <button id="screen-options-btn" type="button" class="sm screen-mobile-only" aria-expanded="false" aria-controls="screen-drawer-details">Controls</button>
           <button id="screen-close-btn" type="button" class="sm" title="Hide viewer panel" aria-label="Hide viewer panel">Hide</button>
         </div>
       </div>
-      <div id="screen-mode-hint" class="screen-mode-hint"></div>
-      <div class="screen-submeta">
-        <span id="screen-cwd" class="mono muted screen-cwd"></span>
-        <div class="controls" id="screen-term-actions"></div>
+      <div class="screen-drawer-details" id="screen-drawer-details">
+        <div id="screen-mode-hint" class="screen-mode-hint"></div>
+        <div class="screen-submeta">
+          <span id="screen-cwd" class="mono muted screen-cwd"></span>
+          <div class="controls" id="screen-term-actions"></div>
+        </div>
       </div>
     </div>
     <div class="screen-context" id="screen-context" style="display:none"></div>
@@ -2975,8 +3419,9 @@
       <div class="pty-stage" id="screen-pty-stage"></div>
     </div>
     <div id="screen-prompt-slot" class="sr-prompt-slot" style="display:none"></div>
-    <div class="screen-controls">
-      <div class="screen-keys">
+    <div class="screen-controls" id="screen-controls">
+      <div id="screen-auth-note" class="screen-auth-banner"></div>
+      <div class="screen-keys" id="screen-keys">
         <button type="button" class="sm" data-send-key="enter">Enter</button>
         <button type="button" class="sm" data-send-key="up">Up</button>
         <button type="button" class="sm" data-send-key="down">Down</button>
@@ -2987,12 +3432,12 @@
         <button type="button" class="sm" data-send-key="ctrl+c">Ctrl+C</button>
         <button type="button" class="sm" data-send-text="y">y</button>
         <button type="button" class="sm" data-send-text="n">n</button>
-        <span id="screen-auth-note" class="muted" style="font-size:12px;margin-left:4px;"></span>
       </div>
       <div class="screen-send-row">
         <input type="file" id="screen-file-input" style="display:none">
-        <button type="button" id="screen-attach-btn" title="Attach file or image via terminal.put">Attach</button>
-        <textarea id="screen-send-input" rows="2" placeholder="Send text to terminal..."></textarea>
+        <button type="button" id="screen-attach-btn" title="Attach file or image via terminal.put" aria-label="Attach file or image"><svg class="screen-attach-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg><span class="screen-attach-text">Attach</span></button>
+        <button type="button" id="screen-keys-toggle-btn" class="screen-mobile-only" aria-pressed="false" aria-controls="screen-keys" title="Toggle quick terminal keys">Keys</button>
+        <textarea id="screen-send-input" rows="1" placeholder="Message terminal..."></textarea>
         <button type="button" id="screen-send-btn" class="primary">Send</button>
       </div>
       <div id="screen-feedback" class="screen-feedback"></div>
@@ -3184,6 +3629,12 @@
       const TIP_RESOLVE_DECISION = "Mark this decision resolved without sending anything to the terminal.";
       const PTY_FONT_MAX = 13;
       const PTY_FONT_MIN = 8;
+      const PTY_FONT_MIN_MOBILE = 11;
+      let screenViewportBaselineH = 0;
+      let screenViewportBaselineW = 0;
+      let screenOptionsOpen = false;
+      let screenKeysOpen = false;
+      let screenKeysTouched = false;
 
       let selectedTerminalKey = null;
       let selectedTerminalGroup = null;
@@ -3841,7 +4292,13 @@
         tooltipEl.classList.add("visible");
       }
 
+      function supportsHoverTooltips() {
+        if (!window.matchMedia) return true;
+        return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+      }
+
       document.addEventListener("mouseover", function (ev) {
+        if (!supportsHoverTooltips()) return;
         const target = ev.target && ev.target.closest ? ev.target.closest("[data-tip]") : null;
         if (!target) {
           if (activeTooltipTarget) hideTooltip();
@@ -3856,7 +4313,9 @@
       });
       document.addEventListener("focusin", function (ev) {
         const target = ev.target && ev.target.closest ? ev.target.closest("[data-tip]") : null;
-        if (target) showTooltip(target);
+        if (target && (supportsHoverTooltips() || (target.matches && target.matches(":focus-visible")))) {
+          showTooltip(target);
+        }
       });
       document.addEventListener("focusout", function (ev) {
         if (!activeTooltipTarget) return;
@@ -4364,6 +4823,8 @@
         document.getElementById("screen-send-input").disabled = disabled;
         document.getElementById("screen-send-btn").disabled = disabled;
         document.getElementById("screen-attach-btn").disabled = disabled;
+        const keysToggleBtn = document.getElementById("screen-keys-toggle-btn");
+        if (keysToggleBtn) keysToggleBtn.disabled = disabled;
         document.querySelectorAll("[data-send-key], [data-send-text]").forEach(function (btn) {
           btn.disabled = disabled;
         });
@@ -4375,6 +4836,7 @@
         }
         renderScreenTerminalActions();
         renderPtyBanner();
+        updateScreenOptionsBadge();
         if (screenRenderer) screenRenderer.updateAuth(authenticated);
       }
 
@@ -4589,7 +5051,7 @@
           return;
         }
         ctxEl.style.display = "block";
-        ctxEl.innerHTML = parts.join(" &middot; ");
+        ctxEl.innerHTML = '<div class="screen-context-inner">' + parts.join(" &middot; ") + "</div>";
       }
 
       function setScreenStatus(status) {
@@ -4817,9 +5279,10 @@
         const grid = stage.querySelector(".xterm-screen");
         if (!grid || !grid.offsetWidth) return;
         const widthPerPx = grid.offsetWidth / ptyTerm.options.fontSize;
-        const room = stage.clientWidth - 30; // padding and the xterm scrollbar
+        const room = stage.clientWidth - 24; // padding and the xterm scrollbar
+        const minFont = window.innerWidth <= 900 ? PTY_FONT_MIN_MOBILE : PTY_FONT_MIN;
         const size = Math.floor((room / widthPerPx) * 2) / 2;
-        ptyTerm.options.fontSize = Math.max(PTY_FONT_MIN, Math.min(PTY_FONT_MAX, size));
+        ptyTerm.options.fontSize = Math.max(minFont, Math.min(PTY_FONT_MAX, size));
       }
 
       function fitTerminalToWindow() {
@@ -4940,6 +5403,92 @@
         }
       }
 
+      function isCompactScreenViewport() {
+        return window.innerWidth <= 900 || window.innerHeight <= 540;
+      }
+
+      function setScreenOptionsOpen(open) {
+        screenOptionsOpen = Boolean(open);
+        const hdr = document.getElementById("screen-header");
+        const btn = document.getElementById("screen-options-btn");
+        if (hdr) hdr.classList.toggle("options-open", screenOptionsOpen);
+        if (btn) btn.setAttribute("aria-expanded", screenOptionsOpen ? "true" : "false");
+      }
+
+      function setScreenKeysOpen(open) {
+        screenKeysOpen = Boolean(open);
+        const controls = document.getElementById("screen-controls");
+        const btn = document.getElementById("screen-keys-toggle-btn");
+        if (controls) controls.classList.toggle("keys-open", screenKeysOpen);
+        if (btn) btn.setAttribute("aria-pressed", screenKeysOpen ? "true" : "false");
+      }
+
+      function updateScreenOptionsBadge() {
+        const btn = document.getElementById("screen-options-btn");
+        if (!btn) return;
+        const t = selectedTerminalKey ? latestTerminalByKey[selectedTerminalKey] : null;
+        btn.classList.toggle("has-badge", Boolean(t && t.paused));
+      }
+
+      function autoResizeScreenInput() {
+        const ta = document.getElementById("screen-send-input");
+        if (!ta) return;
+        if (!isCompactScreenViewport() || !ta.value) {
+          ta.style.height = "";
+          return;
+        }
+        ta.style.height = "auto";
+        const minH = (window.innerHeight <= 540 && window.innerWidth >= 600) ? 36 : 40;
+        const nextH = Math.max(minH, Math.min(ta.scrollHeight, 112));
+        ta.style.height = nextH + "px";
+      }
+
+      function syncScreenViewport() {
+        const panel = document.getElementById("screen-panel");
+        if (!panel || !selectedTerminalKey) return;
+        const vv = window.visualViewport;
+        const curW = Math.round(vv ? vv.width : window.innerWidth);
+        const curH = Math.round(vv ? vv.height : window.innerHeight);
+        const curTop = Math.round(vv ? vv.offsetTop : 0);
+
+        if (Math.abs(curW - screenViewportBaselineW) > 60 || curH > screenViewportBaselineH) {
+          screenViewportBaselineW = curW;
+          screenViewportBaselineH = curH;
+        }
+
+        if (isCompactScreenViewport()) {
+          panel.style.setProperty("--screen-vh", curH + "px");
+          panel.style.setProperty("--screen-vtop", curTop + "px");
+        } else {
+          panel.style.removeProperty("--screen-vh");
+          panel.style.removeProperty("--screen-vtop");
+        }
+
+        const active = document.activeElement;
+        const inputFocused = Boolean(
+          active &&
+          panel.contains(active) &&
+          (active.tagName === "TEXTAREA" || active.tagName === "INPUT")
+        );
+        const heightDelta = screenViewportBaselineH - curH;
+        const isPortraitNarrow = curW <= 900 && curW < (screenViewportBaselineH || curH);
+        const kbdOpen = Boolean(
+          isCompactScreenViewport() &&
+          (heightDelta >= 120 || (inputFocused && isPortraitNarrow && curH <= 560))
+        );
+        const wasKbdOpen = panel.classList.contains("is-kbd-open");
+        panel.classList.toggle("is-kbd-open", kbdOpen);
+        if (kbdOpen && !wasKbdOpen) {
+          setScreenOptionsOpen(false);
+          if (screenMode === "snapshot" && screenRenderer && typeof screenRenderer.scrollToBottomIfFollowing === "function") {
+            requestAnimationFrame(function () { screenRenderer.scrollToBottomIfFollowing(); });
+          } else if (screenMode === "snapshot" && screenFollowBottom) {
+            const pre = document.getElementById("screen-pre");
+            if (pre) pre.scrollTop = pre.scrollHeight;
+          }
+        }
+      }
+
       function setScreenMode(mode) {
         screenMode = mode === "pty" ? "pty" : "snapshot";
         const isPty = screenMode === "pty";
@@ -4959,6 +5508,9 @@
         document.getElementById("screen-refresh-btn").style.display = isPty ? "none" : "";
         document.getElementById("screen-mode-hint").textContent = isPty ? CONTROL_HINT : VIEW_HINT;
         document.getElementById("screen-read-meta").textContent = "";
+        if (!screenKeysTouched) {
+          setScreenKeysOpen(isPty);
+        }
         renderPtyBanner();
         if (isPty) {
           stopScreenTimer();
@@ -4966,6 +5518,7 @@
           if (selectedTerminalKey) connectPty();
         } else {
           disconnectPty();
+          setScreenFeedback("");
           if (selectedTerminalKey) {
             loadScreen();
             startScreenTimerIfNeeded();
@@ -4979,10 +5532,20 @@
         selectedTerminalKey = terminalKey;
         selectedTerminalGroup = resolvedGroup || null;
         screenRenderedUrl = null;
+        screenKeysTouched = false;
+        setScreenOptionsOpen(false);
+        hideTooltip();
         closeCloseModal();
         screenFollowBottom = true;
         if (screenRenderer) screenRenderer.reset();
-        document.getElementById("screen-panel").style.display = "flex";
+        const vv = window.visualViewport;
+        screenViewportBaselineW = Math.round(vv ? vv.width : window.innerWidth);
+        screenViewportBaselineH = Math.round(vv ? vv.height : window.innerHeight);
+        document.documentElement.classList.add("screen-open");
+        document.body.classList.add("screen-open");
+        const panel = document.getElementById("screen-panel");
+        panel.classList.remove("is-kbd-open");
+        panel.style.display = "flex";
         document.getElementById("screen-backdrop").classList.add("active");
         document.getElementById("screen-addr").textContent = (live && live.address) || stripCorePrefix(terminalKey);
         document.getElementById("screen-group").textContent = resolvedGroup || "-";
@@ -4990,12 +5553,16 @@
         document.getElementById("screen-cwd").textContent = (live && live.cwd) || "";
         document.getElementById("screen-pre").textContent = "Loading screen...";
         document.getElementById("screen-rich").textContent = "Loading screen...";
+        const ctxEl = document.getElementById("screen-context");
+        if (ctxEl) ctxEl.classList.remove("expanded");
         setScreenFeedback("");
         renderScreenContext();
         updateScreenAuthControls();
         highlightSelectedRows();
         const resolvedMode = (initialMode === "pty" || initialMode === "snapshot") ? initialMode : preferredScreenMode;
         setScreenMode(resolvedMode);
+        syncScreenViewport();
+        autoResizeScreenInput();
       }
 
       function closeScreen() {
@@ -5006,9 +5573,18 @@
         selectedTerminalKey = null;
         selectedTerminalGroup = null;
         screenRenderedUrl = null;
+        screenKeysTouched = false;
+        setScreenOptionsOpen(false);
+        hideTooltip();
         closeCloseModal();
         stopScreenTimer();
-        document.getElementById("screen-panel").style.display = "none";
+        document.documentElement.classList.remove("screen-open");
+        document.body.classList.remove("screen-open");
+        const panel = document.getElementById("screen-panel");
+        panel.classList.remove("is-kbd-open");
+        panel.style.removeProperty("--screen-vh");
+        panel.style.removeProperty("--screen-vtop");
+        panel.style.display = "none";
         document.getElementById("screen-backdrop").classList.remove("active");
         setScreenFeedback("");
         renderScreenContext();
@@ -5060,10 +5636,14 @@
           sendInFlight = false;
         }
         if (commandId === null) return;
-        if (input.value === draft) input.value = "";
+        if (input.value === draft) {
+          input.value = "";
+          autoResizeScreenInput();
+        }
         const status = await trackDrawerCommand(commandId, "Send");
         if (status === "failed" && selectedTerminalKey === targetKey && !input.value) {
           input.value = draft;
+          autoResizeScreenInput();
         }
       }
 
@@ -5857,11 +6437,13 @@
 
       document.getElementById("screen-tab-snapshot").addEventListener("click", function () {
         preferredScreenMode = "snapshot";
+        screenKeysTouched = false;
         try { localStorage.setItem("hcc-screen-mode", "snapshot"); } catch (e) {}
         setScreenMode("snapshot");
       });
       document.getElementById("screen-tab-pty").addEventListener("click", function () {
         preferredScreenMode = "pty";
+        screenKeysTouched = false;
         try { localStorage.setItem("hcc-screen-mode", "pty"); } catch (e) {}
         setScreenMode("pty");
       });
@@ -5949,14 +6531,42 @@
         const isWide = panel.classList.toggle("wide");
         document.getElementById("screen-wide-btn").textContent = isWide ? "Normal" : "Wide";
       });
+      document.getElementById("screen-options-btn").addEventListener("click", function () {
+        setScreenOptionsOpen(!screenOptionsOpen);
+      });
+      document.getElementById("screen-keys-toggle-btn").addEventListener("click", function () {
+        screenKeysTouched = true;
+        setScreenKeysOpen(!screenKeysOpen);
+      });
+      document.getElementById("screen-context").addEventListener("click", function () {
+        if (isCompactScreenViewport()) {
+          this.classList.toggle("expanded");
+        }
+      });
       document.getElementById("screen-close-btn").addEventListener("click", closeScreen);
       document.getElementById("screen-backdrop").addEventListener("click", closeScreen);
       document.getElementById("screen-send-btn").addEventListener("click", queueTerminalSend);
-      document.getElementById("screen-send-input").addEventListener("keydown", function (ev) {
+      const screenSendInputEl = document.getElementById("screen-send-input");
+      screenSendInputEl.addEventListener("input", autoResizeScreenInput);
+      screenSendInputEl.addEventListener("focus", function () {
+        setTimeout(syncScreenViewport, 50);
+      });
+      screenSendInputEl.addEventListener("blur", function () {
+        setTimeout(syncScreenViewport, 80);
+      });
+      screenSendInputEl.addEventListener("keydown", function (ev) {
         if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
           ev.preventDefault();
           queueTerminalSend();
         }
+      });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", syncScreenViewport);
+        window.visualViewport.addEventListener("scroll", syncScreenViewport);
+      }
+      window.addEventListener("resize", function () {
+        syncScreenViewport();
+        autoResizeScreenInput();
       });
       document.querySelectorAll("[data-send-key]").forEach(function (btn) {
         btn.addEventListener("click", function () {
