@@ -2588,6 +2588,43 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .suggested-replies-bar {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      max-width: 110ch;
+    }
+    .suggested-replies-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .quick-reply-btn {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--ink-strong);
+      max-width: 100%;
+      white-space: normal;
+      text-align: left;
+    }
+    .quick-reply-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .manual-action-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px dashed var(--line-strong);
+      background: var(--bg);
+      color: var(--muted);
+      cursor: help;
+    }
     .reply-composer {
       margin-top: 9px;
       padding: 9px 10px;
@@ -4925,6 +4962,9 @@
       const TIP_OPEN_TERMINAL = "Open terminal drawer (switch between Transcript and Live PTY inside).";
       const TIP_TERMINAL_CLOSED = "Terminal is closed and can no longer be opened.";
       const TIP_SEND_SUGGESTED = "Send the suggested agent reply verbatim to this terminal and resolve this decision.";
+      const TIP_SEND_SUGGESTED_TERM = "Send the suggested agent reply verbatim to this terminal.";
+      const TIP_QUICK_REPLY = "Send this quick-reply option verbatim to this terminal and resolve this decision.";
+      const TIP_MANUAL_ACTION = "No verbatim terminal reply suggested; resolve manually or use Reply to instruct the agent.";
       const TIP_REPLY_DECISION = "Write and send a custom reply to this terminal and resolve this decision.";
       const TIP_RESOLVE_DECISION = "Mark this decision resolved without sending anything to the terminal.";
       const PTY_FONT_MAX = 13;
@@ -8572,6 +8612,49 @@
       }
       /* ---- End action link extraction and workspace search helpers ---- */
 
+      function parseDecisionDetail(d) {
+        if (d && d.detail && typeof d.detail === "object") return d.detail;
+        if (d && typeof d.detail_json === "string" && d.detail_json.trim()) {
+          try {
+            const parsed = JSON.parse(d.detail_json);
+            if (parsed && typeof parsed === "object") return parsed;
+          } catch (e) {}
+        }
+        return {};
+      }
+
+      function getSuggestedReplies(d) {
+        const detail = parseDecisionDetail(d);
+        if (!detail || !Array.isArray(detail.suggested_replies)) return [];
+        const out = [];
+        for (let i = 0; i < detail.suggested_replies.length && out.length < 3; i++) {
+          const item = detail.suggested_replies[i];
+          if (!item || typeof item !== "object") continue;
+          const label = String(item.label || "").trim();
+          const prompt = String(item.prompt || "").trim();
+          if (label && prompt) out.push({ label: label, prompt: prompt });
+        }
+        return out;
+      }
+
+      function renderSuggestedRepliesBar(decId, options, attrPrefix) {
+        if (!options || !options.length) return "";
+        const btns = options.map(function (opt, idx) {
+          const preview = opt.prompt.length > 140 ? (opt.prompt.slice(0, 137) + "...") : opt.prompt;
+          return '<button type="button" class="sm quick-reply-btn" ' +
+            'data-' + attrPrefix + '-quick-reply="' + decId + '" ' +
+            'data-quick-index="' + idx + '" ' +
+            'data-quick-label="' + esc(opt.label) + '" ' +
+            'data-quick-prompt="' + esc(opt.prompt) + '" ' +
+            'data-tip="' + esc(TIP_QUICK_REPLY + " Preview: " + preview) + '">' +
+            esc(opt.label) + '</button>';
+        }).join("");
+        return '<div class="suggested-replies-bar">' +
+          '<span class="suggested-replies-label">Quick choices:</span>' +
+          btns +
+        '</div>';
+      }
+
       function renderActionHero() {
         const heroEl = document.getElementById("action-hero");
         if (!heroEl) return;
@@ -8673,6 +8756,8 @@
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
           const canActOnTerminal = hasTerminal && meta.live;
           const replyPrompt = String(d.reply_prompt || "").trim();
+          const suggestedReplies = getSuggestedReplies(d);
+          const hasAnySuggested = Boolean(replyPrompt || suggestedReplies.length);
           const scopeKey = "dec:" + d.id;
           const pending = getPendingState(scopeKey, serverPendingMap);
           const isQueued = Boolean(pending && pending.phase !== "failed");
@@ -8693,6 +8778,12 @@
           } else {
             actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
           }
+          const quickChoicesHtml = (!isQueued && authenticated && canActOnTerminal && suggestedReplies.length)
+            ? renderSuggestedRepliesBar(d.id, suggestedReplies, "hero")
+            : "";
+          const manualCue = !hasAnySuggested
+            ? '<span class="manual-action-pill" data-tip="' + esc(TIP_MANUAL_ACTION) + '">Manual action</span>'
+            : "";
           const replyKey = "dec:" + d.id;
           const showReply = !isQueued && authenticated && canActOnTerminal && activeHeroReplyKey === replyKey;
           const draftVal = heroReplyDrafts[replyKey] || "";
@@ -8715,6 +8806,7 @@
                   (groupHint ? '<span class="term-sub">' + esc(groupHint) + '</span>' : "") +
                   (hasTerminal && !meta.live ? '<span class="status-pill state-other">Closed</span>' : "") +
                   (d.category ? '<span class="cat-tag">' + esc(d.category) + '</span>' : "") +
+                  manualCue +
                   '<span class="muted" style="font-size:11.5px;">' + esc(formatRelTime(d.created_at)) + '</span>' +
                 '</div>' +
                 '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
@@ -8723,6 +8815,7 @@
               '<div class="action-hero-summary">' + esc(d.summary) + '</div>' +
               (d.recommendation ? '<div class="action-hero-rec"><strong>Recommended action:</strong> ' + esc(d.recommendation) + '</div>' : "") +
               (replyPrompt ? '<div class="action-hero-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(replyPrompt) + '</span></div>' : "") +
+              quickChoicesHtml +
               renderInlineError(pending) +
               replyBox +
             '</div>'
@@ -8733,6 +8826,9 @@
           const t = entry.t;
           const extLinksHtml = renderActionLinks(entry.extLinks);
           const groupLabel = t.group || (t.cwd ? basename(t.cwd) : "");
+          const triageReplyPrompt = (t.triage && t.triage.reply_prompt)
+            ? String(t.triage.reply_prompt).trim()
+            : "";
           const scopeKey = "term:" + t.terminal_key;
           const pending = getPendingState(scopeKey, serverPendingMap);
           const isQueued = Boolean(pending && pending.phase !== "failed");
@@ -8742,11 +8838,15 @@
             actHtml = renderQueuedControls(pending);
           } else if (authenticated) {
             actHtml =
-              '<button type="button" class="sm primary" data-hero-term-reply="' + esc(t.terminal_key) + '">Reply</button>' +
+              (triageReplyPrompt ? '<button type="button" class="sm primary" data-hero-term-accept="' + esc(t.terminal_key) + '" data-term-group="' + esc(t.group || "") + '" data-suggested-reply="' + esc(triageReplyPrompt) + '" data-tip="' + esc(TIP_SEND_SUGGESTED_TERM) + '">Send suggested</button>' : "") +
+              '<button type="button" class="sm' + (triageReplyPrompt ? "" : " primary") + '" data-hero-term-reply="' + esc(t.terminal_key) + '">Reply</button>' +
               (t.paused ? '<button type="button" class="sm" data-hero-resume="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>' : "");
           } else {
             actHtml = '<button type="button" class="link-btn" style="font-size:12px;" data-open-signin="1">Sign in to act</button>';
           }
+          const manualCue = !triageReplyPrompt
+            ? '<span class="manual-action-pill" data-tip="' + esc(TIP_MANUAL_ACTION) + '">Manual action</span>'
+            : "";
           const replyKey = "term:" + t.terminal_key;
           const showReply = !isQueued && authenticated && activeHeroReplyKey === replyKey;
           const draftVal = heroReplyDrafts[replyKey] || "";
@@ -8755,6 +8855,7 @@
                 '<textarea data-hero-reply-input="' + esc(replyKey) + '" placeholder="Send reply to ' + esc(t.address) + '...">' + esc(draftVal) + '</textarea>' +
                 '<div class="reply-composer-actions">' +
                   '<button type="button" class="sm primary" data-hero-reply-submit="' + esc(replyKey) + '" data-term-key="' + esc(t.terminal_key) + '" data-term-group="' + esc(t.group || "") + '">Send reply</button>' +
+                  (triageReplyPrompt ? '<button type="button" class="sm" data-hero-reply-use-suggested="' + esc(replyKey) + '" data-suggested-reply="' + esc(triageReplyPrompt) + '">Use suggested</button>' : "") +
                   '<button type="button" class="sm" data-hero-reply-cancel="' + esc(replyKey) + '">Cancel</button>' +
                 '</div>' +
               '</div>'
@@ -8770,13 +8871,14 @@
                   '<span class="term-ref">' + esc(t.address) + '</span>' +
                   (groupLabel ? '<span class="term-sub">' + esc(groupLabel) + '</span>' : "") +
                   '<span class="cat-tag">' + esc(t.effective_status) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</span>' +
+                  manualCue +
                 '</div>' +
                 '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
               '</div>' +
               extLinksHtml +
               '<div class="action-hero-summary">' + esc(summary) + '</div>' +
               (t.triage && t.triage.recommendation ? '<div class="action-hero-rec"><strong>Recommended action:</strong> ' + esc(t.triage.recommendation) + '</div>' : "") +
-              (t.triage && t.triage.reply_prompt && String(t.triage.reply_prompt).trim() ? '<div class="action-hero-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(String(t.triage.reply_prompt).trim()) + '</span></div>' : "") +
+              (triageReplyPrompt ? '<div class="action-hero-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(triageReplyPrompt) + '</span></div>' : "") +
               renderInlineError(pending) +
               replyBox +
             '</div>'
@@ -8815,6 +8917,49 @@
               "Send suggested reply for decision #" + decId,
               function () {
                 return postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
+              }
+            );
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-quick-reply]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            const decId = el.getAttribute("data-hero-quick-reply");
+            const label = el.getAttribute("data-quick-label") || "quick reply";
+            const msg = String(el.getAttribute("data-quick-prompt") || "").trim();
+            if (!msg) {
+              showToast("Reply message is required.", "danger");
+              return;
+            }
+            startScopedCommand(
+              "dec:" + decId,
+              "Sending choice...",
+              "Send \"" + label + "\" for decision #" + decId,
+              function () {
+                return postJson("/api/decisions/" + decId + "/act", {
+                  action: "custom_reply",
+                  message: msg
+                });
+              }
+            );
+          });
+        });
+        heroEl.querySelectorAll("[data-hero-term-accept]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            const tkey = el.getAttribute("data-hero-term-accept");
+            const grp = el.getAttribute("data-term-group") || "";
+            const suggested = String(el.getAttribute("data-suggested-reply") || "").trim();
+            if (!suggested) {
+              showToast("Suggested reply is empty.", "danger");
+              return;
+            }
+            const payload = { text: suggested };
+            if (grp) payload.expected_group = grp;
+            startScopedCommand(
+              "term:" + tkey,
+              "Sending suggested...",
+              "Send suggested reply to " + stripCorePrefix(tkey),
+              function () {
+                return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
               }
             );
           });
@@ -8963,6 +9108,8 @@
           const hasTerminal = Boolean(d.terminal_key && String(d.terminal_key).trim());
           const canActOnTerminal = hasTerminal && meta.live;
           const replyPrompt = String(d.reply_prompt || "").trim();
+          const suggestedReplies = getSuggestedReplies(d);
+          const hasAnySuggested = Boolean(replyPrompt || suggestedReplies.length);
           const openTargetKey = (meta.terminal && meta.terminal.terminal_key) || d.terminal_key;
           const isSelected = selectedTerminalKey && openTargetKey === selectedTerminalKey;
           const scopeKey = "dec:" + d.id;
@@ -8995,6 +9142,13 @@
             }
           }
 
+          const quickChoicesHtml = (isOpen && !isQueued && authenticated && canActOnTerminal && suggestedReplies.length)
+            ? renderSuggestedRepliesBar(d.id, suggestedReplies, "dec")
+            : "";
+          const manualCue = (isOpen && !hasAnySuggested)
+            ? '<span class="manual-action-pill" data-tip="' + esc(TIP_MANUAL_ACTION) + '">Manual action</span>'
+            : "";
+
           const showReply = !isQueued && authenticated && isOpen && canActOnTerminal && activeReplyDecisionId === d.id;
           const draftVal = replyDrafts[d.id] || "";
           const replyBox = showReply
@@ -9017,6 +9171,7 @@
                 (hasTerminal && !meta.live ? '<span class="status-pill state-other">Closed</span>' : "") +
                 (d.category ? '<span class="cat-tag">' + esc(d.category) + '</span>' : "") +
                 '<span class="status-pill ' + stateClass(d.status) + '">' + esc(d.status) + '</span>' +
+                manualCue +
                 '<span class="muted" style="font-size:11.5px;" title="' + esc(d.created_at || "") + '">' + esc(formatRelTime(d.created_at)) + '</span>' +
               '</div>' +
               '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
@@ -9029,6 +9184,7 @@
             (replyPrompt
               ? '<div class="decision-reply-prompt"><strong>Suggested reply to agent:</strong> <span class="reply-prompt-code">' + esc(replyPrompt) + '</span></div>'
               : "") +
+            quickChoicesHtml +
             (!isOpen && d.resolution_note
               ? '<div class="decision-rec"><strong>Resolution:</strong> ' + esc(d.resolution_note) + '</div>'
               : "") +
@@ -9053,6 +9209,28 @@
               "Send suggested reply for decision #" + decId,
               function () {
                 return postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
+              }
+            );
+          });
+        });
+        bodyEl.querySelectorAll("[data-dec-quick-reply]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            const decId = el.getAttribute("data-dec-quick-reply");
+            const label = el.getAttribute("data-quick-label") || "quick reply";
+            const msg = String(el.getAttribute("data-quick-prompt") || "").trim();
+            if (!msg) {
+              showToast("Reply message is required.", "danger");
+              return;
+            }
+            startScopedCommand(
+              "dec:" + decId,
+              "Sending choice...",
+              "Send \"" + label + "\" for decision #" + decId,
+              function () {
+                return postJson("/api/decisions/" + decId + "/act", {
+                  action: "custom_reply",
+                  message: msg
+                });
               }
             );
           });

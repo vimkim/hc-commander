@@ -8,7 +8,12 @@ from typing import Any, Protocol
 
 from hc_commander.domain.models import GuardDecision, Target
 
-__all__ = ["PolicyGuardLike", "RegexForbidGuard", "evaluate_guards"]
+__all__ = [
+    "PolicyGuardLike",
+    "RegexForbidGuard",
+    "evaluate_guards",
+    "format_guard_recommendation",
+]
 
 
 class PolicyGuardLike(Protocol):
@@ -133,3 +138,30 @@ def evaluate_guards(
         )
 
     return best
+
+
+def format_guard_recommendation(
+    guard: GuardDecision,
+    *,
+    has_reply_prompt: bool = False,
+) -> str:
+    """Build clear human-facing guidance for a policy guard escalation or denial."""
+    reason = guard.reason.strip().rstrip(".")
+    if guard.verdict == "deny":
+        prefix = f"Blocked by policy guard '{guard.rule_id}'"
+        base = f"{prefix}: {reason}." if reason else f"{prefix}."
+        return (
+            f"{base} This action cannot be sent automatically; review the terminal and "
+            "handle manually or resolve this decision."
+        )
+    prefix = f"Policy guard '{guard.rule_id}' requires approval"
+    base = f"{prefix}: {reason}." if reason else f"{prefix}."
+    if has_reply_prompt:
+        return (
+            f"{base} Review the terminal and use Send suggested to approve the blocked "
+            "reply, Reply with an alternative, or Resolve to dismiss."
+        )
+    return (
+        f"{base} Review the terminal and handle manually, send an alternative via Reply, "
+        "or Resolve this decision."
+    )

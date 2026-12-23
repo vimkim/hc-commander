@@ -24,7 +24,7 @@ from hc_commander.domain.models import (
     resolve_wait_state,
     to_jsonable,
 )
-from hc_commander.domain.policy import evaluate_guards
+from hc_commander.domain.policy import evaluate_guards, format_guard_recommendation
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.builtins import resolve_interactive_launcher
 from hc_commander.runtime.trust import (
@@ -608,13 +608,19 @@ def send_target(
             detail={"reason": guard.reason},
         )
         if guard.verdict == "escalate":
+            guarded_reply = text.strip()
             repo.upsert_decision(
                 dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
                 terminal_key=target.terminal_key,
                 group_key=target.group,
                 category="policy",
                 summary=guard.reason,
-                detail={"rule_id": guard.rule_id, "actor": actor},
+                recommendation=format_guard_recommendation(
+                    guard,
+                    has_reply_prompt=bool(guarded_reply),
+                ),
+                reply_prompt=guarded_reply,
+                detail={"rule_id": guard.rule_id, "verdict": guard.verdict, "actor": actor},
                 terminal_turn=target.turn,
                 terminal_status=target.effective_status,
                 reopen=True,

@@ -18,7 +18,7 @@ from hc_commander.domain.models import (
     TriageHint,
     to_jsonable,
 )
-from hc_commander.domain.policy import evaluate_guards
+from hc_commander.domain.policy import evaluate_guards, format_guard_recommendation
 from hc_commander.domain.state_machine import record_auto_outcome
 from hc_commander.domain.triage import (
     compute_handled_key,
@@ -72,6 +72,19 @@ DECIDE_RESPONSE_SCHEMA: dict[str, Any] = {
                     "summary": {"type": "string"},
                     "recommendation": {"type": "string"},
                     "reply_prompt": {"type": "string"},
+                    "suggested_replies": {
+                        "type": "array",
+                        "maxItems": 3,
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["label", "prompt"],
+                            "properties": {
+                                "label": {"type": "string"},
+                                "prompt": {"type": "string"},
+                            },
+                        },
+                    },
                     "next_step": {"type": "string"},
                     "category": {"type": "string"},
                     "wait_kind": {
@@ -93,6 +106,28 @@ DECIDE_RESPONSE_SCHEMA: dict[str, Any] = {
 }
 
 _VALID_ACTIONS = {"send", "wait_external", "escalate", "noop"}
+_MAX_SUGGESTED_REPLIES = 3
+_MAX_SUGGESTED_LABEL_CHARS = 80
+
+
+def _normalize_suggested_replies(raw: Any) -> list[dict[str, str]]:
+    """Validate and cap optional quick-reply choices from decider output."""
+    if not isinstance(raw, (list, tuple)):
+        return []
+    normalized: list[dict[str, str]] = []
+    seen_prompts: set[str] = set()
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        label = str(item.get("label", "")).strip()[:_MAX_SUGGESTED_LABEL_CHARS]
+        prompt = str(item.get("prompt", "")).strip()
+        if not label or not prompt or prompt in seen_prompts:
+            continue
+        seen_prompts.add(prompt)
+        normalized.append({"label": label, "prompt": prompt})
+        if len(normalized) >= _MAX_SUGGESTED_REPLIES:
+            break
+    return normalized
 
 
 def _signals_digest(facts: Mapping[str, Any]) -> str:
@@ -141,10 +176,17 @@ def build_decide_prompt(
         "- recommendation: concise guidance or recommended action for the HUMAN operator "
         "(what to inspect, trade-offs, manual steps). Never sent to the terminal.\n"
         "- reply_prompt: the EXACT verbatim message to type into the AGENT terminal. "
-        "Required for action='send'. For action='escalate', set reply_prompt ONLY when there "
-        "is a single concrete reply ready to send verbatim to the agent if the human approves; "
-        "otherwise set reply_prompt to ''. Never put instructions addressed to the human in "
-        "reply_prompt.\n"
+        "Required for action='send'. For action='escalate', whenever there is a concrete "
+        "recommended reply or default choice to send to the agent terminal (including when "
+        "Option A vs Option B is presented with a recommended default), you MUST populate "
+        "reply_prompt with that exact ready-to-send verbatim message. Reserve reply_prompt='' "
+        "ONLY for purely external/manual tasks where nothing should be sent to the terminal "
+        "yet, or for ambiguous choices with no recommended default. Never put instructions "
+        "addressed to the human in reply_prompt.\n"
+        "- suggested_replies: optional array of up to 3 discrete quick-reply choices "
+        '(each {"label": "...", "prompt": "..."}) for action=\'escalate\' when the '
+        "human faces genuine discrete alternatives (e.g. Option A vs Option B) that can be "
+        "sent verbatim to the agent in one click. Omit or use [] when not applicable.\n"
         "When action is wait_external, also provide wait_kind and a concise wait_label.\n"
         f"{lang_line}\n"
         "Return ONLY valid JSON matching the required schema.\n\n"
@@ -178,6 +220,7 @@ def parse_decide_response(raw: str) -> list[dict[str, Any]]:
                 "summary": item["verdict"].summary,
                 "recommendation": item["verdict"].recommendation,
                 "reply_prompt": item["verdict"].reply_prompt,
+                "suggested_replies": [],
                 "next_step": item["verdict"].next_step,
                 "category": item["verdict"].category,
                 "wait_kind": item["verdict"].wait_kind,
@@ -212,6 +255,7 @@ def parse_decide_response(raw: str) -> list[dict[str, Any]]:
                 "summary": summary,
                 "recommendation": str(entry.get("recommendation", "")),
                 "reply_prompt": str(entry.get("reply_prompt", "")),
+                "suggested_replies": _normalize_suggested_replies(entry.get("suggested_replies")),
                 "next_step": str(entry.get("next_step", "")),
                 "category": str(entry.get("category", "general")),
                 "wait_kind": str(entry.get("wait_kind", "")),
@@ -623,6 +667,8 @@ def _apply_auto_trust(
             group_key=target.group,
             category="policy",
             summary=f"{triage_item['summary']} (blocked: {guard.reason})",
+            recommendation=format_guard_recommendation(guard, has_reply_prompt=False),
+            reply_prompt="",
             detail={"rule_id": guard.rule_id, "verdict": guard.verdict},
             terminal_turn=target.turn,
             terminal_status=target.effective_status,
@@ -1167,14 +1213,22 @@ def run_decide_cycle(
                     handled_key=hkey,
                     triage=item,
                 )
+                guarded_reply = reply_text if guard.verdict == "escalate" else ""
+                item_rec = str(item.get("recommendation", "")).strip()
                 dec = repo.upsert_decision(
                     dedupe_key=f"auto-guard:{guard.rule_id}:{tkey}",
                     terminal_key=tkey,
                     group_key=target.group,
                     category="policy",
                     summary=f"{item['summary']} (blocked: {guard.reason})",
-                    recommendation=item.get("recommendation", ""),
-                    reply_prompt=reply_text if guard.verdict == "escalate" else "",
+                    recommendation=(
+                        item_rec
+                        or format_guard_recommendation(
+                            guard,
+                            has_reply_prompt=bool(guarded_reply),
+                        )
+                    ),
+                    reply_prompt=guarded_reply,
                     detail={"rule_id": guard.rule_id, "verdict": guard.verdict},
                     terminal_turn=target.turn,
                     terminal_status=target.effective_status,
@@ -1348,6 +1402,10 @@ def run_decide_cycle(
                 handled_key=hkey,
                 triage=item,
             )
+            esc_detail: dict[str, Any] = {"next_step": item.get("next_step", "")}
+            suggested = _normalize_suggested_replies(item.get("suggested_replies"))
+            if suggested:
+                esc_detail["suggested_replies"] = suggested
             dec = repo.upsert_decision(
                 dedupe_key=f"escalate:{tkey}:{hkey or ''}",
                 terminal_key=tkey,
@@ -1356,7 +1414,7 @@ def run_decide_cycle(
                 summary=item["summary"],
                 recommendation=item.get("recommendation", ""),
                 reply_prompt=str(item.get("reply_prompt", "")).strip(),
-                detail={"next_step": item.get("next_step", "")},
+                detail=esc_detail,
                 terminal_turn=target.turn,
                 terminal_status=target.effective_status,
                 reopen=True,

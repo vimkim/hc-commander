@@ -23,7 +23,7 @@ _VISIBLE_STATE_QUERIES = (
     "SELECT terminal_key, paused, pause_reason, breaker_tripped, consecutive_auto, triage_json,"
     " wait_state_json, wait_since"
     " FROM terminal_state ORDER BY terminal_key",
-    "SELECT id, status, summary, recommendation, reply_prompt, resolution_note"
+    "SELECT id, status, summary, recommendation, reply_prompt, detail_json, resolution_note"
     " FROM decisions ORDER BY id",
     "SELECT id, status, error FROM operator_commands ORDER BY id DESC LIMIT 200",
     "SELECT max(id) FROM audit_log",

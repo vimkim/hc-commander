@@ -1067,3 +1067,173 @@ def test_decider_separates_recommendation_and_reply_prompt(tmp_path: Path) -> No
         assert by_term["core1:t1"].reply_prompt == ""
         assert by_term["core1:t2"].recommendation == "Review plan.md then approve."
         assert by_term["core1:t2"].reply_prompt == "confirmed-issue-flow implement CBRD-1"
+
+
+def test_decider_prompt_suggested_replies_and_guard_metadata(tmp_path: Path) -> None:
+    from hc_commander.runtime.decider import (
+        DECIDE_RESPONSE_SCHEMA,
+        build_decide_prompt,
+        parse_decide_response,
+    )
+
+    # Schema exposes optional suggested_replies without adding it to required fields.
+    item_schema = DECIDE_RESPONSE_SCHEMA["properties"]["decisions"]["items"]
+    assert "suggested_replies" in item_schema["properties"]
+    assert "suggested_replies" not in item_schema["required"]
+
+    prompt = build_decide_prompt([{"terminal_key": "core1:t1"}], [])
+    assert "MUST populate reply_prompt" in prompt
+    assert "suggested_replies" in prompt
+    assert "Option A vs Option B" in prompt
+
+    # parse_decide_response validates, trims, deduplicates, and caps suggested_replies to 3.
+    parsed = parse_decide_response(
+        json.dumps(
+            {
+                "decisions": [
+                    {
+                        "terminal_key": "core1:t1",
+                        "action": "escalate",
+                        "summary": "Choose branch strategy",
+                        "recommendation": "Pick Option A for speed or Option B for clean history.",
+                        "reply_prompt": "",
+                        "suggested_replies": [
+                            {"label": "  Option A: Now  ", "prompt": "  proceed with option A  "},
+                            {"label": "Invalid empty prompt", "prompt": "   "},
+                            {"label": "", "prompt": "missing label"},
+                            {"label": "Dup prompt", "prompt": "proceed with option A"},
+                            {"label": "Option B: Wait", "prompt": "wait for upstream merge"},
+                            {"label": "Option C: Skip", "prompt": "skip this change"},
+                            {"label": "Option D: Overflow", "prompt": "should be capped"},
+                        ],
+                    },
+                    {
+                        "terminal_key": "core1:t2",
+                        "action": "escalate",
+                        "summary": "No quick choices provided",
+                    },
+                ]
+            }
+        )
+    )
+    assert parsed[0]["suggested_replies"] == [
+        {"label": "Option A: Now", "prompt": "proceed with option A"},
+        {"label": "Option B: Wait", "prompt": "wait for upstream merge"},
+        {"label": "Option C: Skip", "prompt": "skip this change"},
+    ]
+    assert parsed[1]["suggested_replies"] == []
+
+    cfg = CommanderConfig(core=CoreConfig(max_consecutive_auto=3))
+
+    # escalate stores validated suggested_replies in detail["suggested_replies"].
+    with StateRepo(tmp_path / "suggested.db") as repo:
+        run_decide_cycle(
+            _FakeClient([_target("t1"), _target("t2")]),
+            repo,
+            cfg,
+            PluginRegistry(),
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t1",
+                            "action": "escalate",
+                            "summary": "Pick approach A or B",
+                            "recommendation": "Option A is faster; Option B avoids rebasing.",
+                            "reply_prompt": "choose option A",
+                            "suggested_replies": [
+                                {"label": "Option A", "prompt": "choose option A"},
+                                {"label": "Option B", "prompt": "choose option B"},
+                            ],
+                        },
+                        {
+                            "terminal_key": "core1:t2",
+                            "action": "escalate",
+                            "summary": "Manual external check",
+                            "recommendation": "Inspect dashboard manually.",
+                            "reply_prompt": "",
+                        },
+                    ]
+                }
+            ),
+        )
+        by_term = {d.terminal_key: d for d in repo.list_decisions(status="open")}
+        d1_detail = json.loads(by_term["core1:t1"].detail_json)
+        assert d1_detail["suggested_replies"] == [
+            {"label": "Option A", "prompt": "choose option A"},
+            {"label": "Option B", "prompt": "choose option B"},
+        ]
+        d2_detail = json.loads(by_term["core1:t2"].detail_json)
+        assert "suggested_replies" not in d2_detail
+
+    # Guard escalate fills blank recommendation & preserves reply_prompt;
+    # guard deny fills recommendation & ALWAYS clears reply_prompt.
+    class _EscalateNoRecGuard:
+        guard_id = "test:esc_policy"
+
+        def evaluate_action(
+            self, target: Target, *, text: str, action: str, signals
+        ) -> GuardDecision:
+            return GuardDecision("escalate", self.guard_id, "explicit human approval required.")
+
+    class _DenyNoRecGuard:
+        guard_id = "test:deny_policy"
+
+        def evaluate_action(
+            self, target: Target, *, text: str, action: str, signals
+        ) -> GuardDecision:
+            return GuardDecision("deny", self.guard_id, "destructive command forbidden.")
+
+    reg_esc = PluginRegistry()
+    reg_esc.register_policy_guard(_EscalateNoRecGuard())
+    with StateRepo(tmp_path / "guard_esc.db") as repo:
+        run_decide_cycle(
+            _FakeClient([_target("t3")]),
+            repo,
+            cfg,
+            reg_esc,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t3",
+                            "action": "send",
+                            "summary": "Run merge command",
+                            "reply_prompt": "run merge now",
+                        }
+                    ]
+                }
+            ),
+        )
+        dec_esc = repo.list_decisions(status="open")[0]
+        assert dec_esc.reply_prompt == "run merge now"
+        assert "test:esc_policy" in dec_esc.recommendation
+        assert "explicit human approval required" in dec_esc.recommendation
+        assert "Send suggested" in dec_esc.recommendation
+
+    reg_deny = PluginRegistry()
+    reg_deny.register_policy_guard(_DenyNoRecGuard())
+    with StateRepo(tmp_path / "guard_deny.db") as repo:
+        run_decide_cycle(
+            _FakeClient([_target("t4")]),
+            repo,
+            cfg,
+            reg_deny,
+            llm_invoker=lambda _p: json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "terminal_key": "core1:t4",
+                            "action": "send",
+                            "summary": "Run destructive wipe",
+                            "reply_prompt": "rm -rf /tmp/data",
+                        }
+                    ]
+                }
+            ),
+        )
+        dec_deny = repo.list_decisions(status="open")[0]
+        assert dec_deny.reply_prompt == ""
+        assert "test:deny_policy" in dec_deny.recommendation
+        assert "destructive command forbidden" in dec_deny.recommendation
+        assert "cannot be sent automatically" in dec_deny.recommendation

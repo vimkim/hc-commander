@@ -689,7 +689,19 @@ def load_web_decisions(
         return {"decisions": []}
     try:
         filter_status = None if status == "all" else status
-        items = [to_jsonable(d) for d in repo.list_decisions(status=filter_status)]
+        items: list[dict[str, Any]] = []
+        for dec in repo.list_decisions(status=filter_status):
+            row = to_jsonable(dec)
+            parsed_detail: dict[str, Any] = {}
+            if dec.detail_json:
+                try:
+                    loaded = json.loads(dec.detail_json)
+                    if isinstance(loaded, dict):
+                        parsed_detail = loaded
+                except json.JSONDecodeError:
+                    parsed_detail = {}
+            row["detail"] = parsed_detail
+            items.append(row)
         return {"decisions": items}
     finally:
         repo.close()

@@ -1088,3 +1088,87 @@ def test_process_pending_commands_spawn_forwards_model_and_effort(
     assert captured[0]["effort"] == "xhigh"
     assert captured[0]["on_existing"] == "new"
     assert captured[0]["prompt"] == "/hcc-commander"
+
+
+def test_guarded_dispatch_and_keys_interrupt_escalation_metadata(tmp_path: Path) -> None:
+    import json as _json
+
+    class _VerdictGuard:
+        def __init__(self, verdict: str, rule_id: str, reason: str) -> None:
+            self.guard_id = rule_id
+            self._verdict = verdict
+            self._reason = reason
+
+        def evaluate_action(self, t: Target, *, text: str, action: str, signals) -> GuardDecision:
+            return GuardDecision(self._verdict, self.guard_id, self._reason)  # type: ignore[arg-type]
+
+    target = _target()
+
+    # Escalate on send populates recommendation and preserves reply_prompt;
+    # escalate on keys and interrupt populates recommendation with empty reply_prompt.
+    reg_esc = PluginRegistry()
+    reg_esc.register_policy_guard(
+        _VerdictGuard("escalate", "policy:need_approval", "Explicit human confirmation needed.")
+    )
+    with StateRepo(tmp_path / "esc_send.db") as repo:
+        repo.enqueue_command(
+            actor="web",
+            terminal_key=target.terminal_key,
+            expected_group=target.group,
+            action="send",
+            payload={"text": "  proceed with release  "},
+        )
+        results = process_pending_commands(_FakeClient(target), repo, CommanderConfig(), reg_esc)
+        assert results[0]["status"] == "failed"
+        decs = repo.list_decisions(status="open")
+        assert len(decs) == 1
+        assert decs[0].dedupe_key == f"guard:policy:need_approval:{target.terminal_key}"
+        assert decs[0].reply_prompt == "proceed with release"
+        assert "policy:need_approval" in decs[0].recommendation
+        assert "Explicit human confirmation needed" in decs[0].recommendation
+        assert _json.loads(decs[0].detail_json)["verdict"] == "escalate"
+
+    with StateRepo(tmp_path / "esc_keys.db") as repo:
+        repo.enqueue_command(
+            actor="web",
+            terminal_key=target.terminal_key,
+            expected_group=target.group,
+            action="keys",
+            payload={"keys": ["Enter"]},
+        )
+        process_pending_commands(_FakeClient(target), repo, CommanderConfig(), reg_esc)
+        decs = repo.list_decisions(status="open")
+        assert len(decs) == 1
+        assert decs[0].reply_prompt == ""
+        assert "policy:need_approval" in decs[0].recommendation
+
+    with StateRepo(tmp_path / "esc_int.db") as repo:
+        repo.enqueue_command(
+            actor="web",
+            terminal_key=target.terminal_key,
+            expected_group=target.group,
+            action="interrupt",
+            payload={},
+        )
+        process_pending_commands(_FakeClient(target), repo, CommanderConfig(), reg_esc)
+        decs = repo.list_decisions(status="open")
+        assert len(decs) == 1
+        assert decs[0].reply_prompt == ""
+        assert "policy:need_approval" in decs[0].recommendation
+
+    # Deny on send must never create a decision with reply_prompt.
+    reg_deny = PluginRegistry()
+    reg_deny.register_policy_guard(
+        _VerdictGuard("deny", "policy:hard_deny", "Hard blocked by policy.")
+    )
+    with StateRepo(tmp_path / "deny_send.db") as repo:
+        repo.enqueue_command(
+            actor="web",
+            terminal_key=target.terminal_key,
+            expected_group=target.group,
+            action="send",
+            payload={"text": "dangerous command"},
+        )
+        results = process_pending_commands(_FakeClient(target), repo, CommanderConfig(), reg_deny)
+        assert results[0]["status"] == "failed"
+        assert repo.list_decisions(status="open") == []

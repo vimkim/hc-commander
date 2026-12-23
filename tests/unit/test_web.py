@@ -3397,3 +3397,373 @@ console.log('ACTION_HERO_UX_JS_OK');
     proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"node test failed: {proc.stderr}\n{proc.stdout}"
     assert "ACTION_HERO_UX_JS_OK" in proc.stdout
+
+
+def test_web_decisions_detail_suggested_replies_and_act_dispatch(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    with StateRepo(state_dir / "state.db") as repo:
+        dec_multi = repo.upsert_decision(
+            dedupe_key="multi:choice",
+            terminal_key="core1:t1",
+            group_key="grp",
+            category="scope",
+            summary="Choose implementation strategy",
+            recommendation="Pick Option A to ship quickly or Option B to wait.",
+            reply_prompt="",
+            detail={
+                "next_step": "Choose an option",
+                "suggested_replies": [
+                    {"label": "Option A", "prompt": "implement option A now"},
+                    {"label": "Option B", "prompt": "wait for upstream PR"},
+                ],
+            },
+        )
+        dec_default = repo.upsert_decision(
+            dedupe_key="single:default",
+            terminal_key="core1:t2",
+            group_key="grp",
+            category="approval",
+            summary="Proceed with default",
+            recommendation="Recommended to proceed.",
+            reply_prompt="proceed with default",
+        )
+
+    server = create_server(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    token = tok_path.read_text(encoding="utf-8").strip()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+
+        # GET /api/decisions exposes parsed detail dict alongside detail_json.
+        with urllib.request.urlopen(f"{base}/api/decisions?status=open", timeout=5) as resp:
+            body = json.loads(resp.read().decode())
+        by_id = {d["id"]: d for d in body["decisions"]}
+        assert by_id[dec_multi.id]["detail"]["suggested_replies"] == [
+            {"label": "Option A", "prompt": "implement option A now"},
+            {"label": "Option B", "prompt": "wait for upstream PR"},
+        ]
+        assert by_id[dec_default.id]["detail"] == {}
+
+        # accept_recommended with empty reply_prompt & empty message still fails NO_REPLY_PROMPT.
+        req_empty = urllib.request.Request(
+            f"{base}/api/decisions/{dec_multi.id}/act",
+            data=json.dumps({"action": "accept_recommended"}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(req_empty, timeout=5)
+        assert exc_info.value.code == 400
+        assert json.loads(exc_info.value.read().decode())["error"]["code"] == "NO_REPLY_PROMPT"
+
+        # custom_reply with chosen suggested_replies prompt succeeds and queues decision_reply.
+        req_choice = urllib.request.Request(
+            f"{base}/api/decisions/{dec_multi.id}/act",
+            data=json.dumps(
+                {"action": "custom_reply", "message": "implement option A now"}
+            ).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_choice, timeout=5) as resp:
+            res_choice = json.loads(resp.read().decode())
+        assert res_choice["ok"] is True
+
+        # accept_recommended with explicit message override also succeeds.
+        req_override = urllib.request.Request(
+            f"{base}/api/decisions/{dec_multi.id}/act",
+            data=json.dumps(
+                {"action": "accept_recommended", "message": "wait for upstream PR"}
+            ).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_override, timeout=5) as resp:
+            res_override = json.loads(resp.read().decode())
+        assert res_override["ok"] is True
+
+        with StateRepo(state_dir / "state.db", readonly=True) as ro:
+            cmds = {c.id: c for c in ro.list_commands(status="pending")}
+        c1 = cmds[res_choice["command_id"]]
+        assert c1.action == "decision_reply"
+        assert json.loads(c1.payload_json)["text"] == "implement option A now"
+        c2 = cmds[res_override["command_id"]]
+        assert c2.action == "decision_accept"
+        assert json.loads(c2.payload_json)["text"] == "wait for upstream PR"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_index_html_send_suggested_extra_urgent_quick_choices_and_manual_cue() -> None:
+    import shutil
+    import subprocess
+
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    assert "—" not in index_html
+    for marker in (
+        "TIP_SEND_SUGGESTED_TERM",
+        "TIP_QUICK_REPLY",
+        "TIP_MANUAL_ACTION",
+        "function parseDecisionDetail(",
+        "function getSuggestedReplies(",
+        "function renderSuggestedRepliesBar(",
+        "data-hero-term-accept=",
+        "[data-hero-quick-reply]",
+        "[data-dec-quick-reply]",
+        "manual-action-pill",
+        ">Manual action</span>",
+    ):
+        assert marker in index_html, f"missing marker: {marker}"
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not available for JS unit verification")
+
+    start = index_html.index("/* ---- Action link extraction and workspace search helpers ---- */")
+    end = index_html.index("function matchesTerminalFilter(")
+    snippet = index_html[start:end]
+
+    harness = (
+        """
+const assert = require('assert');
+function esc(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function basename(p) { return String(p || '').split('/').pop() || ''; }
+function formatRelTime() { return '1m ago'; }
+function stateClass(s) { return 'state-' + s; }
+function stripCorePrefix(k) { return String(k || '').split(':').pop(); }
+function buildServerPendingMap() { return new Map(); }
+function getPendingState() { return null; }
+function renderQueuedControls() { return ''; }
+function renderInlineError() { return ''; }
+function wireInlineQueueActions() {}
+function showToast() {}
+function openScreen() {}
+function saveActionHeroCollapsed() {}
+function switchMainView() {}
+const TIP_OPEN_TERMINAL = 'open';
+const TIP_TERMINAL_CLOSED = 'closed';
+const TIP_SEND_SUGGESTED = 'send dec';
+const TIP_SEND_SUGGESTED_TERM = 'send term';
+const TIP_QUICK_REPLY = 'quick reply';
+const TIP_MANUAL_ACTION = 'manual action tip';
+const TIP_REPLY_DECISION = 'reply dec';
+const TIP_RESOLVE_DECISION = 'resolve dec';
+const TIP_RESUME_AUTO = 'resume';
+
+let authenticated = true;
+let activeMainView = 'overview';
+let actionHeroCollapsed = false;
+let terminalQuery = '';
+let selectedTerminalKey = null;
+let activeHeroReplyKey = null;
+let activeReplyDecisionId = null;
+const heroReplyDrafts = {};
+const replyDrafts = {};
+
+const latestTerminals = [
+  {
+    terminal_key: 'c1:t1', address: 't1', group: 'grp-a',
+    attention_state: 'needs_decision', effective_status: 'done',
+    paused: true, pause_reason: 'escalate'
+  },
+  {
+    terminal_key: 'c1:t2', address: 't2', group: 'grp-b',
+    attention_state: 'needs_decision', effective_status: 'done',
+    paused: true, pause_reason: 'escalate'
+  },
+  {
+    terminal_key: 'c1:t3', address: 't3', group: 'grp-extra',
+    attention_state: 'needs_decision', effective_status: 'blocked',
+    paused: true, pause_reason: 'escalate',
+    triage: {
+      summary: 'Waiting on confirmation',
+      recommendation: 'Approve to continue.',
+      reply_prompt: 'continue phase 2'
+    }
+  },
+  {
+    terminal_key: 'c1:t4', address: 't4', group: 'grp-manual',
+    attention_state: 'needs_decision', effective_status: 'blocked',
+    paused: false, pause_reason: '',
+    triage: {
+      summary: 'Needs manual check',
+      recommendation: 'Inspect logs.',
+      reply_prompt: ''
+    }
+  }
+];
+const latestDecisions = [
+  {
+    id: 101, status: 'open', terminal_key: 'c1:t1', group_key: 'grp-a',
+    category: 'scope', summary: 'Pick A or B', recommendation: 'Choose A or B.',
+    reply_prompt: '',
+    detail: { suggested_replies: [
+      { label: 'Option A', prompt: 'run option A' },
+      { label: 'Option B', prompt: 'run option B' }
+    ] },
+    created_at: '2026-12-23T00:00:00Z'
+  },
+  {
+    id: 102, status: 'open', terminal_key: 'c1:t2', group_key: 'grp-b',
+    category: 'policy', summary: 'Manual check required',
+    recommendation: 'Check externally.', reply_prompt: '',
+    detail: {},
+    created_at: '2026-12-23T00:00:00Z'
+  }
+];
+
+function terminalDisplayMeta(tkey) {
+  const found = latestTerminals.find(t => t.terminal_key === tkey);
+  return found
+    ? { live: true, short: found.address, sub: found.group, terminal: found }
+    : { live: false, short: tkey, sub: '', terminal: null };
+}
+
+const dispatched = [];
+function postJson(url, payload) {
+  dispatched.push({ url, payload });
+  return Promise.resolve({ ok: true, command_id: 1 });
+}
+function startScopedCommand(scopeKey, pendingLabel, toastLabel, fn) {
+  dispatched.push({ scope: scopeKey, pendingLabel, toastLabel });
+  return fn();
+}
+
+function makeFakeEl(initialHtml) {
+  let html = initialHtml || '';
+  let cachedButtons = [];
+  function parseButtons(src) {
+    const out = [];
+    const re = /<button[^>]*>/g;
+    let match;
+    while ((match = re.exec(src)) !== null) {
+      const tag = match[0];
+      const attrs = {};
+      const attrRe = /([a-z0-9-]+)="([^"]*)"/gi;
+      let am;
+      while ((am = attrRe.exec(tag)) !== null) {
+        attrs[am[1]] = am[2]
+          .replace(/&quot;/g, '"')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>');
+      }
+      const handlers = {};
+      out.push({
+        attrs,
+        getAttribute(k) { return attrs[k] != null ? attrs[k] : null; },
+        addEventListener(ev, fn) { handlers[ev] = fn; },
+        click() { if (handlers.click) handlers.click(); }
+      });
+    }
+    return out;
+  }
+  const el = {
+    style: {},
+    textContent: '',
+    className: '',
+    value: 'open',
+    classList: { add() {}, remove() {}, toggle() {} },
+    get innerHTML() { return html; },
+    set innerHTML(v) { html = String(v); cachedButtons = parseButtons(html); },
+    querySelectorAll(sel) {
+      const m = sel.match(/^\\[([a-z0-9-]+)\\]$/i);
+      if (!m) return [];
+      const attr = m[1];
+      return cachedButtons.filter(b => Object.prototype.hasOwnProperty.call(b.attrs, attr));
+    },
+    querySelector() { return null; }
+  };
+  return el;
+}
+
+const heroEl = makeFakeEl();
+const decBodyEl = makeFakeEl();
+const decEmptyEl = makeFakeEl();
+const decCountPill = makeFakeEl();
+const decFilterEl = makeFakeEl();
+function replaceHtml(el, html) { el.innerHTML = html; return true; }
+const document = {
+  title: '',
+  getElementById(id) {
+    return {
+      'action-hero': heroEl,
+      'decisions-body': decBodyEl,
+      'decisions-empty': decEmptyEl,
+      'decisions-count-pill': decCountPill,
+      'decision-filter': decFilterEl
+    }[id] || null;
+  }
+};
+"""
+        + snippet
+        + """
+renderActionHero();
+renderDecisions();
+
+// 1. extraUrgentTerms with triage.reply_prompt renders Send suggested and sends.
+assert(
+  heroEl.innerHTML.includes('data-hero-term-accept="c1:t3"'),
+  'extra urgent Send suggested missing'
+);
+assert(heroEl.innerHTML.includes('>Send suggested</button>'), 'Send suggested label missing');
+const termAcceptBtns = heroEl.querySelectorAll('[data-hero-term-accept]');
+assert.strictEqual(termAcceptBtns.length, 1);
+termAcceptBtns[0].click();
+assert(dispatched.some(d => d.scope === 'term:c1:t3'));
+assert(dispatched.some(d => (
+  d.url === '/api/terminals/c1%3At3/send'
+  && d.payload.text === 'continue phase 2'
+  && d.payload.expected_group === 'grp-extra'
+)));
+
+// 2. suggested_replies quick choices render in Hero + Decisions and send custom_reply.
+const heroQuickBtns = heroEl.querySelectorAll('[data-hero-quick-reply]');
+const decQuickBtns = decBodyEl.querySelectorAll('[data-dec-quick-reply]');
+assert.strictEqual(heroQuickBtns.length, 2);
+assert.strictEqual(decQuickBtns.length, 2);
+heroQuickBtns[1].click();
+assert(dispatched.some(d => d.scope === 'dec:101'));
+assert(dispatched.some(d => (
+  d.url === '/api/decisions/101/act'
+  && d.payload.action === 'custom_reply'
+  && d.payload.message === 'run option B'
+)));
+decQuickBtns[0].click();
+assert(dispatched.some(d => (
+  d.url === '/api/decisions/101/act'
+  && d.payload.action === 'custom_reply'
+  && d.payload.message === 'run option A'
+)));
+
+// 3. Manual action pill appears only when neither reply_prompt nor suggested_replies exists.
+const heroManualCount = (heroEl.innerHTML.match(/manual-action-pill/g) || []).length;
+const decManualCount = (decBodyEl.innerHTML.match(/manual-action-pill/g) || []).length;
+assert.strictEqual(heroManualCount, 2, 'expected 2 pills in hero, got ' + heroManualCount);
+assert.strictEqual(decManualCount, 1, 'expected 1 pill in decisions, got ' + decManualCount);
+console.log('SEND_SUGGESTED_UI_OK');
+"""
+    )
+    proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"node test failed: {proc.stderr}\n{proc.stdout}"
+    assert "SEND_SUGGESTED_UI_OK" in proc.stdout

@@ -15,6 +15,7 @@ from hc_commander.domain.models import (
     AgentStatus,
     CapacityResult,
     CommanderError,
+    GuardDecision,
     LaunchPlan,
     Target,
 )
@@ -636,3 +637,80 @@ def test_close_target_auto_dismisses_open_decisions(tmp_path: Path) -> None:
         ]
         assert len(dismiss_audits) == 1
         assert dismiss_audits[0]["detail"]["decision_id"] == d_closed.id
+
+
+def test_send_target_guard_escalation_metadata_and_deny_safety(tmp_path: Path) -> None:
+    target = Target(
+        core_id="core1",
+        address="t10",
+        name="worker-10",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.role": "worker"},
+        status=AgentStatus(state="done"),
+        reported=True,
+        turn=4,
+    )
+
+    class _FakeSendClient:
+        core_id = "core1"
+
+        def get_terminal(self, terminal: str) -> Target:
+            return target
+
+        def send_terminal(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            raise AssertionError("blocked send must not reach herdr-core")
+
+    class _VerdictGuard:
+        def __init__(self, verdict: str, rule_id: str, reason: str) -> None:
+            self.guard_id = rule_id
+            self._verdict = verdict
+            self._reason = reason
+
+        def evaluate_action(self, t: Target, *, text: str, action: str, signals) -> GuardDecision:
+            return GuardDecision(self._verdict, self.guard_id, self._reason)  # type: ignore[arg-type]
+
+    # Escalate preserves guarded text as reply_prompt and populates non-blank recommendation.
+    reg_esc = PluginRegistry()
+    reg_esc.register_policy_guard(
+        _VerdictGuard("escalate", "policy:confirm_merge", "Merge requires explicit confirmation.")
+    )
+    with StateRepo(tmp_path / "esc.db") as repo:
+        with pytest.raises(CommanderError) as exc_esc:
+            send_target(
+                _FakeSendClient(),
+                repo,
+                CommanderConfig(),
+                reg_esc,
+                terminal="t10",
+                text="  /merge 123  ",
+                actor="user",
+            )
+        assert exc_esc.value.code == "POLICY_BLOCKED"
+        decs = repo.list_decisions(status="open")
+        assert len(decs) == 1
+        assert decs[0].dedupe_key == "guard:policy:confirm_merge:core1:t10"
+        assert decs[0].summary == "Merge requires explicit confirmation."
+        assert "policy:confirm_merge" in decs[0].recommendation
+        assert "Merge requires explicit confirmation" in decs[0].recommendation
+        assert decs[0].reply_prompt == "/merge 123"
+        assert json.loads(decs[0].detail_json)["verdict"] == "escalate"
+
+    # Deny raises POLICY_BLOCKED and never creates a decision with a 1-click reply_prompt.
+    reg_deny = PluginRegistry()
+    reg_deny.register_policy_guard(
+        _VerdictGuard("deny", "policy:forbid_rm", "Destructive delete is forbidden.")
+    )
+    with StateRepo(tmp_path / "deny.db") as repo:
+        with pytest.raises(CommanderError) as exc_deny:
+            send_target(
+                _FakeSendClient(),
+                repo,
+                CommanderConfig(),
+                reg_deny,
+                terminal="t10",
+                text="rm -rf /",
+                actor="user",
+            )
+        assert exc_deny.value.code == "POLICY_BLOCKED"
+        assert repo.list_decisions(status="open") == []
