@@ -452,32 +452,33 @@
       if (part.kind === "thinking") {
         const det = el("details", "sr-details sr-thinking");
         const key = part.id || ("thinking:" + (part.summary || ""));
-        if (openDetails.get(key)) det.open = true;
+        let bodyBuilt = false;
+        function ensureBody() {
+          if (bodyBuilt) return;
+          bodyBuilt = true;
+          const body = el("div", "sr-details-body");
+          body.appendChild(el("pre", "sr-thinking-text", part.text || ""));
+          det.appendChild(body);
+        }
+        if (openDetails.get(key)) {
+          det.open = true;
+          ensureBody();
+        }
         det.addEventListener("toggle", function () {
           openDetails.set(key, det.open);
+          if (det.open) ensureBody();
         });
         det.appendChild(el("summary", "", part.summary || "Thinking"));
-        const body = el("div", "sr-details-body");
-        body.appendChild(el("pre", "sr-thinking-text", part.text || ""));
-        det.appendChild(body);
         return det;
       }
       if (part.kind === "tool") {
         const det = el("details", "sr-details sr-tool");
         const key = part.id || ("tool:" + (part.name || "") + ":" + (part.summary || ""));
-        if (openDetails.get(key)) det.open = true;
-        det.addEventListener("toggle", function () {
-          openDetails.set(key, det.open);
-        });
-        const sum = document.createElement("summary");
-        const dotCls = "sr-tool-dot" + (part.error ? " is-error" : (part.state === "pending" ? " is-pending" : ""));
-        sum.appendChild(el("span", dotCls));
-        sum.appendChild(el("span", "sr-tool-name", part.name || "tool"));
-        sum.appendChild(el("span", "sr-tool-summary", part.summary || ""));
-        det.appendChild(sum);
-
         const hasDetail = Boolean(part.diff || part.input_text || part.output_text);
-        if (hasDetail) {
+        let bodyBuilt = false;
+        function ensureBody() {
+          if (bodyBuilt || !hasDetail) return;
+          bodyBuilt = true;
           const body = el("div", "sr-details-body");
           if (part.diff) {
             body.appendChild(el("div", "sr-io-label", "Diff"));
@@ -493,6 +494,20 @@
           }
           det.appendChild(body);
         }
+        const sum = document.createElement("summary");
+        const dotCls = "sr-tool-dot" + (part.error ? " is-error" : (part.state === "pending" ? " is-pending" : ""));
+        sum.appendChild(el("span", dotCls));
+        sum.appendChild(el("span", "sr-tool-name", part.name || "tool"));
+        sum.appendChild(el("span", "sr-tool-summary", part.summary || ""));
+        det.appendChild(sum);
+        if (openDetails.get(key)) {
+          det.open = true;
+          ensureBody();
+        }
+        det.addEventListener("toggle", function () {
+          openDetails.set(key, det.open);
+          if (det.open) ensureBody();
+        });
         return det;
       }
       return el("div", "", part.text || "");

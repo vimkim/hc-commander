@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import http.cookiejar
 import json
 import stat
@@ -1905,7 +1906,8 @@ def test_load_web_terminal_screen_render_modes(monkeypatch: pytest.MonkeyPatch) 
         cols=120,
         rows=40,
     )
-    sample_screen = "❯ Inspect\n\n● Answer\nProceed? [y/N]"
+    screen_state = {"text": "❯ Inspect\n\n● Answer\nProceed? [y/N]"}
+    read_calls: list[int] = []
 
     class _FakeClient:
         core_id = "c1"
@@ -1923,16 +1925,24 @@ def test_load_web_terminal_screen_render_modes(monkeypatch: pytest.MonkeyPatch) 
             return fake_target
 
         def read_terminal(self, _addr: str, *, lines: int = 0) -> dict[str, object]:
-            return {"text": sample_screen, "complete": True, "how": "screen", "why": None}
+            read_calls.append(lines)
+            return {
+                "text": screen_state["text"],
+                "complete": True,
+                "how": "screen",
+                "why": None,
+            }
 
     monkeypatch.setattr(web_snapshot, "HcClient", _FakeClient)
 
     raw_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="raw")
     assert "view" not in raw_payload
+    assert read_calls[-1] == 120
 
     screen_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="screen")
     assert screen_payload["view"]["source"] == "screen"
     assert screen_payload["view"]["prompt"]["kind"] == "approval"
+    assert read_calls[-1] == 120
 
     transcript_view = with_revision(
         ScreenView(
@@ -1953,8 +1963,24 @@ def test_load_web_terminal_screen_render_modes(monkeypatch: pytest.MonkeyPatch) 
         lambda _target, max_turns=80: (transcript_view, None),
     )
     auto_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="auto")
+    assert read_calls[-1] == 0
+    assert auto_payload["lines"] == 0
     assert auto_payload["view"]["source"] == "transcript"
     assert auto_payload["view"]["prompt"]["kind"] == "approval"
+    assert isinstance(auto_payload.get("etag"), str) and auto_payload["etag"]
+
+    not_mod = web_snapshot.load_web_terminal_screen(
+        "c1:t1", render="auto", if_none_match=auto_payload["etag"]
+    )
+    assert not_mod == {"ok": True, "not_modified": True, "etag": auto_payload["etag"]}
+
+    screen_state["text"] = "❯ Inspect\n\n● Answer\nAllow edit? [y/N]"
+    changed_payload = web_snapshot.load_web_terminal_screen(
+        "c1:t1", render="auto", if_none_match=auto_payload["etag"]
+    )
+    assert "not_modified" not in changed_payload
+    assert changed_payload["etag"] != auto_payload["etag"]
+    assert changed_payload["view"]["prompt"]["title"] == "Allow edit? [y/N]"
 
     monkeypatch.setattr(
         web_snapshot,
@@ -1962,6 +1988,8 @@ def test_load_web_terminal_screen_render_modes(monkeypatch: pytest.MonkeyPatch) 
         lambda _target, max_turns=80: (None, "claude_session_file_missing"),
     )
     fallback_payload = web_snapshot.load_web_terminal_screen("c1:t1", render="auto")
+    assert read_calls[-1] == 120
+    assert fallback_payload["lines"] == 120
     assert fallback_payload["view"]["source"] == "screen"
     assert fallback_payload["view"]["fallback_reason"] == "claude_session_file_missing"
 
@@ -2279,3 +2307,116 @@ def test_index_html_cute_agent_state_animations() -> None:
         "state-review-wait",
     ):
         assert marker in index_html
+
+
+def test_web_screen_http_etag_304_and_gzip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hc_commander.domain.models import AgentStatus, ForegroundInfo
+    from hc_commander.domain.screen_blocks import RenderPart, RenderTurn, ScreenView, with_revision
+
+    state_dir = tmp_path / "state"
+    tok_path = tmp_path / "web-token"
+    encoded_key = quote("c1:t1", safe="")
+    fake_target = Target(
+        core_id="c1",
+        address="t1",
+        name=None,
+        state="live",
+        cwd="/tmp/repo",
+        labels={},
+        status=AgentStatus(state="idle", app="claude-code"),
+        foreground=ForegroundInfo(pid=100, name="claude", argv=("claude",), cwd="/tmp/repo"),
+        cols=120,
+        rows=40,
+    )
+    long_text = "Detailed output " * 120
+    transcript_view = with_revision(
+        ScreenView(
+            source="transcript",
+            agent="claude",
+            turns=(
+                RenderTurn(
+                    id="turn-0",
+                    role="assistant",
+                    parts=(RenderPart(kind="markdown", text=long_text),),
+                ),
+            ),
+        )
+    )
+
+    class _FakeClient:
+        core_id = "c1"
+
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> _FakeClient:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def get_terminal(self, _addr: str) -> Target:
+            return fake_target
+
+        def read_terminal(self, _addr: str, *, lines: int = 0) -> dict[str, object]:
+            return {"text": "❯ ", "complete": True, "how": "screen", "why": None}
+
+    monkeypatch.setattr(web_snapshot, "HcClient", _FakeClient)
+    monkeypatch.setattr(
+        web_snapshot,
+        "load_terminal_transcript",
+        lambda _target, max_turns=80: (transcript_view, None),
+    )
+
+    server = create_server(
+        CommanderConfig(),
+        PluginRegistry(),
+        host="127.0.0.1",
+        port=0,
+        socket_path=str(tmp_path / "missing.sock"),
+        state_dir=state_dir,
+        token_path=tok_path,
+    )
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{port}/api/terminals/{encoded_key}/screen?lines=120&render=auto"
+
+        # 1. Compressed GET returns ETag, Content-Encoding: gzip, Vary, and strips internal "etag".
+        req_gz = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(req_gz, timeout=5) as resp:
+            assert resp.status == 200
+            etag = resp.headers.get("ETag")
+            assert etag
+            assert resp.headers.get("Content-Encoding") == "gzip"
+            assert "Accept-Encoding" in (resp.headers.get("Vary") or "")
+            raw_json = gzip.decompress(resp.read()).decode("utf-8")
+            data = json.loads(raw_json)
+            assert "etag" not in data
+            assert data["view"]["source"] == "transcript"
+
+        # 2. Conditional GET with matching ETag returns 304 Not Modified with empty body.
+        req_304 = urllib.request.Request(
+            url, headers={"Accept-Encoding": "gzip", "If-None-Match": etag}
+        )
+        try:
+            urllib.request.urlopen(req_304, timeout=5)
+            raise AssertionError("expected HTTP 304")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 304
+            assert exc.headers.get("ETag") == etag
+            assert exc.read() == b""
+
+        # 3. Accept-Encoding: gzip;q=0 returns uncompressed JSON.
+        req_plain = urllib.request.Request(url, headers={"Accept-Encoding": "gzip;q=0"})
+        with urllib.request.urlopen(req_plain, timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.headers.get("Content-Encoding") is None
+            plain_data = json.loads(resp.read().decode("utf-8"))
+            assert "etag" not in plain_data
+            assert plain_data["view"]["source"] == "transcript"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)

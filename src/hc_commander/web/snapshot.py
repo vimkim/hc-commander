@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -20,6 +21,7 @@ from hc_commander.domain.models import (
     to_jsonable,
 )
 from hc_commander.domain.screen_blocks import (
+    ScreenView,
     detect_screen_prompt,
     parse_screen_to_turns,
     with_revision,
@@ -522,6 +524,47 @@ def load_web_terminals(
     }
 
 
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """Return True if any ETag token in If-None-Match matches the current strong ETag."""
+    if not if_none_match:
+        return False
+    for raw_token in if_none_match.split(","):
+        token = raw_token.strip()
+        if not token:
+            continue
+        if token == "*":
+            return True
+        if token.startswith("W/"):
+            token = token[2:].strip()
+        if token == etag:
+            return True
+    return False
+
+
+def _compute_screen_etag(
+    render_mode: str,
+    target: Target,
+    read_res: Mapping[str, Any],
+    text: str,
+    view: ScreenView | None,
+) -> str:
+    """Compute a strong ETag covering terminal metadata, read status, and rendered view/text."""
+    parts = [
+        render_mode,
+        target.state,
+        target.effective_status,
+        target.group or "",
+        target.cwd,
+        bool(read_res.get("complete", True)),
+        str(read_res.get("how", "screen")),
+        read_res.get("why"),
+        view.revision if view is not None else text,
+    ]
+    raw = json.dumps(parts, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()[:20]
+    return f'"{digest}"'
+
+
 def load_web_terminal_screen(
     terminal_key: str,
     *,
@@ -530,6 +573,7 @@ def load_web_terminal_screen(
     lines: int = 120,
     render: str = "raw",
     max_turns: int = 80,
+    if_none_match: str | None = None,
 ) -> dict[str, Any]:
     clamped = max(0, min(int(lines), 1000))
     clamped_turns = max(10, min(int(max_turns), 200))
@@ -541,9 +585,50 @@ def load_web_terminal_screen(
             if not client.core_id or core_part == client.core_id:
                 addr = tail
         target = client.get_terminal(addr)
-        read_res = client.read_terminal(target.address, lines=clamped)
-        text = str(read_res.get("text", ""))
         app = target.status.app if target.status else ""
+        view: ScreenView | None = None
+
+        if render_mode == "auto":
+            view, reason = load_terminal_transcript(target, max_turns=clamped_turns)
+            if view is not None and view.turns:
+                # Native JSONL transcript replaces scrollback, so fetch only the live bottom screen
+                # to detect active prompts without triggering slow alternate-screen stitching.
+                read_lines = 0
+                read_res = client.read_terminal(target.address, lines=0)
+                text = str(read_res.get("text", ""))
+                prompt = detect_screen_prompt(text, app=app)
+                if prompt is not None:
+                    if view.revision:
+                        prompt_rev = hashlib.sha256(
+                            f"{view.revision}:{prompt.fingerprint}:{prompt.detail}".encode()
+                        ).hexdigest()[:16]
+                        view = replace(view, prompt=prompt, revision=prompt_rev)
+                    else:
+                        view = with_revision(replace(view, prompt=prompt))
+            else:
+                read_lines = clamped
+                read_res = client.read_terminal(target.address, lines=clamped)
+                text = str(read_res.get("text", ""))
+                view = parse_screen_to_turns(
+                    text,
+                    app=app,
+                    cols=target.cols,
+                    fallback_reason=reason,
+                )
+        elif render_mode == "screen":
+            read_lines = clamped
+            read_res = client.read_terminal(target.address, lines=clamped)
+            text = str(read_res.get("text", ""))
+            view = parse_screen_to_turns(text, app=app, cols=target.cols)
+        else:
+            read_lines = clamped
+            read_res = client.read_terminal(target.address, lines=clamped)
+            text = str(read_res.get("text", ""))
+
+        etag = _compute_screen_etag(render_mode, target, read_res, text, view)
+        if _etag_matches(if_none_match, etag):
+            return {"ok": True, "not_modified": True, "etag": etag}
+
         payload: dict[str, Any] = {
             "ok": True,
             "terminal_key": target.terminal_key,
@@ -560,24 +645,10 @@ def load_web_terminal_screen(
             "complete": bool(read_res.get("complete", True)),
             "how": str(read_res.get("how", "screen")),
             "why": read_res.get("why"),
-            "lines": clamped,
+            "lines": read_lines,
+            "etag": etag,
         }
-        if render_mode == "auto":
-            view, reason = load_terminal_transcript(target, max_turns=clamped_turns)
-            if view is not None and view.turns:
-                prompt = detect_screen_prompt(text, app=app)
-                if prompt is not None:
-                    view = with_revision(replace(view, prompt=prompt))
-            else:
-                view = parse_screen_to_turns(
-                    text,
-                    app=app,
-                    cols=target.cols,
-                    fallback_reason=reason,
-                )
-            payload["view"] = to_jsonable(view)
-        elif render_mode == "screen":
-            view = parse_screen_to_turns(text, app=app, cols=target.cols)
+        if view is not None:
             payload["view"] = to_jsonable(view)
         return payload
 

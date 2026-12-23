@@ -3190,6 +3190,9 @@
       let closeModalTarget = null;
       let screenTimer = null;
       let screenRequest = null;
+      const SCREEN_CACHE_LIMIT = 12;
+      const screenCache = new Map();
+      let screenRenderedUrl = null;
       let screenReadFailed = false;
       let sendInFlight = false;
       let screenFollowBottom = true;
@@ -4623,6 +4626,47 @@
         screenRequest = null;
       }
 
+      function applyScreenPayload(data, fmt) {
+        if (screenReadFailed) setScreenFeedback("");
+        selectedTerminalGroup = data.group || null;
+        document.getElementById("screen-addr").textContent = data.address || stripCorePrefix(selectedTerminalKey);
+        document.getElementById("screen-group").textContent = data.group || "-";
+        setScreenStatus(data.effective_status || data.state);
+        document.getElementById("screen-cwd").textContent = data.cwd || "";
+        document.getElementById("screen-cwd").title = data.cwd || "";
+
+        const pre = document.getElementById("screen-pre");
+        const rich = document.getElementById("screen-rich");
+        const promptSlot = document.getElementById("screen-prompt-slot");
+        const text = data.text || "";
+        const metaParts = [];
+
+        if (fmt !== "raw" && data.view && screenRenderer) {
+          pre.style.display = "none";
+          rich.style.display = "flex";
+          screenRenderer.render(data.view, { authenticated: authenticated });
+          if (data.view.source === "transcript") {
+            metaParts.push("transcript" + (data.view.agent ? " · " + data.view.agent : ""));
+          } else {
+            metaParts.push("parsed screen" + (data.view.agent ? " · " + data.view.agent : ""));
+          }
+        } else {
+          rich.style.display = "none";
+          if (promptSlot) promptSlot.style.display = "none";
+          pre.style.display = "block";
+          metaParts.push(data.how || "screen");
+          if (pre.textContent !== text) {
+            const follow = screenFollowBottom;
+            pre.textContent = text;
+            if (follow) pre.scrollTop = pre.scrollHeight;
+          }
+        }
+        if (data.complete === false) {
+          metaParts.push("incomplete" + (data.why ? ": " + data.why : ""));
+        }
+        document.getElementById("screen-read-meta").textContent = "(" + metaParts.join(", ") + ")";
+      }
+
       async function loadScreen() {
         if (!selectedTerminalKey || screenMode !== "snapshot") return;
         const fmt = (screenRenderMode === "auto" || screenRenderMode === "screen" || screenRenderMode === "raw")
@@ -4633,6 +4677,11 @@
           "&render=" + encodeURIComponent(fmt);
         if (screenRequest && screenRequest.url === url) return;
         cancelScreenRequest();
+        const cached = screenCache.get(url);
+        if (cached && screenRenderedUrl !== url) {
+          applyScreenPayload(cached.data, fmt);
+          screenRenderedUrl = url;
+        }
         const request = { url: url, controller: new AbortController() };
         screenRequest = request;
         const fail = function (msg) {
@@ -4640,51 +4689,35 @@
           screenReadFailed = true;
         };
         try {
-          const res = await fetch(url, { signal: request.controller.signal });
+          const fetchOpts = { signal: request.controller.signal };
+          if (cached && cached.etag) {
+            fetchOpts.headers = { "If-None-Match": cached.etag };
+          }
+          const res = await fetch(url, fetchOpts);
+          if (screenRequest !== request) return;
+          if (res.status === 304) {
+            if (screenReadFailed) setScreenFeedback("");
+            if (cached && screenRenderedUrl !== url) {
+              applyScreenPayload(cached.data, fmt);
+              screenRenderedUrl = url;
+            }
+            return;
+          }
           const data = await res.json().catch(function () { return {}; });
           if (screenRequest !== request) return;
           if (!res.ok || !data.ok) {
             fail((data.error && data.error.message) || ("Screen read failed: " + res.status));
             return;
           }
-          if (screenReadFailed) setScreenFeedback("");
-          selectedTerminalGroup = data.group || null;
-          document.getElementById("screen-addr").textContent = data.address || stripCorePrefix(selectedTerminalKey);
-          document.getElementById("screen-group").textContent = data.group || "-";
-          setScreenStatus(data.effective_status || data.state);
-          document.getElementById("screen-cwd").textContent = data.cwd || "";
-          document.getElementById("screen-cwd").title = data.cwd || "";
-
-          const pre = document.getElementById("screen-pre");
-          const rich = document.getElementById("screen-rich");
-          const promptSlot = document.getElementById("screen-prompt-slot");
-          const text = data.text || "";
-          const metaParts = [];
-
-          if (fmt !== "raw" && data.view && screenRenderer) {
-            pre.style.display = "none";
-            rich.style.display = "flex";
-            screenRenderer.render(data.view, { authenticated: authenticated });
-            if (data.view.source === "transcript") {
-              metaParts.push("transcript" + (data.view.agent ? " · " + data.view.agent : ""));
-            } else {
-              metaParts.push("parsed screen" + (data.view.agent ? " · " + data.view.agent : ""));
-            }
-          } else {
-            rich.style.display = "none";
-            if (promptSlot) promptSlot.style.display = "none";
-            pre.style.display = "block";
-            metaParts.push(data.how || "screen");
-            if (pre.textContent !== text) {
-              const follow = screenFollowBottom;
-              pre.textContent = text;
-              if (follow) pre.scrollTop = pre.scrollHeight;
-            }
+          const etag = res.headers.get("ETag") || "";
+          screenCache.delete(url);
+          screenCache.set(url, { etag: etag, data: data });
+          if (screenCache.size > SCREEN_CACHE_LIMIT) {
+            const oldestKey = screenCache.keys().next().value;
+            if (oldestKey !== undefined) screenCache.delete(oldestKey);
           }
-          if (data.complete === false) {
-            metaParts.push("incomplete" + (data.why ? ": " + data.why : ""));
-          }
-          document.getElementById("screen-read-meta").textContent = "(" + metaParts.join(", ") + ")";
+          applyScreenPayload(data, fmt);
+          screenRenderedUrl = url;
         } catch (err) {
           if (screenRequest === request) fail("Screen read error: " + err);
         } finally {
@@ -4945,6 +4978,7 @@
         const resolvedGroup = group || (live && live.group) || "";
         selectedTerminalKey = terminalKey;
         selectedTerminalGroup = resolvedGroup || null;
+        screenRenderedUrl = null;
         closeCloseModal();
         screenFollowBottom = true;
         if (screenRenderer) screenRenderer.reset();
@@ -4971,6 +5005,7 @@
         screenMode = "snapshot";
         selectedTerminalKey = null;
         selectedTerminalGroup = null;
+        screenRenderedUrl = null;
         closeCloseModal();
         stopScreenTimer();
         document.getElementById("screen-panel").style.display = "none";

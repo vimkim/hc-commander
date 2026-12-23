@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import json
 import os
 import re
@@ -85,6 +86,14 @@ _TERMINAL_WS_RE = re.compile(r"^/api/terminals/([^/]+)/ws$")
 _COMMAND_CANCEL_RE = re.compile(r"^/api/commands/(\d+)/cancel$")
 _MAX_BODY_BYTES = 64 * 1024
 _MAX_PUT_BODY_BYTES = 12 * 1024 * 1024
+_GZIP_MIN_BYTES = 1024
+_COMPRESSIBLE_PREFIXES = (
+    "text/",
+    "application/javascript",
+    "application/json",
+    "application/manifest+json",
+    "image/svg+xml",
+)
 
 _STATIC_FILES: dict[str, tuple[str, str, str, dict[str, str]]] = {
     "/manifest.webmanifest": (
@@ -187,6 +196,46 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
+        def _accepts_gzip(self) -> bool:
+            raw = str(self.headers.get("Accept-Encoding") or "")
+            for item in raw.split(","):
+                parts = [p.strip() for p in item.split(";")]
+                if not parts or parts[0].lower() != "gzip":
+                    continue
+                q_val = 1.0
+                for param in parts[1:]:
+                    if param.lower().startswith("q="):
+                        try:
+                            q_val = float(param[2:].strip())
+                        except ValueError:
+                            q_val = 0.0
+                        break
+                if q_val > 0.0:
+                    return True
+            return False
+
+        def _maybe_compress(
+            self,
+            body: bytes,
+            content_type: str,
+            extra_headers: dict[str, str] | None = None,
+        ) -> tuple[bytes, dict[str, str]]:
+            headers = dict(extra_headers) if extra_headers else {}
+            if (
+                len(body) >= _GZIP_MIN_BYTES
+                and content_type.startswith(_COMPRESSIBLE_PREFIXES)
+                and self._accepts_gzip()
+            ):
+                body = gzip.compress(body, compresslevel=1)
+                headers["Content-Encoding"] = "gzip"
+                existing_vary = headers.get("Vary")
+                if existing_vary:
+                    if "accept-encoding" not in existing_vary.lower():
+                        headers["Vary"] = f"{existing_vary}, Accept-Encoding"
+                else:
+                    headers["Vary"] = "Accept-Encoding"
+            return body, headers
+
         def _send_json(
             self,
             status: int,
@@ -194,14 +243,15 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             *,
             extra_headers: dict[str, str] | None = None,
         ) -> None:
-            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            content_type = "application/json; charset=utf-8"
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            body, headers = self._maybe_compress(raw, content_type, extra_headers)
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            if extra_headers:
-                for k, v in extra_headers.items():
-                    self.send_header(k, v)
+            for k, v in headers.items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
@@ -212,23 +262,27 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             cache_control: str,
             extra_headers: dict[str, str] | None = None,
         ) -> None:
-            body = (_ASSETS_DIR / filename).read_bytes()
+            raw = (_ASSETS_DIR / filename).read_bytes()
+            body, headers = self._maybe_compress(raw, content_type, extra_headers)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache_control)
-            if extra_headers:
-                for k, v in extra_headers.items():
-                    self.send_header(k, v)
+            for k, v in headers.items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
         def _send_html(self, path: Path) -> None:
-            body = path.read_bytes()
+            content_type = "text/html; charset=utf-8"
+            raw = path.read_bytes()
+            body, headers = self._maybe_compress(raw, content_type)
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            for k, v in headers.items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
@@ -575,6 +629,9 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         screen_kwargs["render"] = render
                     if max_turns != 80:
                         screen_kwargs["max_turns"] = max_turns
+                    inm = (self.headers.get("If-None-Match") or "").strip()
+                    if inm:
+                        screen_kwargs["if_none_match"] = inm
                     payload = load_web_terminal_screen(tkey, **screen_kwargs)
                 except CommanderError as exc:
                     if exc.code == "HC_NOT_FOUND":
@@ -588,7 +645,20 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         {"ok": False, "error": {"code": exc.code, "message": exc.message}},
                     )
                     return
-                self._send_json(HTTPStatus.OK, payload)
+                etag = payload.pop("etag", None)
+                if payload.get("not_modified"):
+                    self.send_response(HTTPStatus.NOT_MODIFIED)
+                    self.send_header("Cache-Control", "no-store")
+                    if etag:
+                        self.send_header("ETag", str(etag))
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self._send_json(
+                    HTTPStatus.OK,
+                    payload,
+                    extra_headers={"ETag": str(etag)} if etag else None,
+                )
                 return
             if path == "/api/terminals":
                 self._send_json(
