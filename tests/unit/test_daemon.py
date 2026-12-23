@@ -1172,3 +1172,117 @@ def test_guarded_dispatch_and_keys_interrupt_escalation_metadata(tmp_path: Path)
         results = process_pending_commands(_FakeClient(target), repo, CommanderConfig(), reg_deny)
         assert results[0]["status"] == "failed"
         assert repo.list_decisions(status="open") == []
+
+
+def test_operator_direct_escalation_suppresses_recursive_decision_and_logs_provenance(
+    tmp_path: Path,
+) -> None:
+    class _EscalateOrAllowGuard:
+        guard_id = "test:prov"
+
+        def __init__(self) -> None:
+            self.seen_signals: list[dict[str, Any]] = []
+
+        def evaluate_action(self, t: Target, *, text: str, action: str, signals) -> GuardDecision:
+            self.seen_signals.append(dict(signals))
+            if "BLOCK" in text:
+                return GuardDecision("escalate", "test:no_merge", "requires explicit confirmation")
+            return GuardDecision("allow", "test:allowed_direct", "verified operator")
+
+    class _CountingNotifier:
+        name = "counter"
+
+        def __init__(self) -> None:
+            self.events: list[Any] = []
+
+        def send(self, event: Any) -> None:
+            self.events.append(event)
+
+    target = _target()
+    guard = _EscalateOrAllowGuard()
+    notifier = _CountingNotifier()
+    reg = PluginRegistry()
+    reg.register_policy_guard(guard)
+    reg.register_notifier(notifier)
+
+    with StateRepo(tmp_path / "prov.db") as repo:
+        orig_dec = repo.upsert_decision(
+            dedupe_key="orig-1",
+            terminal_key=target.terminal_key,
+            group_key=target.group,
+            category="merge_approval",
+            summary="Merge ready?",
+            reply_prompt="/merge 1",
+        )
+        # 1. operator_direct=True escalation must fail command WITHOUT spawning recursive decision.
+        cmd_blocked = repo.enqueue_command(
+            actor="tailscale:alice@example.com",
+            terminal_key=target.terminal_key,
+            expected_group=target.group,
+            action="decision_accept",
+            payload={
+                "decision_id": orig_dec.id,
+                "text": "BLOCK me",
+                "operator_direct": True,
+                "source": "web",
+                "auth_method": "tailscale",
+            },
+        )
+        # 2. Spoofed source="cli" + operator_direct=True must be coerced to operator_direct=False.
+        cmd_cli_spoof = repo.enqueue_command(
+            actor="web",
+            terminal_key=target.terminal_key,
+            expected_group=target.group,
+            action="send",
+            payload={
+                "text": "ok cli",
+                "operator_direct": True,
+                "source": "cli",
+            },
+        )
+        # 3. Verified web decision_accept with operator_confirmed=True records full audit detail.
+        cmd_ok = repo.enqueue_command(
+            actor="tailscale:alice@example.com",
+            terminal_key=target.terminal_key,
+            expected_group=target.group,
+            action="decision_accept",
+            payload={
+                "decision_id": orig_dec.id,
+                "text": "/merge 1",
+                "operator_direct": True,
+                "source": "web",
+                "auth_method": "tailscale",
+                "operator_confirmed": True,
+                "override_mutex": True,
+            },
+        )
+        results = process_pending_commands(_FakeClient(target), repo, CommanderConfig(), reg)
+        by_id = {r["id"]: r for r in results}
+        assert by_id[cmd_blocked.id]["status"] == "failed"
+        assert by_id[cmd_cli_spoof.id]["status"] == "done"
+        assert by_id[cmd_ok.id]["status"] == "done"
+
+        # No recursive guard: decision created, no policy_escalate notification emitted.
+        all_decs = repo.list_decisions(status=None)
+        assert [d.id for d in all_decs] == [orig_dec.id]
+        assert all_decs[0].status == "resolved"
+        assert notifier.events == []
+
+        # Verify provenance seen by guard.
+        assert guard.seen_signals[0]["operator_direct"] is True
+        assert guard.seen_signals[0]["source"] == "web"
+        assert guard.seen_signals[0]["auth_method"] == "tailscale"
+        assert guard.seen_signals[1]["operator_direct"] is False
+        assert guard.seen_signals[1]["source"] == "cli"
+        assert guard.seen_signals[2]["operator_confirmed"] is True
+        assert guard.seen_signals[2]["override_mutex"] is True
+
+        # Verify audit detail includes command_id, decision_id, source, auth_method, confirmed.
+        audits = repo.list_audit(limit=10)
+        ok_audit = next(a for a in audits if a["detail"].get("command_id") == cmd_ok.id)
+        assert ok_audit["rule_id"] == "test:allowed_direct"
+        assert ok_audit["detail"]["decision_id"] == orig_dec.id
+        assert ok_audit["detail"]["source"] == "web"
+        assert ok_audit["detail"]["auth_method"] == "tailscale"
+        assert ok_audit["detail"]["operator_confirmed"] is True
+        assert ok_audit["detail"]["override_mutex"] is True

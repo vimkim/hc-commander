@@ -172,14 +172,48 @@ def _guarded_dispatch(
     if_status: str | None = None,
     force: bool = False,
     operator_direct: bool = False,
+    source: str = "",
+    auth_method: str = "",
+    operator_confirmed: bool = False,
+    override_mutex: bool = False,
+    command_id: int | None = None,
+    command_action: str = "send",
+    decision_id: int | None = None,
 ) -> tuple[bool, str, str]:
     signals_map, _, _ = collect_signals(registry, [target]) if registry.signals else ({}, [], [])
     entry = signals_map.get(target.terminal_key)
-    ctx_signals = {
+    ctx_signals: dict[str, Any] = {
         **(entry.facts if entry is not None else {}),
         "actor": actor,
         "operator_direct": operator_direct,
+        "source": source,
+        "auth_method": auth_method,
+        "operator_confirmed": operator_confirmed,
+        "override_mutex": override_mutex,
+        "command_action": command_action,
     }
+    if command_id is not None:
+        ctx_signals["command_id"] = command_id
+    if decision_id is not None:
+        ctx_signals["decision_id"] = decision_id
+
+    audit_detail: dict[str, Any] = {
+        "command_action": command_action,
+        "operator_direct": operator_direct,
+    }
+    if command_id is not None:
+        audit_detail["command_id"] = command_id
+    if decision_id is not None:
+        audit_detail["decision_id"] = decision_id
+    if source:
+        audit_detail["source"] = source
+    if auth_method:
+        audit_detail["auth_method"] = auth_method
+    if operator_confirmed:
+        audit_detail["operator_confirmed"] = True
+    if override_mutex:
+        audit_detail["override_mutex"] = True
+
     guard = evaluate_guards(
         registry.guards,
         target,
@@ -195,7 +229,7 @@ def _guarded_dispatch(
             terminal_key=target.terminal_key,
             group_key=target.group,
             rule_id=guard.rule_id,
-            detail={"reason": guard.reason},
+            detail={**audit_detail, "reason": guard.reason},
         )
         return False, guard.rule_id, f"deferred by guard '{guard.rule_id}': {guard.reason}"
 
@@ -207,9 +241,11 @@ def _guarded_dispatch(
             terminal_key=target.terminal_key,
             group_key=target.group,
             rule_id=guard.rule_id,
-            detail={"reason": guard.reason},
+            detail={**audit_detail, "reason": guard.reason},
         )
-        if guard.verdict == "escalate":
+        # Do not spawn recursive guard decisions or push alerts when a human directly
+        # triggered the command from hcc-web; the UI displays the command failure inline.
+        if guard.verdict == "escalate" and not operator_direct:
             guarded_reply = text.strip()
             repo.upsert_decision(
                 dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
@@ -249,6 +285,7 @@ def _guarded_dispatch(
         if_status=resolve_send_if_status(target, if_status),
         force=force,
     )
+    ok_detail = {**audit_detail, "reason": guard.reason} if guard.reason else audit_detail
     repo.append_audit(
         actor=actor,
         action="command_send",
@@ -256,6 +293,7 @@ def _guarded_dispatch(
         terminal_key=target.terminal_key,
         group_key=target.group,
         rule_id=guard.rule_id,
+        detail=ok_detail,
     )
     return True, guard.rule_id, ""
 
@@ -365,6 +403,9 @@ def process_pending_commands(
                 text = str(payload.get("text", ""))
                 if not text:
                     raise ValueError(f"{cmd.action} requires non-empty text")
+                source = str(payload.get("source") or "")
+                raw_dec_id = payload.get("decision_id")
+                dec_id_val = raw_dec_id if isinstance(raw_dec_id, int) else None
                 ok, rule_id, err = _guarded_dispatch(
                     client,
                     repo,
@@ -374,7 +415,14 @@ def process_pending_commands(
                     text=text,
                     if_status=payload.get("if_status"),
                     force=bool(payload.get("force", False)),
-                    operator_direct=payload.get("operator_direct") is True,
+                    operator_direct=(payload.get("operator_direct") is True and source != "cli"),
+                    source=source,
+                    auth_method=str(payload.get("auth_method") or ""),
+                    operator_confirmed=payload.get("operator_confirmed") is True,
+                    override_mutex=payload.get("override_mutex") is True,
+                    command_id=cmd.id,
+                    command_action=cmd.action,
+                    decision_id=dec_id_val,
                 )
                 if not ok:
                     repo.mark_command(cmd.id, "failed", error=err)
@@ -749,6 +797,7 @@ def process_pending_commands(
                             prompt_text = send_prompt.replace("{path}", landed_path)
                         else:
                             prompt_text = f"{send_prompt}\n{landed_path}"
+                        source = str(payload.get("source") or "")
                         ok, rule_id, err = _guarded_dispatch(
                             client,
                             repo,
@@ -758,7 +807,15 @@ def process_pending_commands(
                             text=prompt_text,
                             if_status=payload.get("if_status"),
                             force=bool(payload.get("force", False)),
-                            operator_direct=payload.get("operator_direct") is True,
+                            operator_direct=(
+                                payload.get("operator_direct") is True and source != "cli"
+                            ),
+                            source=source,
+                            auth_method=str(payload.get("auth_method") or ""),
+                            operator_confirmed=payload.get("operator_confirmed") is True,
+                            override_mutex=payload.get("override_mutex") is True,
+                            command_id=cmd.id,
+                            command_action=cmd.action,
                         )
                         if not ok:
                             repo.mark_command(cmd.id, "failed", error=err)

@@ -111,7 +111,12 @@ def dispatch_decision(args: argparse.Namespace) -> tuple[str, Any]:
                     terminal_key=dec.terminal_key,
                     expected_group=dec.group_key,
                     action=queue_action,
-                    payload={"decision_id": dec.id, "text": text},
+                    payload={
+                        "decision_id": dec.id,
+                        "text": text,
+                        "source": "cli",
+                        "operator_direct": False,
+                    },
                 )
             wake_daemon(repo.path.parent)
         return "decision_act", {"queued": True, "command": to_jsonable(queued)}

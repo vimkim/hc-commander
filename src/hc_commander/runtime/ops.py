@@ -475,6 +475,42 @@ def spawn_target(
         "hcc.owner": actor,
         "hcc.launcher": chosen_template or chosen_launcher,
     }
+    final_prompt: str | None = None
+    if prompt and not chosen_template:
+        # Guard the initial prompt BEFORE spawning so a policy block never leaks an orphan terminal.
+        preview_target = Target(
+            core_id=str(getattr(client, "core_id", "") or ""),
+            address="",
+            name=name,
+            state="live",
+            cwd=resolved_cwd,
+            labels=all_labels,
+        )
+        guard = evaluate_guards(
+            registry.guards,
+            preview_target,
+            text=prompt,
+            action="spawn_prompt",
+            signals={"actor": actor, "source": "cli", "operator_direct": False},
+        )
+        if guard.verdict in ("deny", "escalate"):
+            repo.append_audit(
+                actor=actor,
+                action="spawn_prompt",
+                outcome=guard.verdict,
+                terminal_key=None,
+                group_key=group,
+                rule_id=guard.rule_id,
+                detail={"reason": guard.reason},
+            )
+            raise CommanderError(
+                "POLICY_BLOCKED",
+                f"initial prompt blocked by guard '{guard.rule_id}': {guard.reason}",
+                details={"verdict": guard.verdict, "rule_id": guard.rule_id},
+            )
+        final_prompt = guard.rewritten_text if guard.verdict == "rewrite" else prompt
+        assert final_prompt is not None
+
     target = client.run_terminal(
         argv=argv,
         cwd=resolved_cwd,
@@ -510,28 +546,7 @@ def spawn_target(
     prompt_ready: bool | None = None
     if chosen_template and prompt:
         first_message_ok = bool(target.first_message.sent) if target.first_message else None
-    elif prompt:
-        # Guard the initial prompt too before sending to a non-template terminal.
-        guard = evaluate_guards(
-            registry.guards, target, text=prompt, action="send", signals={"actor": actor}
-        )
-        if guard.verdict in ("deny", "escalate"):
-            repo.append_audit(
-                actor=actor,
-                action="send",
-                outcome=guard.verdict,
-                terminal_key=target.terminal_key,
-                group_key=group,
-                rule_id=guard.rule_id,
-                detail={"reason": guard.reason},
-            )
-            raise CommanderError(
-                "POLICY_BLOCKED",
-                f"initial prompt blocked by guard '{guard.rule_id}': {guard.reason}",
-                details={"verdict": guard.verdict, "rule_id": guard.rule_id},
-            )
-        final_prompt = guard.rewritten_text if guard.verdict == "rewrite" else prompt
-        assert final_prompt is not None
+    elif final_prompt is not None:
         if not is_shell:
             try:
                 prompt_ready = _wait_prompt_ready(client, target)
@@ -659,6 +674,8 @@ def send_target(
                 "text": final_text,
                 "if_status": if_status,
                 "force": force,
+                "source": "cli",
+                "operator_direct": False,
             },
         )
         wake_daemon(repo.path.parent)

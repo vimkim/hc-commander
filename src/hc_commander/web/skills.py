@@ -37,13 +37,15 @@ class SkillInfo:
     description: str = ""
     argument_hint: str = ""
     source: str = ""
+    disable_model_invocation: bool = False
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "description": self.description,
             "argument_hint": self.argument_hint,
             "source": self.source,
+            "disable_model_invocation": self.disable_model_invocation,
         }
 
 
@@ -207,6 +209,11 @@ def parse_skill_frontmatter(text: str) -> dict[str, str]:
     arg_hint = fields.get("argument-hint") or fields.get("argument_hint") or ""
     if arg_hint.strip():
         result["argument_hint"] = _normalize_whitespace(arg_hint, max_chars=160)
+    raw_dmi = (
+        fields.get("disable-model-invocation") or fields.get("disable_model_invocation") or ""
+    ).strip()
+    if raw_dmi.lower() in ("true", "yes", "1"):
+        result["disable_model_invocation"] = "true"
     return result
 
 
@@ -279,6 +286,7 @@ def _scan_skills_dir(skills_dir: Path, source: str) -> list[SkillInfo]:
                 description=fm.get("description", ""),
                 argument_hint=fm.get("argument_hint", ""),
                 source=source,
+                disable_model_invocation=fm.get("disable_model_invocation") == "true",
             )
         )
     return found

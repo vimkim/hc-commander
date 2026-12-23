@@ -714,3 +714,78 @@ def test_send_target_guard_escalation_metadata_and_deny_safety(tmp_path: Path) -
             )
         assert exc_deny.value.code == "POLICY_BLOCKED"
         assert repo.list_decisions(status="open") == []
+
+
+def test_spawn_target_guards_prompt_before_spawning_terminal(tmp_path: Path) -> None:
+    class _BlockSpawnGuard:
+        guard_id = "test:block_spawn"
+
+        def __init__(self) -> None:
+            self.actions: list[str] = []
+
+        def evaluate_action(self, t: Target, *, text: str, action: str, signals) -> GuardDecision:
+            self.actions.append(action)
+            return GuardDecision("escalate", self.guard_id, "blocked before spawn")
+
+    class _NoSpawnClient(_FakeSpawnClient):
+        def run_terminal(self, **kwargs: Any) -> Target:
+            raise AssertionError("run_terminal must not be called when spawn_prompt is blocked")
+
+    guard = _BlockSpawnGuard()
+    reg = PluginRegistry()
+    reg.register_policy_guard(guard)
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        with pytest.raises(CommanderError) as exc:
+            spawn_target(
+                _NoSpawnClient(),
+                repo,
+                CommanderConfig(),
+                reg,
+                group="grp-blocked",
+                cwd=str(tmp_path),
+                launcher="shell",
+                prompt="dangerous command",
+                actor="user",
+            )
+        assert exc.value.code == "POLICY_BLOCKED"
+        assert guard.actions == ["spawn_prompt"]
+        audits = repo.list_audit(limit=10)
+        assert audits[0]["action"] == "spawn_prompt"
+        assert audits[0]["outcome"] == "escalate"
+
+
+def test_send_target_via_daemon_marks_cli_source_and_not_operator_direct(tmp_path: Path) -> None:
+    target = Target(
+        core_id="core1",
+        address="t11",
+        name="t11",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp-cli"},
+        reported=True,
+    )
+
+    class _FakeSendClient:
+        core_id = "core1"
+
+        def get_terminal(self, terminal: str) -> Target:
+            return target
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        res = send_target(
+            _FakeSendClient(),
+            repo,
+            CommanderConfig(),
+            PluginRegistry(),
+            terminal="t11",
+            text="check status",
+            via_daemon=True,
+            actor="web",
+        )
+        assert res["queued"] is True
+        cmds = repo.list_commands(status="pending")
+        assert len(cmds) == 1
+        payload = json.loads(cmds[0].payload_json)
+        assert payload["source"] == "cli"
+        assert payload["operator_direct"] is False

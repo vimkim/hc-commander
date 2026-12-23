@@ -141,7 +141,7 @@ def test_spawn_and_send_propagate_actor_into_guard_signals(tmp_path: Path) -> No
             actor="svc-actor",
         )
 
-    assert guard.seen == [("send", "svc-actor"), ("send", "svc-actor")]
+    assert guard.seen == [("spawn_prompt", "svc-actor"), ("send", "svc-actor")]
 
 
 def test_evaluate_guards_defer_precedence() -> None:

@@ -210,6 +210,20 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                                         "accept_recommended or resolution note for resolve_only."
                                     ),
                                 },
+                                "confirmed": {
+                                    "type": "boolean",
+                                    "description": (
+                                        "True when the operator explicitly confirmed a "
+                                        "two-step confirmation dialog."
+                                    ),
+                                },
+                                "override_mutex": {
+                                    "type": "boolean",
+                                    "description": (
+                                        "True when the operator explicitly confirmed overriding "
+                                        "an active external orchestrator mutex."
+                                    ),
+                                },
                             },
                         }
                     }
@@ -267,6 +281,8 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                                 "text": {"type": "string"},
                                 "expected_group": {"type": "string"},
                                 "force": {"type": "boolean"},
+                                "confirmed": {"type": "boolean"},
+                                "override_mutex": {"type": "boolean"},
                             },
                         }
                     }

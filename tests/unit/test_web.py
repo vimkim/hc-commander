@@ -1635,12 +1635,9 @@ def test_index_html_decision_cards_open_button_and_closed_guard() -> None:
         assert "TIP_OPEN_TERMINAL" in fn_body
         assert "TIP_TERMINAL_CLOSED" in fn_body
         assert ">Closed</span>" in fn_body
-        accept_marker = (
-            "canActOnTerminal && replyPrompt ? "
-            f'\'<button type="button" class="sm primary" {accept_attr}'
-        )
-        assert accept_marker in fn_body
-        assert ">Send suggested</button>" in fn_body
+        assert "canActOnTerminal && replyPrompt" in fn_body
+        assert accept_attr in fn_body
+        assert "Send suggested" in fn_body
         assert "<strong>Recommended action:</strong>" in fn_body
         assert "<strong>Suggested reply to agent:</strong>" in fn_body
         assert f'canActOnTerminal ? \'<button type="button" class="sm" {reply_attr}' in fn_body
@@ -3767,3 +3764,228 @@ console.log('SEND_SUGGESTED_UI_OK');
     proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"node test failed: {proc.stderr}\n{proc.stdout}"
     assert "SEND_SUGGESTED_UI_OK" in proc.stdout
+
+
+def test_index_html_two_step_confirmation_modal_for_manual_skills_and_approvals() -> None:
+    import shutil
+    import subprocess
+
+    index_html = (
+        Path(__file__).parents[2] / "src" / "hc_commander" / "web" / "assets" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    assert "—" not in index_html
+    for marker in (
+        'id="confirm-send-modal"',
+        'id="confirm-send-mutex-check"',
+        'id="confirm-send-submit-btn"',
+        "function openConfirmSendModal(",
+        "function needsSendConfirmation(",
+        "function isUnsupportedSlashRuntime(",
+        "skill-manual-tag",
+    ):
+        assert marker in index_html, f"missing marker: {marker}"
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not available for JS unit verification")
+
+    start = index_html.index("/* ---- Action link extraction and workspace search helpers ---- */")
+    end = index_html.index("function matchesTerminalFilter(")
+    snippet = index_html[start:end]
+
+    harness = (
+        """
+const assert = require('assert');
+function esc(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function basename(p) { return String(p || '').split('/').pop() || ''; }
+function formatRelTime() { return '1m ago'; }
+function stateClass(s) { return 'state-' + s; }
+function stripCorePrefix(k) { return String(k || '').split(':').pop(); }
+function buildServerPendingMap() { return new Map(); }
+function getPendingState() { return null; }
+function renderQueuedControls() { return ''; }
+function renderInlineError() { return ''; }
+function wireInlineQueueActions() {}
+function showToast() {}
+function openScreen() {}
+function saveActionHeroCollapsed() {}
+function switchMainView() {}
+const TIP_OPEN_TERMINAL = 'open';
+const TIP_TERMINAL_CLOSED = 'closed';
+const TIP_SEND_SUGGESTED = 'send dec';
+const TIP_SEND_SUGGESTED_TERM = 'send term';
+const TIP_QUICK_REPLY = 'quick reply';
+const TIP_MANUAL_ACTION = 'manual action tip';
+const TIP_REPLY_DECISION = 'reply dec';
+const TIP_RESOLVE_DECISION = 'resolve dec';
+const TIP_RESUME_AUTO = 'resume';
+
+let authenticated = true;
+let activeMainView = 'overview';
+let actionHeroCollapsed = false;
+let terminalQuery = '';
+let selectedTerminalKey = null;
+let activeHeroReplyKey = null;
+let activeReplyDecisionId = null;
+const heroReplyDrafts = {};
+const replyDrafts = {};
+const manualOnlySkillNames = new Set(['manual-merge']);
+
+const latestTerminals = [
+  {
+    terminal_key: 'c1:t1', address: 't1', group: 'grp-impl',
+    app: 'claude-code', attention_state: 'needs_decision', effective_status: 'done',
+    paused: true, pause_reason: 'escalate',
+    wait_state: { kind: 'orchestrator', label: 'orchestrator active' }
+  },
+  {
+    terminal_key: 'c1:t2', address: 't2', group: 'grp-agy',
+    app: 'antigravity', attention_state: 'idle', effective_status: 'idle'
+  },
+  {
+    terminal_key: 'c1:t3', address: 't3', group: 'grp-shell',
+    launcher: 'shell', attention_state: 'idle', effective_status: 'idle'
+  },
+  {
+    terminal_key: 'c1:t4', address: 't4', group: 'grp-codex',
+    app: 'codex', attention_state: 'idle', effective_status: 'idle'
+  }
+];
+const latestDecisions = [
+  {
+    id: 201, status: 'open', terminal_key: 'c1:t1', group_key: 'grp-impl',
+    category: 'merge_approval', summary: 'Ready to merge',
+    recommendation: 'Confirm merge.',
+    reply_prompt: '/manual-merge 9455',
+    detail: {},
+    created_at: '2026-12-23T00:00:00Z'
+  }
+];
+
+function terminalDisplayMeta(tkey) {
+  const found = latestTerminals.find(t => t.terminal_key === tkey);
+  return found
+    ? { live: true, short: found.address, sub: found.group, terminal: found }
+    : { live: false, short: tkey, sub: '', terminal: null };
+}
+
+const dispatched = [];
+const modalRequests = [];
+function openConfirmSendModal(opts) {
+  modalRequests.push(opts);
+}
+function postJson(url, payload) {
+  dispatched.push({ url, payload });
+  return Promise.resolve({ ok: true, command_id: 1 });
+}
+function startScopedCommand(scopeKey, pendingLabel, toastLabel, fn) {
+  dispatched.push({ scope: scopeKey, pendingLabel, toastLabel });
+  return fn();
+}
+
+function makeFakeEl(initialHtml) {
+  let html = initialHtml || '';
+  let cachedButtons = [];
+  function parseButtons(src) {
+    const out = [];
+    const re = /<button[^>]*>/g;
+    let match;
+    while ((match = re.exec(src)) !== null) {
+      const tag = match[0];
+      const attrs = {};
+      const attrRe = /([a-z0-9-]+)="([^"]*)"/gi;
+      let am;
+      while ((am = attrRe.exec(tag)) !== null) {
+        attrs[am[1]] = am[2]
+          .replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+      }
+      const handlers = {};
+      out.push({
+        attrs,
+        getAttribute(k) { return attrs[k] != null ? attrs[k] : null; },
+        addEventListener(ev, fn) { handlers[ev] = fn; },
+        click() { if (handlers.click) handlers.click(); }
+      });
+    }
+    return out;
+  }
+  return {
+    style: {},
+    textContent: '',
+    className: '',
+    value: 'open',
+    classList: { add() {}, remove() {}, toggle() {} },
+    get innerHTML() { return html; },
+    set innerHTML(v) { html = String(v); cachedButtons = parseButtons(html); },
+    querySelectorAll(sel) {
+      const m = sel.match(/^\\[([a-z0-9-]+)\\]$/i);
+      if (!m) return [];
+      const attr = m[1];
+      return cachedButtons.filter(b => Object.prototype.hasOwnProperty.call(b.attrs, attr));
+    },
+    querySelector() { return null; }
+  };
+}
+
+const heroEl = makeFakeEl();
+const decBodyEl = makeFakeEl();
+const decEmptyEl = makeFakeEl();
+const decCountPill = makeFakeEl();
+const decFilterEl = makeFakeEl();
+function replaceHtml(el, html) { el.innerHTML = html; return true; }
+const document = {
+  title: '',
+  getElementById(id) {
+    return {
+      'action-hero': heroEl,
+      'decisions-body': decBodyEl,
+      'decisions-empty': decEmptyEl,
+      'decisions-count-pill': decCountPill,
+      'decision-filter': decFilterEl
+    }[id] || null;
+  }
+};
+"""
+        + snippet
+        + """
+renderActionHero();
+renderDecisions();
+
+// 1. Decision accept button renders warn-btn + data-confirm-required="1"
+assert(heroEl.innerHTML.includes('data-confirm-required="1"'), 'hero confirm attr missing');
+assert(decBodyEl.innerHTML.includes('data-confirm-required="1"'), 'dec confirm attr missing');
+
+// 2. Clicking Send suggested opens confirmation modal and does NOT immediately dispatch
+const heroAccept = heroEl.querySelectorAll('[data-hero-accept]')[0];
+heroAccept.click();
+assert.strictEqual(dispatched.length, 0, 'must not send before confirmation');
+assert.strictEqual(modalRequests.length, 1, 'modal must open');
+assert.strictEqual(modalRequests[0].text, '/manual-merge 9455');
+
+// 3. Confirming modal sends with confirmed=true and override_mutex=true
+modalRequests[0].onConfirm({ confirmed: true, override_mutex: true });
+assert(dispatched.some(d => (
+  d.url === '/api/decisions/201/act'
+  && d.payload.action === 'accept_recommended'
+  && d.payload.confirmed === true
+  && d.payload.override_mutex === true
+)));
+
+// 4. Runtime support checks: claude-code and antigravity supported; shell and codex blocked
+assert.strictEqual(isUnsupportedSlashRuntime(latestTerminals[0]), false);
+assert.strictEqual(isUnsupportedSlashRuntime(latestTerminals[1]), false);
+assert.strictEqual(isUnsupportedSlashRuntime(latestTerminals[2]), true);
+assert.strictEqual(isUnsupportedSlashRuntime(latestTerminals[3]), true);
+assert.strictEqual(hasActiveOrchestratorWait(latestTerminals[0]), true);
+assert.strictEqual(hasActiveOrchestratorWait(latestTerminals[1]), false);
+console.log('CONFIRM_MODAL_UI_OK');
+"""
+    )
+    proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"node confirm modal test failed: {proc.stderr}\n{proc.stdout}"
+    assert "CONFIRM_MODAL_UI_OK" in proc.stdout

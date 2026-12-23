@@ -149,7 +149,17 @@ def test_port_conflict_names_the_address_and_the_fix(web, tmp_path: Path) -> Non
 
 def test_web_commands_are_marked_operator_direct(web) -> None:
     conn, headers, state_dir = web
-    body = json.dumps({"text": "hello", "operator_direct": False})
+    # Client-supplied provenance spoofing keys must be ignored and overwritten by server auth.
+    body = json.dumps(
+        {
+            "text": "hello",
+            "operator_direct": False,
+            "source": "cli",
+            "auth_method": "tailscale",
+            "confirmed": True,
+            "override_mutex": True,
+        }
+    )
     conn.request("POST", "/api/terminals/core1%3At1/send", body=body, headers=headers)
     response = conn.getresponse()
     response.read()
@@ -164,10 +174,18 @@ def test_web_commands_are_marked_operator_direct(web) -> None:
             recommendation="Check status",
             reply_prompt="go",
         )
-    assert payload == {"text": "hello", "force": False, "operator_direct": True}
+    assert payload == {
+        "text": "hello",
+        "force": False,
+        "operator_direct": True,
+        "source": "web",
+        "auth_method": "bearer",
+        "operator_confirmed": True,
+        "override_mutex": True,
+    }
 
     for path, body in (
-        (f"/api/decisions/{dec.id}/act", {"action": "accept_recommended"}),
+        (f"/api/decisions/{dec.id}/act", {"action": "accept_recommended", "confirmed": True}),
         ("/api/terminals/core1%3At1/put", {"name": "a.txt", "data_base64": "aGk="}),
     ):
         conn.request("POST", path, body=json.dumps(body), headers=headers)
@@ -176,7 +194,12 @@ def test_web_commands_are_marked_operator_direct(web) -> None:
         assert response.status == 200
     with StateRepo(state_dir / "state.db", readonly=True) as repo:
         payloads = [json.loads(c.payload_json) for c in repo.list_commands(status=None)]
-    assert len(payloads) == 3 and all(p["operator_direct"] is True for p in payloads)
+    assert len(payloads) == 3
+    assert all(p["operator_direct"] is True for p in payloads)
+    assert all(p["source"] == "web" for p in payloads)
+    assert all(p["auth_method"] == "bearer" for p in payloads)
+    accept_payload = next(p for p in payloads if p.get("decision_id") == dec.id)
+    assert accept_payload["operator_confirmed"] is True
 
 
 def test_change_signature_ignores_heartbeat_but_sees_visible_changes(tmp_path: Path) -> None:

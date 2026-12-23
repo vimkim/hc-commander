@@ -3369,6 +3369,68 @@
       color: var(--ink-strong);
       user-select: all;
     }
+    button.warn-btn {
+      background: var(--warn-soft);
+      border-color: var(--warn);
+      color: var(--ink-strong);
+      font-weight: 600;
+    }
+    button.warn-btn:hover:not(:disabled) {
+      filter: brightness(0.95);
+    }
+    .confirm-send-cmd {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 6px 8px;
+      border-radius: 3px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      color: var(--ink-strong);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .confirm-send-alerts {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .confirm-send-alert {
+      padding: 8px 10px;
+      border-radius: 3px;
+      font-size: 12.5px;
+      color: var(--ink-strong);
+      border: 1px solid var(--warn);
+      border-left-width: 3px;
+      background: var(--warn-soft);
+    }
+    .confirm-send-alert.is-danger {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .confirm-send-mutex-label {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .confirm-send-mutex-label input[type="checkbox"] {
+      width: auto;
+      margin-top: 2px;
+    }
+    .skill-manual-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: var(--warn-soft);
+      border: 1px solid var(--warn);
+      color: var(--ink-strong);
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
 
     /* Spawn Modal */
     .modal-backdrop {
@@ -4929,6 +4991,41 @@
     </form>
   </div>
 
+  <div class="modal-backdrop" id="confirm-send-backdrop"></div>
+  <div class="modal-panel" id="confirm-send-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="confirm-send-title">
+    <div class="modal-head">
+      <h2 id="confirm-send-title">Confirm command</h2>
+      <button type="button" class="sm" id="confirm-send-dismiss-btn" aria-label="Cancel">&times;</button>
+    </div>
+    <div class="close-modal-warn" id="confirm-send-warn">
+      This command triggers a manual-only skill or approval-gated action. Review the target terminal and exact command before sending.
+    </div>
+    <dl class="close-modal-meta">
+      <dt>Terminal</dt>
+      <dd class="mono" id="confirm-send-target">-</dd>
+      <dt>Group</dt>
+      <dd id="confirm-send-group">-</dd>
+      <dt>Runtime</dt>
+      <dd class="mono" id="confirm-send-runtime">-</dd>
+      <dt>Command</dt>
+      <dd><code class="confirm-send-cmd" id="confirm-send-command"></code></dd>
+    </dl>
+    <div class="confirm-send-alerts" id="confirm-send-alerts" style="display:none"></div>
+    <form id="confirm-send-form">
+      <div class="close-modal-guard" id="confirm-send-mutex-box" style="display:none">
+        <div id="confirm-send-mutex-reason">An external orchestrator is currently active on this terminal.</div>
+        <label class="confirm-send-mutex-label">
+          <input type="checkbox" id="confirm-send-mutex-check">
+          <span>Override active orchestrator mutex and send anyway</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="confirm-send-cancel-btn">Cancel</button>
+        <button type="submit" id="confirm-send-submit-btn" class="warn-btn">Confirm and send</button>
+      </div>
+    </form>
+  </div>
+
   <nav class="mobile-nav" id="mobile-nav" aria-label="Quick navigation">
     <button type="button" data-main-view="commander" id="mnav-commander-btn">Commander <span class="mnav-badge" id="mnav-commander-badge" style="display:none">0</span></button>
     <button type="button" data-scroll-section="decisions-section">Decisions <span class="mnav-badge" id="mnav-dec">0</span></button>
@@ -5117,6 +5214,8 @@
       let latestDecisions = [];
       let latestCommands = [];
       let latestAudit = [];
+      const manualOnlySkillNames = new Set();
+      let confirmSendPending = null;
 
       let commanderLaunchFormOpen = false;
       let commanderOptionsLoadedAuth = false;
@@ -6924,6 +7023,129 @@
         confirmBtn.textContent = "Terminate terminal";
       }
 
+      function closeConfirmSendModal(cancelled) {
+        const pending = confirmSendPending;
+        confirmSendPending = null;
+        const backdrop = document.getElementById("confirm-send-backdrop");
+        const modal = document.getElementById("confirm-send-modal");
+        if (backdrop) backdrop.classList.remove("active");
+        if (modal) modal.style.display = "none";
+        if (cancelled && pending && typeof pending.onCancel === "function") {
+          pending.onCancel();
+        }
+      }
+
+      function openConfirmSendModal(opts) {
+        const text = String((opts && opts.text) || "").trim();
+        if (!text) return;
+        const tkey = (opts && opts.terminalKey) || "";
+        const t = (opts && opts.terminal) || (tkey ? latestTerminalByKey[tkey] : null) || null;
+        const addrLabel = (t && t.address) || stripCorePrefix(tkey) || "-";
+        const targetLabel = t && t.name && t.name !== addrLabel
+          ? t.name + " (" + addrLabel + ")"
+          : addrLabel;
+        const groupLabel = (t && t.group) || (opts && opts.group) || "-";
+        const runtimeLabel = resolveRuntimeApp(t) || "unknown";
+        const isSlash = Boolean(extractLeadingSlashSkill(text));
+        const unsupportedRuntime = isSlash && isUnsupportedSlashRuntime(t);
+        const isReview = isTerminalReviewCheckout(t);
+        const mutexActive = hasActiveOrchestratorWait(t);
+        const bearerAuth = authMethod === "bearer";
+
+        const alerts = [];
+        if (unsupportedRuntime) {
+          alerts.push({
+            danger: true,
+            text: "Target runtime '" + runtimeLabel + "' does not expand slash-command skills. Use a Claude Code or Antigravity terminal instead."
+          });
+        }
+        if (isReview) {
+          alerts.push({
+            danger: true,
+            text: "Target appears to be a read-only review checkout. Policy guards block merge or mutating actions on review checkouts."
+          });
+        }
+        if (bearerAuth) {
+          alerts.push({
+            danger: false,
+            text: "Authenticated via static Bearer token. Policy guards may require cookie or Tailscale browser authentication for manual-only skills."
+          });
+        }
+
+        confirmSendPending = {
+          onConfirm: opts && opts.onConfirm,
+          onCancel: opts && opts.onCancel,
+          unsupportedRuntime: unsupportedRuntime,
+          mutexActive: mutexActive
+        };
+
+        document.getElementById("confirm-send-target").textContent = targetLabel;
+        document.getElementById("confirm-send-group").textContent = groupLabel;
+        document.getElementById("confirm-send-runtime").textContent = runtimeLabel;
+        document.getElementById("confirm-send-command").textContent = text;
+
+        const alertsEl = document.getElementById("confirm-send-alerts");
+        if (alerts.length) {
+          alertsEl.innerHTML = alerts.map(function (a) {
+            return '<div class="confirm-send-alert' + (a.danger ? " is-danger" : "") + '">' + esc(a.text) + '</div>';
+          }).join("");
+          alertsEl.style.display = "flex";
+        } else {
+          alertsEl.innerHTML = "";
+          alertsEl.style.display = "none";
+        }
+
+        const mutexBox = document.getElementById("confirm-send-mutex-box");
+        const mutexCheck = document.getElementById("confirm-send-mutex-check");
+        const mutexReason = document.getElementById("confirm-send-mutex-reason");
+        const submitBtn = document.getElementById("confirm-send-submit-btn");
+        mutexCheck.checked = false;
+        if (mutexActive) {
+          const waitLabel = (t && t.wait_state && t.wait_state.label) || "External orchestrator";
+          mutexReason.textContent = waitLabel + " is currently active on this terminal. Confirm override to send anyway.";
+          mutexBox.style.display = "flex";
+        } else {
+          mutexBox.style.display = "none";
+        }
+        submitBtn.disabled = Boolean(unsupportedRuntime || mutexActive);
+
+        document.getElementById("confirm-send-backdrop").classList.add("active");
+        document.getElementById("confirm-send-modal").style.display = "block";
+        document.getElementById("confirm-send-cancel-btn").focus();
+      }
+
+      document.getElementById("confirm-send-mutex-check").addEventListener("change", function (ev) {
+        if (!confirmSendPending) return;
+        const submitBtn = document.getElementById("confirm-send-submit-btn");
+        submitBtn.disabled = Boolean(
+          confirmSendPending.unsupportedRuntime ||
+          (confirmSendPending.mutexActive && !ev.target.checked)
+        );
+      });
+      document.getElementById("confirm-send-cancel-btn").addEventListener("click", function () {
+        closeConfirmSendModal(true);
+      });
+      document.getElementById("confirm-send-dismiss-btn").addEventListener("click", function () {
+        closeConfirmSendModal(true);
+      });
+      document.getElementById("confirm-send-backdrop").addEventListener("click", function () {
+        closeConfirmSendModal(true);
+      });
+      document.getElementById("confirm-send-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (!confirmSendPending || confirmSendPending.unsupportedRuntime) return;
+        const overrideMutex = Boolean(
+          confirmSendPending.mutexActive &&
+          document.getElementById("confirm-send-mutex-check").checked
+        );
+        if (confirmSendPending.mutexActive && !overrideMutex) return;
+        const cb = confirmSendPending.onConfirm;
+        closeConfirmSendModal(false);
+        if (typeof cb === "function") {
+          cb({ confirmed: true, override_mutex: overrideMutex });
+        }
+      });
+
       function makeDrawerReporter(targetKey) {
         return function (msg, tone) {
           if (selectedTerminalKey === targetKey) {
@@ -7654,6 +7876,31 @@
         try { localStorage.setItem(RECENT_SKILLS_KEY, JSON.stringify(existing)); } catch (e) {}
       }
 
+      function recordManualOnlySkills(list) {
+        if (!Array.isArray(list)) return;
+        list.forEach(function (item) {
+          if (item && item.name && item.disable_model_invocation === true) {
+            manualOnlySkillNames.add(String(item.name).trim().toLowerCase());
+          }
+        });
+      }
+
+      async function prefetchGlobalSkills() {
+        try {
+          const res = await fetch("/api/skills");
+          const data = await res.json().catch(function () { return {}; });
+          const list = Array.isArray(data.skills) ? data.skills : [];
+          const prevSize = manualOnlySkillNames.size;
+          recordManualOnlySkills(list);
+          if (manualOnlySkillNames.size !== prevSize) {
+            renderActionHero();
+            renderDecisions();
+          }
+        } catch (err) {
+          // Best-effort preload for manual-only skill confirmation metadata.
+        }
+      }
+
       async function fetchSkillsForTerminal(forceRefresh) {
         const live = selectedTerminalKey ? latestTerminalByKey[selectedTerminalKey] : null;
         const cwd = (live && live.cwd) || "";
@@ -7661,6 +7908,7 @@
         const cached = skillsCacheByScope.get(scopeKey);
         if (!forceRefresh && cached && (Date.now() - cached.ts) < SKILLS_CACHE_TTL_MS) {
           currentSkills = cached.skills;
+          recordManualOnlySkills(currentSkills);
           if (skillPickerOpen) renderSkillPickerList();
           return currentSkills;
         }
@@ -7676,6 +7924,7 @@
           const list = Array.isArray(data.skills) ? data.skills : [];
           skillsCacheByScope.set(scopeKey, { ts: Date.now(), skills: list });
           currentSkills = list;
+          recordManualOnlySkills(list);
         } catch (err) {
           if (!currentSkills.length) currentSkills = [];
         } finally {
@@ -7745,16 +7994,20 @@
           const descHtml = item.description
             ? '<div class="skill-desc">' + esc(item.description) + '</div>'
             : "";
+          const manualBadge = item.disable_model_invocation
+            ? '<span class="skill-manual-tag" title="Manual invocation only (confirmation required)">manual</span>'
+            : "";
           const actionsHtml = isPty
             ? '<button type="button" class="sm" data-skill-act="compose" data-skill-idx="' + idx + '"' + disAttr + ' title="Insert into composer to edit arguments">Args</button>' +
-              '<button type="button" class="sm primary" data-skill-act="send" data-skill-idx="' + idx + '"' + disAttr + ' title="Send immediately to Live PTY">Send</button>'
-            : '<button type="button" class="sm primary" data-skill-act="send" data-skill-idx="' + idx + '"' + disAttr + ' title="Send /' + esc(item.name) + ' immediately">Send</button>';
+              '<button type="button" class="sm ' + (item.disable_model_invocation ? "warn-btn" : "primary") + '" data-skill-act="send" data-skill-idx="' + idx + '"' + disAttr + ' title="Send immediately to Live PTY">Send</button>'
+            : '<button type="button" class="sm ' + (item.disable_model_invocation ? "warn-btn" : "primary") + '" data-skill-act="send" data-skill-idx="' + idx + '"' + disAttr + ' title="Send /' + esc(item.name) + ' immediately">Send</button>';
           return (
             '<div class="skill-item' + activeCls + '" role="option" aria-selected="' + (idx === skillPickerActiveIdx ? "true" : "false") + '" data-skill-idx="' + idx + '">' +
               '<div class="skill-item-main">' +
                 '<div class="skill-item-top">' +
                   '<span class="skill-name">/' + esc(item.name) + '</span>' +
                   argHtml +
+                  manualBadge +
                   '<span class="skill-source' + (isProject ? " is-project" : "") + '" title="' + esc(item.source || "") + '">' + sourceLabel + '</span>' +
                 '</div>' +
                 descHtml +
@@ -7858,25 +8111,44 @@
 
         if (isPty) {
           closeSkillPicker(false);
-          const ptyPayload = mode === "send" ? (baseCmd + "\r") : (baseCmd + " ");
-          if (sendPtyInput(ptyPayload)) {
-            if (mode === "send") recordComposerHistory(selectedTerminalKey, baseCmd);
-            setScreenFeedback(
-              (mode === "send" ? "Sent " : "Inserted ") + baseCmd + " to Live PTY",
-              "state-ok"
+          if (mode === "send") {
+            const liveTerm = latestTerminalByKey[selectedTerminalKey] || null;
+            const sendPtyNow = function (confirmInfo) {
+              if (sendPtyInput(baseCmd + "\r")) {
+                recordComposerHistory(selectedTerminalKey, baseCmd);
+                setScreenFeedback("Sent " + baseCmd + " to Live PTY", "state-ok");
+                if (ptyTerm) ptyTerm.focus();
+                return;
+              }
+              queueTerminalText(baseCmd, {
+                skipConfirm: true,
+                confirmed: Boolean(confirmInfo && confirmInfo.confirmed),
+                override_mutex: Boolean(confirmInfo && confirmInfo.override_mutex)
+              }).then(function (cmdId) {
+                if (cmdId !== null) {
+                  recordComposerHistory(selectedTerminalKey, baseCmd);
+                  trackDrawerCommand(cmdId, "Skill /" + item.name);
+                }
+              });
+            };
+            dispatchWithOptionalConfirm(
+              {
+                text: baseCmd,
+                category: "",
+                terminalKey: selectedTerminalKey,
+                group: selectedTerminalGroup || "",
+                terminal: liveTerm
+              },
+              sendPtyNow
             );
+            return;
+          }
+          if (sendPtyInput(baseCmd + " ")) {
+            setScreenFeedback("Inserted " + baseCmd + " to Live PTY", "state-ok");
             if (ptyTerm) ptyTerm.focus();
             return;
           }
-          // Fallback to composer/daemon if Live PTY socket is not connected.
-          if (mode === "send") {
-            queueTerminalText(baseCmd).then(function (cmdId) {
-              if (cmdId !== null) {
-                recordComposerHistory(selectedTerminalKey, baseCmd);
-                trackDrawerCommand(cmdId, "Skill /" + item.name);
-              }
-            });
-          } else if (composer) {
+          if (composer) {
             composer.value = baseCmd + " ";
             composer.focus();
           }
@@ -8293,12 +8565,34 @@
         });
       }
 
-      // Returns the queued command id, or null when it could not be queued.
-      async function queueTerminalText(rawText) {
+      // Returns the queued command id, or null when cancelled or failed.
+      async function queueTerminalText(rawText, sendOpts) {
         const text = String(rawText || "").trim();
         if (!authenticated || !selectedTerminalKey || !text) return null;
+        const opts = sendOpts || {};
+        let confirmed = Boolean(opts.confirmed);
+        let overrideMutex = Boolean(opts.override_mutex);
+        if (!opts.skipConfirm && needsSendConfirmation(text, "")) {
+          const liveTerm = latestTerminalByKey[selectedTerminalKey] || null;
+          const decision = await new Promise(function (resolve) {
+            openConfirmSendModal({
+              text: text,
+              category: "",
+              terminalKey: selectedTerminalKey,
+              group: selectedTerminalGroup || "",
+              terminal: liveTerm,
+              onConfirm: function (info) { resolve(info || { confirmed: true, override_mutex: false }); },
+              onCancel: function () { resolve(null); }
+            });
+          });
+          if (!decision) return null;
+          confirmed = Boolean(decision.confirmed);
+          overrideMutex = Boolean(decision.override_mutex);
+        }
         const payload = { text: text };
         if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
+        if (confirmed) payload.confirmed = true;
+        if (overrideMutex) payload.override_mutex = true;
         try {
           const res = await postJson(
             "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/send",
@@ -8655,6 +8949,89 @@
         '</div>';
       }
 
+      function extractLeadingSlashSkill(text) {
+        const trimmed = String(text || "").trim();
+        const match = trimmed.match(/^\/([A-Za-z0-9][A-Za-z0-9._-]*)(?:\s|$)/);
+        return match ? match[1].toLowerCase() : "";
+      }
+
+      function isApprovalDecisionCategory(category) {
+        const cat = String(category || "").trim().toLowerCase();
+        return cat === "merge_approval" || cat === "escalate_merge";
+      }
+
+      function isManualOnlySkillCommand(text) {
+        const skill = extractLeadingSlashSkill(text);
+        if (!skill) return false;
+        return typeof manualOnlySkillNames !== "undefined" && manualOnlySkillNames.has(skill);
+      }
+
+      function needsSendConfirmation(text, category) {
+        return Boolean(isManualOnlySkillCommand(text) || isApprovalDecisionCategory(category));
+      }
+
+      function resolveRuntimeApp(terminal) {
+        if (!terminal) return "";
+        const app = String(terminal.app || (terminal.status && terminal.status.app) || "").trim().toLowerCase();
+        if (app) return app;
+        return String(terminal.launcher || "").trim().toLowerCase();
+      }
+
+      function isUnsupportedSlashRuntime(terminal) {
+        const runtime = resolveRuntimeApp(terminal);
+        if (!runtime) return false;
+        return (
+          runtime === "shell" ||
+          runtime === "bash" ||
+          runtime === "zsh" ||
+          runtime === "sh" ||
+          runtime === "codex" ||
+          runtime === "openai-codex" ||
+          runtime.indexOf("codex-") === 0 ||
+          runtime === "pi"
+        );
+      }
+
+      function isTerminalReviewCheckout(terminal) {
+        if (!terminal) return false;
+        const badges = Array.isArray(terminal.badges) ? terminal.badges : [];
+        if (badges.some(function (b) { return b && String(b.label || "").trim().toLowerCase() === "review"; })) {
+          return true;
+        }
+        const hay = [terminal.group, terminal.role, terminal.name].filter(Boolean).join(" ");
+        return /(?:^|[\s_-])review(?:$|[\s_-])/i.test(hay);
+      }
+
+      function hasActiveOrchestratorWait(terminal) {
+        return Boolean(terminal && terminal.wait_state && terminal.wait_state.kind === "orchestrator");
+      }
+
+      function dispatchWithOptionalConfirm(opts, runFn) {
+        const text = String((opts && opts.text) || "").trim();
+        const category = (opts && opts.category) || "";
+        if (!needsSendConfirmation(text, category)) {
+          return runFn({ confirmed: false, override_mutex: false });
+        }
+        if (typeof openConfirmSendModal === "function") {
+          openConfirmSendModal({
+            text: text,
+            category: category,
+            terminalKey: opts && opts.terminalKey,
+            group: opts && opts.group,
+            terminal: opts && opts.terminal,
+            onConfirm: function (info) {
+              runFn({
+                confirmed: Boolean(info && info.confirmed),
+                override_mutex: Boolean(info && info.override_mutex)
+              });
+            },
+            onCancel: opts && opts.onCancel
+          });
+          return null;
+        }
+        return null;
+      }
+
       function renderActionHero() {
         const heroEl = document.getElementById("action-hero");
         if (!heroEl) return;
@@ -8767,12 +9144,15 @@
             : (hasTerminal
               ? '<button type="button" class="sm" disabled data-tip="' + esc(TIP_TERMINAL_CLOSED) + '">Open</button>'
               : "");
+          const acceptNeedsConfirm = Boolean(canActOnTerminal && replyPrompt && needsSendConfirmation(replyPrompt, d.category));
           let actHtml = "";
           if (isQueued) {
             actHtml = renderQueuedControls(pending);
           } else if (authenticated) {
             actHtml =
-              (canActOnTerminal && replyPrompt ? '<button type="button" class="sm primary" data-hero-accept="' + d.id + '" data-tip="' + esc(TIP_SEND_SUGGESTED) + '">Send suggested</button>' : "") +
+              (canActOnTerminal && replyPrompt
+                ? '<button type="button" class="sm ' + (acceptNeedsConfirm ? "warn-btn" : "primary") + '" data-hero-accept="' + d.id + '"' + (acceptNeedsConfirm ? ' data-confirm-required="1"' : "") + ' data-tip="' + esc(TIP_SEND_SUGGESTED) + '">' + (acceptNeedsConfirm ? "Confirm &amp; send" : "Send suggested") + '</button>'
+                : "") +
               (canActOnTerminal ? '<button type="button" class="sm" data-hero-dec-reply="' + d.id + '" data-tip="' + esc(TIP_REPLY_DECISION) + '">Reply</button>' : "") +
               '<button type="button" class="sm" data-hero-resolve="' + d.id + '" data-tip="' + esc(TIP_RESOLVE_DECISION) + '">Resolve</button>';
           } else {
@@ -8833,12 +9213,16 @@
           const pending = getPendingState(scopeKey, serverPendingMap);
           const isQueued = Boolean(pending && pending.phase !== "failed");
           const viewBtn = '<button type="button" class="sm" data-hero-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>';
+          const triageCategory = (t.triage && t.triage.category) || "";
+          const termAcceptNeedsConfirm = Boolean(triageReplyPrompt && needsSendConfirmation(triageReplyPrompt, triageCategory));
           let actHtml = "";
           if (isQueued) {
             actHtml = renderQueuedControls(pending);
           } else if (authenticated) {
             actHtml =
-              (triageReplyPrompt ? '<button type="button" class="sm primary" data-hero-term-accept="' + esc(t.terminal_key) + '" data-term-group="' + esc(t.group || "") + '" data-suggested-reply="' + esc(triageReplyPrompt) + '" data-tip="' + esc(TIP_SEND_SUGGESTED_TERM) + '">Send suggested</button>' : "") +
+              (triageReplyPrompt
+                ? '<button type="button" class="sm ' + (termAcceptNeedsConfirm ? "warn-btn" : "primary") + '" data-hero-term-accept="' + esc(t.terminal_key) + '" data-term-group="' + esc(t.group || "") + '" data-suggested-reply="' + esc(triageReplyPrompt) + '" data-triage-category="' + esc(triageCategory) + '"' + (termAcceptNeedsConfirm ? ' data-confirm-required="1"' : "") + ' data-tip="' + esc(TIP_SEND_SUGGESTED_TERM) + '">' + (termAcceptNeedsConfirm ? "Confirm &amp; send" : "Send suggested") + '</button>'
+                : "") +
               '<button type="button" class="sm' + (triageReplyPrompt ? "" : " primary") + '" data-hero-term-reply="' + esc(t.terminal_key) + '">Reply</button>' +
               (t.paused ? '<button type="button" class="sm" data-hero-resume="' + esc(t.terminal_key) + '" data-tip="' + esc(TIP_RESUME_AUTO) + '">Resume auto</button>' : "");
           } else {
@@ -8911,12 +9295,28 @@
         heroEl.querySelectorAll("[data-hero-accept]").forEach(function (el) {
           el.addEventListener("click", function () {
             const decId = el.getAttribute("data-hero-accept");
-            startScopedCommand(
-              "dec:" + decId,
-              "Sending suggested...",
-              "Send suggested reply for decision #" + decId,
-              function () {
-                return postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
+            const dec = latestDecisions.find(function (item) { return String(item.id) === String(decId); }) || null;
+            const meta = dec ? terminalDisplayMeta(dec.terminal_key) : { terminal: null };
+            dispatchWithOptionalConfirm(
+              {
+                text: (dec && dec.reply_prompt) || "",
+                category: (dec && dec.category) || "",
+                terminalKey: (dec && dec.terminal_key) || "",
+                group: (dec && dec.group_key) || "",
+                terminal: meta.terminal
+              },
+              function (confirmInfo) {
+                const body = { action: "accept_recommended" };
+                if (confirmInfo.confirmed) body.confirmed = true;
+                if (confirmInfo.override_mutex) body.override_mutex = true;
+                return startScopedCommand(
+                  "dec:" + decId,
+                  "Sending suggested...",
+                  "Send suggested reply for decision #" + decId,
+                  function () {
+                    return postJson("/api/decisions/" + decId + "/act", body);
+                  }
+                );
               }
             );
           });
@@ -8930,15 +9330,28 @@
               showToast("Reply message is required.", "danger");
               return;
             }
-            startScopedCommand(
-              "dec:" + decId,
-              "Sending choice...",
-              "Send \"" + label + "\" for decision #" + decId,
-              function () {
-                return postJson("/api/decisions/" + decId + "/act", {
-                  action: "custom_reply",
-                  message: msg
-                });
+            const dec = latestDecisions.find(function (item) { return String(item.id) === String(decId); }) || null;
+            const meta = dec ? terminalDisplayMeta(dec.terminal_key) : { terminal: null };
+            dispatchWithOptionalConfirm(
+              {
+                text: msg,
+                category: (dec && dec.category) || "",
+                terminalKey: (dec && dec.terminal_key) || "",
+                group: (dec && dec.group_key) || "",
+                terminal: meta.terminal
+              },
+              function (confirmInfo) {
+                const body = { action: "custom_reply", message: msg };
+                if (confirmInfo.confirmed) body.confirmed = true;
+                if (confirmInfo.override_mutex) body.override_mutex = true;
+                return startScopedCommand(
+                  "dec:" + decId,
+                  "Sending choice...",
+                  "Send \"" + label + "\" for decision #" + decId,
+                  function () {
+                    return postJson("/api/decisions/" + decId + "/act", body);
+                  }
+                );
               }
             );
           });
@@ -8948,18 +9361,33 @@
             const tkey = el.getAttribute("data-hero-term-accept");
             const grp = el.getAttribute("data-term-group") || "";
             const suggested = String(el.getAttribute("data-suggested-reply") || "").trim();
+            const cat = el.getAttribute("data-triage-category") || "";
             if (!suggested) {
               showToast("Suggested reply is empty.", "danger");
               return;
             }
-            const payload = { text: suggested };
-            if (grp) payload.expected_group = grp;
-            startScopedCommand(
-              "term:" + tkey,
-              "Sending suggested...",
-              "Send suggested reply to " + stripCorePrefix(tkey),
-              function () {
-                return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
+            const meta = terminalDisplayMeta(tkey);
+            dispatchWithOptionalConfirm(
+              {
+                text: suggested,
+                category: cat,
+                terminalKey: tkey,
+                group: grp,
+                terminal: meta.terminal
+              },
+              function (confirmInfo) {
+                const payload = { text: suggested };
+                if (grp) payload.expected_group = grp;
+                if (confirmInfo.confirmed) payload.confirmed = true;
+                if (confirmInfo.override_mutex) payload.override_mutex = true;
+                return startScopedCommand(
+                  "term:" + tkey,
+                  "Sending suggested...",
+                  "Send suggested reply to " + stripCorePrefix(tkey),
+                  function () {
+                    return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
+                  }
+                );
               }
             );
           });
@@ -9038,7 +9466,7 @@
           });
         });
         heroEl.querySelectorAll("[data-hero-reply-submit]").forEach(function (btn) {
-          btn.addEventListener("click", async function () {
+          btn.addEventListener("click", function () {
             const rkey = btn.getAttribute("data-hero-reply-submit");
             const msg = String(heroReplyDrafts[rkey] || "").trim();
             if (!msg) {
@@ -9048,24 +9476,42 @@
             const decId = btn.getAttribute("data-dec-id");
             const tkey = btn.getAttribute("data-term-key");
             const grp = btn.getAttribute("data-term-group");
+            const dec = decId
+              ? (latestDecisions.find(function (item) { return String(item.id) === String(decId); }) || null)
+              : null;
+            const resolvedKey = (dec && dec.terminal_key) || tkey || "";
+            const meta = resolvedKey ? terminalDisplayMeta(resolvedKey) : { terminal: null };
             const scopeKey = decId ? ("dec:" + decId) : ("term:" + tkey);
             const toastLabel = decId ? ("Reply to decision #" + decId) : ("Send to " + stripCorePrefix(tkey));
-            delete heroReplyDrafts[rkey];
-            activeHeroReplyKey = null;
-            const status = await startScopedCommand(scopeKey, "Sending reply...", toastLabel, function () {
-              if (decId) {
-                return postJson("/api/decisions/" + decId + "/act", {
-                  action: "custom_reply",
-                  message: msg
+            dispatchWithOptionalConfirm(
+              {
+                text: msg,
+                category: (dec && dec.category) || "",
+                terminalKey: resolvedKey,
+                group: (dec && dec.group_key) || grp || "",
+                terminal: meta.terminal
+              },
+              async function (confirmInfo) {
+                delete heroReplyDrafts[rkey];
+                activeHeroReplyKey = null;
+                const status = await startScopedCommand(scopeKey, "Sending reply...", toastLabel, function () {
+                  if (decId) {
+                    const body = { action: "custom_reply", message: msg };
+                    if (confirmInfo.confirmed) body.confirmed = true;
+                    if (confirmInfo.override_mutex) body.override_mutex = true;
+                    return postJson("/api/decisions/" + decId + "/act", body);
+                  }
+                  const payload = { text: msg };
+                  if (grp) payload.expected_group = grp;
+                  if (confirmInfo.confirmed) payload.confirmed = true;
+                  if (confirmInfo.override_mutex) payload.override_mutex = true;
+                  return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
                 });
+                if (status === null || status === "failed") {
+                  heroReplyDrafts[rkey] = msg;
+                }
               }
-              const payload = { text: msg };
-              if (grp) payload.expected_group = grp;
-              return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
-            });
-            if (status === null || status === "failed") {
-              heroReplyDrafts[rkey] = msg;
-            }
+            );
           });
         });
       }
@@ -9128,13 +9574,16 @@
               ? '<button type="button" class="sm" disabled data-tip="' + esc(TIP_TERMINAL_CLOSED) + '">Open</button>'
               : "");
 
+          const decAcceptNeedsConfirm = Boolean(canActOnTerminal && replyPrompt && needsSendConfirmation(replyPrompt, d.category));
           let actHtml = "";
           if (isOpen) {
             if (isQueued) {
               actHtml = renderQueuedControls(pending);
             } else if (authenticated) {
               actHtml =
-                (canActOnTerminal && replyPrompt ? '<button type="button" class="sm primary" data-dec-accept="' + d.id + '" data-tip="' + esc(TIP_SEND_SUGGESTED) + '">Send suggested</button>' : "") +
+                (canActOnTerminal && replyPrompt
+                  ? '<button type="button" class="sm ' + (decAcceptNeedsConfirm ? "warn-btn" : "primary") + '" data-dec-accept="' + d.id + '"' + (decAcceptNeedsConfirm ? ' data-confirm-required="1"' : "") + ' data-tip="' + esc(TIP_SEND_SUGGESTED) + '">' + (decAcceptNeedsConfirm ? "Confirm &amp; send" : "Send suggested") + '</button>'
+                  : "") +
                 (canActOnTerminal ? '<button type="button" class="sm" data-dec-reply="' + d.id + '" data-tip="' + esc(TIP_REPLY_DECISION) + '">Reply</button>' : "") +
                 '<button type="button" class="sm" data-dec-resolve="' + d.id + '" data-tip="' + esc(TIP_RESOLVE_DECISION) + '">Resolve</button>';
             } else {
@@ -9203,12 +9652,28 @@
         bodyEl.querySelectorAll("[data-dec-accept]").forEach(function (el) {
           el.addEventListener("click", function () {
             const decId = el.getAttribute("data-dec-accept");
-            startScopedCommand(
-              "dec:" + decId,
-              "Sending suggested...",
-              "Send suggested reply for decision #" + decId,
-              function () {
-                return postJson("/api/decisions/" + decId + "/act", { action: "accept_recommended" });
+            const dec = latestDecisions.find(function (item) { return String(item.id) === String(decId); }) || null;
+            const meta = dec ? terminalDisplayMeta(dec.terminal_key) : { terminal: null };
+            dispatchWithOptionalConfirm(
+              {
+                text: (dec && dec.reply_prompt) || "",
+                category: (dec && dec.category) || "",
+                terminalKey: (dec && dec.terminal_key) || "",
+                group: (dec && dec.group_key) || "",
+                terminal: meta.terminal
+              },
+              function (confirmInfo) {
+                const body = { action: "accept_recommended" };
+                if (confirmInfo.confirmed) body.confirmed = true;
+                if (confirmInfo.override_mutex) body.override_mutex = true;
+                return startScopedCommand(
+                  "dec:" + decId,
+                  "Sending suggested...",
+                  "Send suggested reply for decision #" + decId,
+                  function () {
+                    return postJson("/api/decisions/" + decId + "/act", body);
+                  }
+                );
               }
             );
           });
@@ -9222,15 +9687,28 @@
               showToast("Reply message is required.", "danger");
               return;
             }
-            startScopedCommand(
-              "dec:" + decId,
-              "Sending choice...",
-              "Send \"" + label + "\" for decision #" + decId,
-              function () {
-                return postJson("/api/decisions/" + decId + "/act", {
-                  action: "custom_reply",
-                  message: msg
-                });
+            const dec = latestDecisions.find(function (item) { return String(item.id) === String(decId); }) || null;
+            const meta = dec ? terminalDisplayMeta(dec.terminal_key) : { terminal: null };
+            dispatchWithOptionalConfirm(
+              {
+                text: msg,
+                category: (dec && dec.category) || "",
+                terminalKey: (dec && dec.terminal_key) || "",
+                group: (dec && dec.group_key) || "",
+                terminal: meta.terminal
+              },
+              function (confirmInfo) {
+                const body = { action: "custom_reply", message: msg };
+                if (confirmInfo.confirmed) body.confirmed = true;
+                if (confirmInfo.override_mutex) body.override_mutex = true;
+                return startScopedCommand(
+                  "dec:" + decId,
+                  "Sending choice...",
+                  "Send \"" + label + "\" for decision #" + decId,
+                  function () {
+                    return postJson("/api/decisions/" + decId + "/act", body);
+                  }
+                );
               }
             );
           });
@@ -9272,29 +9750,42 @@
           });
         });
         bodyEl.querySelectorAll("[data-reply-submit]").forEach(function (btn) {
-          btn.addEventListener("click", async function () {
+          btn.addEventListener("click", function () {
             const decId = Number(btn.getAttribute("data-reply-submit"));
             const msg = String(replyDrafts[decId] || "").trim();
             if (!msg) {
               showToast("Reply message is required.", "danger");
               return;
             }
-            delete replyDrafts[decId];
-            activeReplyDecisionId = null;
-            const status = await startScopedCommand(
-              "dec:" + decId,
-              "Sending reply...",
-              "Reply to decision #" + decId,
-              function () {
-                return postJson("/api/decisions/" + decId + "/act", {
-                  action: "custom_reply",
-                  message: msg
-                });
+            const dec = latestDecisions.find(function (item) { return Number(item.id) === decId; }) || null;
+            const meta = dec ? terminalDisplayMeta(dec.terminal_key) : { terminal: null };
+            dispatchWithOptionalConfirm(
+              {
+                text: msg,
+                category: (dec && dec.category) || "",
+                terminalKey: (dec && dec.terminal_key) || "",
+                group: (dec && dec.group_key) || "",
+                terminal: meta.terminal
+              },
+              async function (confirmInfo) {
+                delete replyDrafts[decId];
+                activeReplyDecisionId = null;
+                const body = { action: "custom_reply", message: msg };
+                if (confirmInfo.confirmed) body.confirmed = true;
+                if (confirmInfo.override_mutex) body.override_mutex = true;
+                const status = await startScopedCommand(
+                  "dec:" + decId,
+                  "Sending reply...",
+                  "Reply to decision #" + decId,
+                  function () {
+                    return postJson("/api/decisions/" + decId + "/act", body);
+                  }
+                );
+                if (status === null || status === "failed") {
+                  replyDrafts[decId] = msg;
+                }
               }
             );
-            if (status === null || status === "failed") {
-              replyDrafts[decId] = msg;
-            }
           });
         });
         bodyEl.querySelectorAll("[data-dec-resolve]").forEach(function (el) {
@@ -14441,6 +14932,7 @@
       });
 
       loadPluginViewsMeta();
+      prefetchGlobalSkills();
       refresh();
       connectSse();
       setInterval(function () {

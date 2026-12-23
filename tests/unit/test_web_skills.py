@@ -85,6 +85,36 @@ description: |
     assert web_skills.parse_skill_frontmatter("# No frontmatter\n") == {}
     assert web_skills.parse_skill_frontmatter("---\nname: unclosed\n") == {}
 
+    doc_manual = """\
+---
+name: manual-deploy
+description: Deploy to prod.
+disable-model-invocation: true
+---
+"""
+    fm_manual = web_skills.parse_skill_frontmatter(doc_manual)
+    assert fm_manual["name"] == "manual-deploy"
+    assert fm_manual["disable_model_invocation"] == "true"
+
+
+def test_discover_skills_exposes_disable_model_invocation(tmp_path: Path) -> None:
+    web_skills.clear_skill_cache()
+    fake_home = tmp_path / "home"
+    _write_skill(
+        fake_home / ".agents" / "skills",
+        "manual-only",
+        "---\nname: manual-only\ndescription: Manual skill\ndisable-model-invocation: true\n---\n",
+    )
+    _write_skill(
+        fake_home / ".agents" / "skills",
+        "auto-ok",
+        "---\nname: auto-ok\ndescription: Normal skill\n---\n",
+    )
+    res = web_skills.discover_skills(home=fake_home)
+    by_name = {item["name"]: item for item in res["skills"]}
+    assert by_name["manual-only"]["disable_model_invocation"] is True
+    assert by_name["auto-ok"]["disable_model_invocation"] is False
+
 
 def test_discover_skills_precedence_dedup_symlinks_and_mtime_cache(tmp_path: Path) -> None:
     web_skills.clear_skill_cache()

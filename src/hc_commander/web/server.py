@@ -1128,16 +1128,26 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                             if raw_action == "accept_recommended"
                             else "decision_reply"
                         )
+                        dec_payload: dict[str, Any] = {
+                            "decision_id": dec_id,
+                            "text": text,
+                            "operator_direct": True,
+                            "source": "web",
+                            "auth_method": auth.method,
+                        }
+                        if body.get("confirmed") is True or body.get("confirm_merge") is True:
+                            dec_payload["operator_confirmed"] = True
+                        if (
+                            body.get("override_mutex") is True
+                            or body.get("override_pr_flow") is True
+                        ):
+                            dec_payload["override_mutex"] = True
                         cmd = repo.enqueue_command(
                             actor=auth.actor,
                             terminal_key=target_dec.terminal_key,
                             expected_group=target_dec.group_key,
                             action=queue_action,
-                            payload={
-                                "decision_id": dec_id,
-                                "text": text,
-                                "operator_direct": True,
-                            },
+                            payload=dec_payload,
                         )
                 self._notify_change("command", wake=True)
                 self._send_json(
@@ -1165,13 +1175,24 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 raw_group = body.get("expected_group")
                 expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
                 force = bool(body.get("force", False))
+                send_payload: dict[str, Any] = {
+                    "text": text,
+                    "force": force,
+                    "operator_direct": True,
+                    "source": "web",
+                    "auth_method": auth.method,
+                }
+                if body.get("confirmed") is True or body.get("confirm_merge") is True:
+                    send_payload["operator_confirmed"] = True
+                if body.get("override_mutex") is True or body.get("override_pr_flow") is True:
+                    send_payload["override_mutex"] = True
                 with StateRepo(db_path) as repo:
                     cmd = repo.enqueue_command(
                         actor=auth.actor,
                         terminal_key=tkey,
                         expected_group=expected_group,
                         action="send",
-                        payload={"text": text, "force": force, "operator_direct": True},
+                        payload=send_payload,
                     )
                 self._notify_change("command", wake=True)
                 self._send_json(
@@ -1365,18 +1386,25 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                 raw_group = body.get("expected_group")
                 expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
                 send_prompt = str(body.get("send_prompt", "") or "").strip()
+                put_payload: dict[str, Any] = {
+                    "file_path": str(staged_path),
+                    "name": safe_name,
+                    "send_prompt": send_prompt,
+                    "operator_direct": True,
+                    "source": "web",
+                    "auth_method": auth.method,
+                }
+                if body.get("confirmed") is True or body.get("confirm_merge") is True:
+                    put_payload["operator_confirmed"] = True
+                if body.get("override_mutex") is True or body.get("override_pr_flow") is True:
+                    put_payload["override_mutex"] = True
                 with StateRepo(db_path) as repo:
                     cmd = repo.enqueue_command(
                         actor=auth.actor,
                         terminal_key=tkey,
                         expected_group=expected_group,
                         action="put",
-                        payload={
-                            "file_path": str(staged_path),
-                            "name": safe_name,
-                            "send_prompt": send_prompt,
-                            "operator_direct": True,
-                        },
+                        payload=put_payload,
                     )
                 self._notify_change("command", wake=True)
                 self._send_json(

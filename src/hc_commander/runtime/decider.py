@@ -182,7 +182,9 @@ def build_decide_prompt(
         "reply_prompt with that exact ready-to-send verbatim message. Reserve reply_prompt='' "
         "ONLY for purely external/manual tasks where nothing should be sent to the terminal "
         "yet, or for ambiguous choices with no recommended default. Never put instructions "
-        "addressed to the human in reply_prompt.\n"
+        "addressed to the human in reply_prompt. When reply_prompt invokes a slash command "
+        "(starting with '/'), write ONLY the single-line slash command with no leading "
+        "commentary or extra lines.\n"
         "- suggested_replies: optional array of up to 3 discrete quick-reply choices "
         '(each {"label": "...", "prompt": "..."}) for action=\'escalate\' when the '
         "human faces genuine discrete alternatives (e.g. Option A vs Option B) that can be "

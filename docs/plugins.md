@@ -61,7 +61,7 @@ Inside `register(registry)`, call any subset of these eight registration methods
 3. **`registry.register_policy_guard(guard)`** (`PolicyGuard`)
    - Attribute: `guard_id: str`
    - Methods: `prompt_fragments(target, signals) -> list[str]`, `evaluate_action(target, *, text, action, signals) -> GuardDecision`
-   - For queued commands, `signals` also carries `actor`, and `operator_direct` is `True` only when the user issued it on the web page: a send, an attachment, or a decision accept or reply.
+   - For queued commands, `signals` also carries provenance keys: `actor`, `source` (`"web"` or `"cli"`), `auth_method` (`"tailscale"`, `"cookie"`, or `"bearer"`), `operator_direct` (`True` only for authenticated web send/put/decision commands), `operator_confirmed` (`True` after two-step web modal confirmation), `override_mutex`, `command_action`, `command_id`, and `decision_id`. Initial prompts on `hcc spawn --prompt` are evaluated before terminal creation with `action="spawn_prompt"`.
    - Precedence across all guards: `deny > escalate > rewrite > allow`. A `rewrite` passes the rewritten text to subsequent guards.
 4. **`registry.register_watcher(watcher)`** (`Watcher`)
    - Attributes: `plugin_id: str`, `interval_seconds: int`
