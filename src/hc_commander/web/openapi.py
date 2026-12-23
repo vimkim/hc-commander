@@ -13,6 +13,11 @@ PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/launchers", "Available interactive launchers for spawn"),
     (
         "GET",
+        "/api/skills",
+        "Discover available SKILL.md slash-command skills from project and user directories",
+    ),
+    (
+        "GET",
         "/api/spawn/options",
         "Available groups, roles, launchers, and recent directories for spawn",
     ),
@@ -306,6 +311,29 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                     }
                 },
             }
+        elif route == "/api/skills":
+            op["parameters"] = [
+                {
+                    "name": "cwd",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "string"},
+                    "description": (
+                        "Optional working directory to include project-local "
+                        ".agents/skills and .claude/skills."
+                    ),
+                },
+                {
+                    "name": "terminal_key",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "string"},
+                    "description": (
+                        "Optional terminal key used to resolve project-local cwd "
+                        "when cwd is not supplied."
+                    ),
+                },
+            ]
         elif route == "/api/fs/list":
             op["parameters"] = [
                 {

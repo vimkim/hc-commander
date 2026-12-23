@@ -53,6 +53,7 @@ from hc_commander.web.push import (
     push_available,
     send_webpush,
 )
+from hc_commander.web.skills import discover_skills
 from hc_commander.web.snapshot import (
     load_web_audit,
     load_web_commands,
@@ -485,6 +486,19 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                     socket_path=ctx.socket_path,
                     observe=observe,
                     shutdown_event=ctx.shutdown_event,
+                )
+                return
+            if path == "/api/skills":
+                raw_cwd = qs.get("cwd", [""])[0].strip() or None
+                raw_tkey = qs.get("terminal_key", [""])[0].strip() or None
+                self._send_json(
+                    HTTPStatus.OK,
+                    discover_skills(
+                        cwd=raw_cwd,
+                        terminal_key=raw_tkey,
+                        session=ctx.session,
+                        socket_path=ctx.socket_path,
+                    ),
                 )
                 return
             if path == "/api/launchers":

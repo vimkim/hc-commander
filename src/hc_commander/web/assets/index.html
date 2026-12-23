@@ -35,6 +35,7 @@
       --ink-strong: #111418;
       --muted: #5c6670;
       --accent: #1c7ed6;
+      --accent-ink: #ffffff;
       --accent-soft: rgba(28, 126, 214, 0.08);
       --accent-border: rgba(28, 126, 214, 0.35);
       --ok: #2b8a3e;
@@ -72,6 +73,7 @@
       --ink-strong: #d7dae0;
       --muted: #8e95a3;
       --accent: #61afef;
+      --accent-ink: #111418;
       --accent-soft: rgba(97, 175, 239, 0.12);
       --accent-border: rgba(97, 175, 239, 0.4);
       --ok: #98c379;
@@ -2352,9 +2354,10 @@
       border-bottom: 1px solid var(--line);
     }
     .screen-controls {
+      position: relative;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       padding: 10px 14px;
       background: var(--surface);
       flex-shrink: 0;
@@ -2372,21 +2375,116 @@
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       padding-bottom: 2px;
       scrollbar-width: thin;
     }
     .screen-keys button {
       flex: 0 0 auto;
     }
+    .key-mod-btn {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      background: var(--recessed);
+    }
+    .key-mod-btn.armed {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .key-mod-btn.armed:hover {
+      background: var(--accent);
+    }
+    .key-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--line);
+      flex: 0 0 auto;
+      margin: 0 1px;
+    }
+    .screen-keys-more {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 6px;
+      border-radius: 4px;
+      background: var(--recessed);
+      border: 1px solid var(--line);
+    }
+    .screen-keys-more.open {
+      display: flex;
+    }
+    .screen-keys-more button {
+      flex: 0 0 auto;
+    }
+    .screen-chord-bar {
+      display: none;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .screen-chord-bar.open {
+      display: flex;
+    }
+    .screen-chord-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 3px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+    .screen-chord-input {
+      width: 132px;
+      min-width: 96px;
+      padding: 3px 7px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      background: var(--surface);
+      flex: 0 1 140px;
+    }
+    .screen-chord-chips {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      align-items: center;
+      gap: 4px;
+      flex: 1 1 150px;
+      min-width: 0;
+      scrollbar-width: thin;
+    }
+    .screen-chord-chips button {
+      flex: 0 0 auto;
+      font-family: var(--font-mono);
+      padding: 2px 7px;
+      font-size: 11.5px;
+    }
     .screen-send-row {
       display: flex;
       flex-wrap: wrap;
       align-items: flex-end;
-      gap: 8px;
+      gap: 6px 8px;
+    }
+    .screen-send-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
     }
     .screen-send-row textarea {
-      flex: 1 1 240px;
+      flex: 1 1 220px;
       min-width: 160px;
       min-height: 40px;
       max-height: 140px;
@@ -2396,6 +2494,170 @@
     }
     .screen-attach-icon {
       display: none;
+    }
+    .skill-picker {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: calc(100% + 4px);
+      z-index: 45;
+      display: none;
+      flex-direction: column;
+      max-height: min(360px, 52vh);
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      box-shadow: 0 -6px 24px rgba(17, 20, 24, 0.16);
+      overflow: hidden;
+    }
+    :root[data-theme="dark"] .skill-picker {
+      box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.5);
+    }
+    .skill-picker.open {
+      display: flex;
+    }
+    .skill-picker-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 10px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+    .skill-picker-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+    .skill-picker-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-strong);
+      white-space: nowrap;
+    }
+    .skill-picker-search {
+      flex: 1 1 120px;
+      min-width: 0;
+      padding: 4px 8px;
+      font-size: 12.5px;
+    }
+    .skill-picker-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 4px 0;
+    }
+    .skill-section-label {
+      padding: 4px 12px 2px;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .skill-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid var(--line);
+    }
+    .skill-item:last-child {
+      border-bottom: none;
+    }
+    .skill-item:hover {
+      background: var(--hover);
+    }
+    .skill-item.active {
+      background: var(--accent-soft);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .skill-item-main {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .skill-item-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .skill-name {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .skill-arg {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--recessed);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      padding: 0 5px;
+    }
+    .skill-source {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 0 5px;
+      border-radius: 3px;
+      border: 1px solid var(--line);
+      background: var(--recessed);
+      color: var(--muted);
+    }
+    .skill-source.is-project {
+      color: var(--ok);
+      border-color: var(--ok);
+      background: var(--ok-soft);
+    }
+    .skill-desc {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+    .skill-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .skill-picker-empty {
+      padding: 14px 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+      text-align: center;
+    }
+    .skill-picker-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 10px;
+      background: var(--bg);
+      border-top: 1px solid var(--line);
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .skill-picker-args {
+      flex: 1 1 160px;
+      min-width: 120px;
+      padding: 3px 7px;
+      font-size: 12px;
+      font-family: var(--font-mono);
     }
     .screen-feedback {
       font-size: 12px;
@@ -3134,7 +3396,8 @@
         padding: 7px calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
         border-top: 1px solid var(--line);
       }
-      .screen-controls:not(.keys-open) .screen-keys {
+      .screen-controls:not(.keys-open) .screen-keys,
+      .screen-controls:not(.keys-open) .screen-keys-more {
         display: none;
       }
       .screen-keys {
@@ -3174,13 +3437,22 @@
         resize: none;
       }
       #screen-attach-btn,
-      #screen-keys-toggle-btn {
+      #screen-keys-toggle-btn,
+      #screen-skill-btn {
         flex: 0 0 auto;
         min-height: 40px;
         padding: 0 9px;
         border-radius: 10px;
         font-size: 12px;
         font-weight: 500;
+      }
+      .screen-send-tools {
+        gap: 5px;
+      }
+      #screen-skill-btn {
+        font-family: var(--font-mono);
+        font-weight: 600;
+        padding: 0 8px;
       }
       #screen-attach-btn {
         min-width: 40px;
@@ -3369,6 +3641,27 @@
         font-weight: 600;
         border-color: var(--accent-border);
         color: var(--accent);
+      }
+      .screen-keys button, .screen-keys-more button, .screen-chord-chips button {
+        min-height: 34px;
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+      .screen-chord-input {
+        flex: 1 1 110px;
+        min-height: 34px;
+      }
+      .screen-chord-chips {
+        order: 3;
+        flex: 1 0 100%;
+      }
+      .skill-picker {
+        left: 8px;
+        right: 8px;
+        max-height: min(340px, 56vh);
+      }
+      .skill-item {
+        padding: 9px 10px;
       }
       #terminals-section .table-wrap { border: none; background: transparent; overflow: visible; }
       #terminals-section thead { display: none; }
@@ -3721,23 +4014,63 @@
     <div id="screen-prompt-slot" class="sr-prompt-slot" style="display:none"></div>
     <div class="screen-controls" id="screen-controls">
       <div id="screen-auth-note" class="screen-auth-banner"></div>
-      <div class="screen-keys" id="screen-keys">
-        <button type="button" class="sm" data-send-key="enter">Enter</button>
-        <button type="button" class="sm" data-send-key="up">Up</button>
-        <button type="button" class="sm" data-send-key="down">Down</button>
-        <button type="button" class="sm" data-send-key="left">Left</button>
-        <button type="button" class="sm" data-send-key="right">Right</button>
-        <button type="button" class="sm" data-send-key="esc">Esc</button>
-        <button type="button" class="sm" data-send-key="tab">Tab</button>
-        <button type="button" class="sm" data-send-key="ctrl+c">Ctrl+C</button>
-        <button type="button" class="sm" data-send-text="y">y</button>
-        <button type="button" class="sm" data-send-text="n">n</button>
+      <div class="skill-picker" id="skill-picker" role="dialog" aria-label="Slash-command skill picker">
+        <div class="skill-picker-head">
+          <span class="skill-picker-title" id="skill-picker-title">Skills</span>
+          <input type="search" id="skill-picker-search" class="skill-picker-search" placeholder="Search skills..." autocomplete="off" spellcheck="false">
+          <div class="skill-picker-head-actions">
+            <button type="button" class="sm" id="skill-picker-refresh" title="Reload skills list">Reload</button>
+            <button type="button" class="sm" id="skill-picker-close" title="Close skill picker (Esc)">Close</button>
+          </div>
+        </div>
+        <div class="skill-picker-list" id="skill-picker-list" role="listbox" aria-label="Available skills"></div>
+        <div class="skill-picker-foot">
+          <input type="text" id="skill-picker-args" class="skill-picker-args" placeholder="Optional arguments for Live PTY..." autocomplete="off" style="display:none">
+          <span id="skill-picker-hint">Up/Down navigate, Enter/Tab insert, Ctrl+Enter send, Esc close</span>
+        </div>
+      </div>
+      <div class="screen-keys" id="screen-keys" role="toolbar" aria-label="Terminal keys and sticky modifiers">
+        <button type="button" class="sm key-mod-btn" id="key-mod-ctrl" data-key-mod="ctrl" aria-pressed="false" title="Sticky Ctrl modifier: tap to arm for next key, tap again to cancel">Ctrl</button>
+        <button type="button" class="sm key-mod-btn" id="key-mod-alt" data-key-mod="alt" aria-pressed="false" title="Sticky Alt modifier: tap to arm for next key, tap again to cancel">Alt</button>
+        <span class="key-sep" aria-hidden="true"></span>
+        <button type="button" class="sm" data-send-key="esc" title="Escape">Esc</button>
+        <button type="button" class="sm" data-send-key="tab" title="Tab">Tab</button>
+        <button type="button" class="sm" data-send-key="shift+tab" title="Shift+Tab (Backtab)">S-Tab</button>
+        <button type="button" class="sm" data-send-key="enter" title="Enter">Enter</button>
+        <button type="button" class="sm" data-send-key="alt+m" title="Alt+M">Alt+M</button>
+        <button type="button" class="sm" data-send-key="alt+enter" title="Alt+Enter">Alt+↵</button>
+        <button type="button" class="sm" data-send-key="up" title="Arrow Up" aria-label="Arrow Up">↑</button>
+        <button type="button" class="sm" data-send-key="down" title="Arrow Down" aria-label="Arrow Down">↓</button>
+        <button type="button" class="sm" data-send-key="left" title="Arrow Left" aria-label="Arrow Left">←</button>
+        <button type="button" class="sm" data-send-key="right" title="Arrow Right" aria-label="Arrow Right">→</button>
+        <button type="button" class="sm" data-send-key="ctrl+c" title="Ctrl+C (Interrupt)">Ctrl+C</button>
+        <button type="button" class="sm" id="screen-keys-more-btn" aria-expanded="false" title="Show additional terminal keys">More</button>
+      </div>
+      <div class="screen-keys-more" id="screen-keys-more" aria-label="Additional terminal keys">
+        <button type="button" class="sm" data-send-key="ctrl+d" title="Ctrl+D (EOF)">Ctrl+D</button>
+        <button type="button" class="sm" data-send-key="ctrl+o" title="Ctrl+O">Ctrl+O</button>
+        <button type="button" class="sm" data-send-key="ctrl+r" title="Ctrl+R (Reverse search)">Ctrl+R</button>
+        <button type="button" class="sm" data-send-key="ctrl+l" title="Ctrl+L (Clear screen)">Ctrl+L</button>
+        <button type="button" class="sm" data-send-key="backspace" title="Backspace">Bksp</button>
+        <button type="button" class="sm" data-send-key="home" title="Home">Home</button>
+        <button type="button" class="sm" data-send-key="end" title="End">End</button>
+        <button type="button" class="sm" data-send-text="y" title="Send y">y</button>
+        <button type="button" class="sm" data-send-text="n" title="Send n">n</button>
+      </div>
+      <div class="screen-chord-bar" id="screen-chord-bar" aria-label="Modifier chord input">
+        <span class="screen-chord-badge" id="screen-chord-badge">Alt +</span>
+        <input type="text" id="screen-chord-input" class="screen-chord-input" placeholder="Tap any key..." autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+        <div class="screen-chord-chips" id="screen-chord-chips"></div>
+        <button type="button" class="sm" id="screen-chord-cancel">Cancel</button>
       </div>
       <div class="screen-send-row">
         <input type="file" id="screen-file-input" style="display:none">
-        <button type="button" id="screen-attach-btn" title="Attach file or image via terminal.put" aria-label="Attach file or image"><svg class="screen-attach-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg><span class="screen-attach-text">Attach</span></button>
-        <button type="button" id="screen-keys-toggle-btn" class="screen-mobile-only" aria-pressed="false" aria-controls="screen-keys" title="Toggle quick terminal keys">Keys</button>
-        <textarea id="screen-send-input" rows="1" placeholder="Message terminal..."></textarea>
+        <div class="screen-send-tools">
+          <button type="button" id="screen-attach-btn" title="Attach file or image via terminal.put" aria-label="Attach file or image"><svg class="screen-attach-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg><span class="screen-attach-text">Attach</span></button>
+          <button type="button" id="screen-keys-toggle-btn" class="screen-mobile-only" aria-pressed="false" aria-controls="screen-keys" title="Toggle quick terminal keys">Keys</button>
+          <button type="button" id="screen-skill-btn" title="Search and insert slash-command skills (/skill)">/ Skill</button>
+        </div>
+        <textarea id="screen-send-input" rows="1" placeholder="Message or type / for skills..."></textarea>
         <button type="button" id="screen-send-btn" class="primary">Send</button>
       </div>
       <div id="screen-feedback" class="screen-feedback"></div>
@@ -3998,6 +4331,25 @@
       let ptyAuthenticated = false;
       let xtermLoadPromise = null;
       let pushSubscribed = false;
+
+      const stickyMods = { ctrl: false, alt: false };
+      let moreKeysOpen = false;
+      const COMPOSER_HISTORY_KEY = "hcc-composer-history";
+      const COMPOSER_HISTORY_LIMIT = 50;
+      let composerHistoryIdx = -1;
+      let composerDraftSaved = "";
+
+      const RECENT_SKILLS_KEY = "hcc-recent-skills";
+      const RECENT_SKILLS_LIMIT = 8;
+      const SKILLS_CACHE_TTL_MS = 60000;
+      const skillsCacheByScope = new Map();
+      let currentSkills = [];
+      let skillsLoading = false;
+      let skillPickerOpen = false;
+      let skillPickerTrigger = "button"; // "button" | "inline"
+      let skillPickerQuery = "";
+      let skillPickerMatches = [];
+      let skillPickerActiveIdx = 0;
 
       let sseSource = null;
       let sseLive = false;
@@ -5704,9 +6056,20 @@
         document.getElementById("screen-attach-btn").disabled = disabled;
         const keysToggleBtn = document.getElementById("screen-keys-toggle-btn");
         if (keysToggleBtn) keysToggleBtn.disabled = disabled;
-        document.querySelectorAll("[data-send-key], [data-send-text]").forEach(function (btn) {
+        const skillBtn = document.getElementById("screen-skill-btn");
+        if (skillBtn) skillBtn.disabled = !selectedTerminalKey;
+        document.querySelectorAll("[data-send-key], [data-send-text], [data-key-mod]").forEach(function (btn) {
           btn.disabled = disabled;
         });
+        const chordInput = document.getElementById("screen-chord-input");
+        if (chordInput) chordInput.disabled = disabled;
+        document.querySelectorAll("#screen-chord-chips button").forEach(function (btn) {
+          btn.disabled = disabled;
+        });
+        if (disabled && (stickyMods.ctrl || stickyMods.alt)) {
+          clearStickyModifiers();
+        }
+        if (skillPickerOpen) renderSkillPickerList();
         const note = document.getElementById("screen-auth-note");
         if (authenticated) {
           note.textContent = "";
@@ -6131,24 +6494,689 @@
         return xtermLoadPromise;
       }
 
-      function ptyKeyBytes(keyName) {
-        const map = {
-          enter: "\r",
-          up: "\x1b[A",
-          down: "\x1b[B",
-          right: "\x1b[C",
-          left: "\x1b[D",
-          esc: "\x1b",
-          tab: "\t",
-          "ctrl+c": "\x03"
-        };
-        return map[keyName] || null;
+      // HCC_KEY_HELPERS_START
+      function ctrlCharByte(ch) {
+        if (!ch || ch.length !== 1) return null;
+        const code = ch.charCodeAt(0);
+        if (code >= 97 && code <= 122) return String.fromCharCode(code - 96);
+        if (code >= 65 && code <= 90) return String.fromCharCode(code - 64);
+        if (ch === "@" || ch === " ") return "\x00";
+        if (ch === "[") return "\x1b";
+        if (ch === "\\") return "\x1c";
+        if (ch === "]") return "\x1d";
+        if (ch === "^") return "\x1e";
+        if (ch === "_") return "\x1f";
+        if (ch === "?") return "\x7f";
+        return null;
       }
+
+      function parseKeyChord(keyName) {
+        const raw = String(keyName || "").trim();
+        if (!raw) return null;
+        let ctrl = false;
+        let alt = false;
+        let shift = false;
+        let rest = raw;
+        while (true) {
+          const lower = rest.toLowerCase();
+          if (lower.startsWith("ctrl+") && rest.length > 5) {
+            ctrl = true;
+            rest = rest.slice(5);
+          } else if (lower.startsWith("alt+") && rest.length > 4) {
+            alt = true;
+            rest = rest.slice(4);
+          } else if (lower.startsWith("shift+") && rest.length > 6) {
+            shift = true;
+            rest = rest.slice(6);
+          } else {
+            break;
+          }
+        }
+        return { ctrl: ctrl, alt: alt, shift: shift, base: rest };
+      }
+
+      function combineKeyWithModifiers(keyName, mods) {
+        const parsed = parseKeyChord(keyName);
+        if (!parsed) return "";
+        const ctrl = parsed.ctrl || Boolean(mods && mods.ctrl);
+        const alt = parsed.alt || Boolean(mods && mods.alt);
+        const shift = parsed.shift || Boolean(mods && mods.shift);
+        const parts = [];
+        if (ctrl) parts.push("ctrl");
+        if (alt) parts.push("alt");
+        if (shift) parts.push("shift");
+        const base = parsed.base.length === 1 ? parsed.base : parsed.base.toLowerCase();
+        parts.push(base);
+        return parts.join("+");
+      }
+
+      function ptyKeyBytes(keyName) {
+        const parsed = parseKeyChord(keyName);
+        if (!parsed) return null;
+        const baseLower = parsed.base.toLowerCase();
+        const arrowMap = { up: "A", down: "B", right: "C", left: "D", home: "H", end: "F" };
+        if (arrowMap[baseLower]) {
+          const code = arrowMap[baseLower];
+          const modParam = 1 + (parsed.shift ? 1 : 0) + (parsed.alt ? 2 : 0) + (parsed.ctrl ? 4 : 0);
+          if (modParam === 1) return "\x1b[" + code;
+          return "\x1b[1;" + modParam + code;
+        }
+        if (baseLower === "backtab" || (baseLower === "tab" && parsed.shift)) {
+          return parsed.alt ? "\x1b\x1b[Z" : "\x1b[Z";
+        }
+        const simpleMap = {
+          enter: "\r",
+          esc: "\x1b",
+          escape: "\x1b",
+          tab: "\t",
+          backspace: "\x7f",
+          bspace: "\x7f",
+          delete: "\x1b[3~",
+          del: "\x1b[3~",
+          pageup: "\x1b[5~",
+          pgup: "\x1b[5~",
+          pagedown: "\x1b[6~",
+          pgdn: "\x1b[6~",
+          space: " "
+        };
+        if (simpleMap[baseLower] !== undefined) {
+          let seq = simpleMap[baseLower];
+          if (parsed.ctrl && baseLower === "space") seq = "\x00";
+          else if (parsed.ctrl && baseLower === "backspace") seq = "\x08";
+          if (parsed.alt) seq = "\x1b" + seq;
+          return seq;
+        }
+        if (parsed.base.length === 1) {
+          let seq = parsed.base;
+          if (parsed.ctrl) {
+            const ctrlSeq = ctrlCharByte(parsed.base);
+            if (!ctrlSeq) return null;
+            seq = ctrlSeq;
+          }
+          if (parsed.alt) seq = "\x1b" + seq;
+          return seq;
+        }
+        return null;
+      }
+
+      function applyStickyModifiersToPtyData(data, mods) {
+        if (!data || !mods || (!mods.ctrl && !mods.alt)) return null;
+        const arrowSeqMap = {
+          "\x1b[A": "up",
+          "\x1b[B": "down",
+          "\x1b[C": "right",
+          "\x1b[D": "left",
+          "\x1b[H": "home",
+          "\x1b[F": "end"
+        };
+        if (arrowSeqMap[data]) {
+          return ptyKeyBytes(combineKeyWithModifiers(arrowSeqMap[data], mods));
+        }
+        if (data === "\r" || data === "\n") {
+          return ptyKeyBytes(combineKeyWithModifiers("enter", mods));
+        }
+        if (data === "\x7f" || data === "\b") {
+          return ptyKeyBytes(combineKeyWithModifiers("backspace", mods));
+        }
+        if (data === "\t") {
+          return ptyKeyBytes(combineKeyWithModifiers("tab", mods));
+        }
+        if (data === "\x1b") {
+          return ptyKeyBytes(combineKeyWithModifiers("esc", mods));
+        }
+        if (data.length === 1) {
+          return ptyKeyBytes(combineKeyWithModifiers(data, mods));
+        }
+        return null;
+      }
+
+      function encodeKeyEventToPty(ev, mods) {
+        if (!ev || ev.type !== "keydown") return null;
+        const k = ev.key || "";
+        if (
+          k === "Shift" || k === "Control" || k === "Alt" || k === "Meta" ||
+          k === "AltGraph" || k === "CapsLock" || k === "Dead" || k === "Process"
+        ) {
+          return null;
+        }
+        if (typeof ev.getModifierState === "function" && ev.getModifierState("AltGraph")) {
+          return null;
+        }
+        if (ev.metaKey) return null;
+
+        const hasSticky = Boolean(mods && (mods.ctrl || mods.alt));
+        const effAlt = Boolean(ev.altKey || (mods && mods.alt));
+        const effCtrl = Boolean(ev.ctrlKey || (mods && mods.ctrl));
+
+        if (k === "Tab" && ev.shiftKey && !effAlt && !effCtrl) {
+          return { bytes: "\x1b[Z", consumedSticky: false, label: "Shift+Tab" };
+        }
+        if (!effAlt && !(mods && mods.ctrl)) {
+          return null;
+        }
+
+        const specialMap = {
+          Enter: "enter",
+          Backspace: "backspace",
+          Tab: "tab",
+          Escape: "esc",
+          ArrowUp: "up",
+          ArrowDown: "down",
+          ArrowLeft: "left",
+          ArrowRight: "right",
+          Home: "home",
+          End: "end",
+          Delete: "delete",
+          PageUp: "pageup",
+          PageDown: "pagedown",
+          " ": "space"
+        };
+        let base = specialMap[k] || "";
+        if (!base) {
+          const code = String(ev.code || "");
+          const keyLetter = /^Key([A-Z])$/.exec(code);
+          const keyDigit = /^Digit([0-9])$/.exec(code);
+          if (ev.altKey && keyLetter) {
+            base = ev.shiftKey ? keyLetter[1] : keyLetter[1].toLowerCase();
+          } else if (ev.altKey && keyDigit && !ev.shiftKey) {
+            base = keyDigit[1];
+          } else if (k.length === 1 && k.charCodeAt(0) < 128) {
+            base = k;
+          }
+        }
+        if (!base) return null;
+        const chord = combineKeyWithModifiers(base, {
+          ctrl: effCtrl,
+          alt: effAlt,
+          shift: Boolean(ev.shiftKey && (base === "tab" || base === "up" || base === "down" || base === "left" || base === "right"))
+        });
+        const bytes = ptyKeyBytes(chord);
+        if (!bytes) return null;
+        return { bytes: bytes, consumedSticky: hasSticky, label: chord };
+      }
+
+      function filterSkillsList(skills, query, recentNames) {
+        const list = Array.isArray(skills) ? skills : [];
+        const q = String(query || "").trim().toLowerCase();
+        const recentOrder = {};
+        (Array.isArray(recentNames) ? recentNames : []).forEach(function (name, idx) {
+          recentOrder[String(name || "").toLowerCase()] = idx;
+        });
+
+        if (!q) {
+          const recentItems = [];
+          const otherItems = [];
+          list.forEach(function (item) {
+            const key = String(item.name || "").toLowerCase();
+            if (Object.prototype.hasOwnProperty.call(recentOrder, key)) {
+              recentItems.push(item);
+            } else {
+              otherItems.push(item);
+            }
+          });
+          recentItems.sort(function (a, b) {
+            return recentOrder[a.name.toLowerCase()] - recentOrder[b.name.toLowerCase()];
+          });
+          return { recent: recentItems, others: otherItems, flat: recentItems.concat(otherItems) };
+        }
+
+        const scored = [];
+        list.forEach(function (item) {
+          const nameL = String(item.name || "").toLowerCase();
+          const descL = String(item.description || "").toLowerCase();
+          const argL = String(item.argument_hint || "").toLowerCase();
+          let rank = 99;
+          if (nameL === q) rank = 0;
+          else if (nameL.startsWith(q)) rank = 1;
+          else if (nameL.indexOf(q) !== -1) rank = 2;
+          else if (argL.indexOf(q) !== -1) rank = 3;
+          else if (descL.indexOf(q) !== -1) rank = 4;
+          if (rank < 99) {
+            const recRank = Object.prototype.hasOwnProperty.call(recentOrder, nameL) ? recentOrder[nameL] : 999;
+            scored.push({ item: item, rank: rank, recRank: recRank, nameL: nameL });
+          }
+        });
+        scored.sort(function (a, b) {
+          if (a.rank !== b.rank) return a.rank - b.rank;
+          if (a.recRank !== b.recRank) return a.recRank - b.recRank;
+          return a.nameL.localeCompare(b.nameL);
+        });
+        const flat = scored.map(function (entry) { return entry.item; });
+        return { recent: [], others: flat, flat: flat };
+      }
+      // HCC_KEY_HELPERS_END
 
       function sendPtyInput(text) {
         if (!ptySocket || ptySocket.readyState !== 1) return false;
         ptySocket.send(JSON.stringify({ type: "input", data: text }));
         return true;
+      }
+
+      const CHORD_PRESETS = {
+        alt: [
+          { label: "m", key: "m" },
+          { label: "Enter", key: "enter" },
+          { label: "b", key: "b" },
+          { label: "f", key: "f" },
+          { label: "d", key: "d" },
+          { label: "Bksp", key: "backspace" },
+          { label: "1", key: "1" },
+          { label: "2", key: "2" },
+          { label: "3", key: "3" }
+        ],
+        ctrl: [
+          { label: "c", key: "c" },
+          { label: "d", key: "d" },
+          { label: "o", key: "o" },
+          { label: "r", key: "r" },
+          { label: "l", key: "l" },
+          { label: "u", key: "u" },
+          { label: "w", key: "w" },
+          { label: "a", key: "a" },
+          { label: "e", key: "e" },
+          { label: "z", key: "z" }
+        ],
+        both: [
+          { label: "c", key: "c" },
+          { label: "d", key: "d" },
+          { label: "l", key: "l" },
+          { label: "r", key: "r" },
+          { label: "Enter", key: "enter" }
+        ]
+      };
+
+      function stickyModifierPrefix() {
+        if (stickyMods.ctrl && stickyMods.alt) return "Ctrl+Alt";
+        if (stickyMods.alt) return "Alt";
+        if (stickyMods.ctrl) return "Ctrl";
+        return "";
+      }
+
+      function renderStickyModifiers() {
+        const ctrlBtn = document.getElementById("key-mod-ctrl");
+        const altBtn = document.getElementById("key-mod-alt");
+        const chordBar = document.getElementById("screen-chord-bar");
+        const badge = document.getElementById("screen-chord-badge");
+        const input = document.getElementById("screen-chord-input");
+        const chipsEl = document.getElementById("screen-chord-chips");
+
+        if (ctrlBtn) {
+          ctrlBtn.classList.toggle("armed", stickyMods.ctrl);
+          ctrlBtn.setAttribute("aria-pressed", stickyMods.ctrl ? "true" : "false");
+        }
+        if (altBtn) {
+          altBtn.classList.toggle("armed", stickyMods.alt);
+          altBtn.setAttribute("aria-pressed", stickyMods.alt ? "true" : "false");
+        }
+        const prefix = stickyModifierPrefix();
+        if (!chordBar) return;
+        if (!prefix) {
+          chordBar.classList.remove("open");
+          if (input) input.value = "";
+          return;
+        }
+        chordBar.classList.add("open");
+        if (badge) badge.textContent = prefix + " +";
+        if (input) {
+          input.placeholder = "Tap key for " + prefix + "+...";
+          input.disabled = !authenticated || !selectedTerminalKey;
+        }
+        if (chipsEl) {
+          const presetKey = (stickyMods.ctrl && stickyMods.alt) ? "both" : (stickyMods.alt ? "alt" : "ctrl");
+          const chips = CHORD_PRESETS[presetKey] || [];
+          const disAttr = (!authenticated || !selectedTerminalKey) ? " disabled" : "";
+          chipsEl.innerHTML = chips.map(function (c) {
+            return '<button type="button" class="sm" data-chord-key="' + esc(c.key) + '"' + disAttr + '>' + esc(c.label) + '</button>';
+          }).join("");
+        }
+      }
+
+      function clearStickyModifiers() {
+        stickyMods.ctrl = false;
+        stickyMods.alt = false;
+        renderStickyModifiers();
+      }
+
+      function toggleStickyModifier(modName) {
+        if (!authenticated || !selectedTerminalKey) return;
+        if (modName !== "ctrl" && modName !== "alt") return;
+        stickyMods[modName] = !stickyMods[modName];
+        renderStickyModifiers();
+        if (stickyMods.ctrl || stickyMods.alt) {
+          setScreenFeedback(
+            stickyModifierPrefix() + " armed: tap a quick key or type into the chord input.",
+            "muted"
+          );
+        } else {
+          setScreenFeedback("");
+        }
+      }
+
+      function loadComposerHistoryMap() {
+        try {
+          const raw = sessionStorage.getItem(COMPOSER_HISTORY_KEY);
+          const parsed = raw ? JSON.parse(raw) : {};
+          return parsed && typeof parsed === "object" ? parsed : {};
+        } catch (e) {
+          return {};
+        }
+      }
+
+      function getComposerHistory(tkey) {
+        if (!tkey) return [];
+        const map = loadComposerHistoryMap();
+        const arr = map[tkey];
+        return Array.isArray(arr) ? arr : [];
+      }
+
+      function recordComposerHistory(tkey, text) {
+        const cleaned = String(text || "").trim();
+        if (!tkey || !cleaned) return;
+        const map = loadComposerHistoryMap();
+        const arr = Array.isArray(map[tkey]) ? map[tkey].slice() : [];
+        if (!arr.length || arr[arr.length - 1] !== cleaned) {
+          arr.push(cleaned);
+          while (arr.length > COMPOSER_HISTORY_LIMIT) arr.shift();
+          map[tkey] = arr;
+          try { sessionStorage.setItem(COMPOSER_HISTORY_KEY, JSON.stringify(map)); } catch (e) {}
+        }
+      }
+
+      function resetComposerHistoryNav() {
+        composerHistoryIdx = -1;
+        composerDraftSaved = "";
+      }
+
+      function loadRecentSkills() {
+        try {
+          const raw = localStorage.getItem(RECENT_SKILLS_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed.filter(function (s) { return typeof s === "string" && s.trim(); }) : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function recordRecentSkill(skillName) {
+        const cleaned = String(skillName || "").trim();
+        if (!cleaned) return;
+        const existing = loadRecentSkills().filter(function (s) {
+          return s.toLowerCase() !== cleaned.toLowerCase();
+        });
+        existing.unshift(cleaned);
+        while (existing.length > RECENT_SKILLS_LIMIT) existing.pop();
+        try { localStorage.setItem(RECENT_SKILLS_KEY, JSON.stringify(existing)); } catch (e) {}
+      }
+
+      async function fetchSkillsForTerminal(forceRefresh) {
+        const live = selectedTerminalKey ? latestTerminalByKey[selectedTerminalKey] : null;
+        const cwd = (live && live.cwd) || "";
+        const scopeKey = cwd || selectedTerminalKey || "__default__";
+        const cached = skillsCacheByScope.get(scopeKey);
+        if (!forceRefresh && cached && (Date.now() - cached.ts) < SKILLS_CACHE_TTL_MS) {
+          currentSkills = cached.skills;
+          if (skillPickerOpen) renderSkillPickerList();
+          return currentSkills;
+        }
+        skillsLoading = true;
+        if (skillPickerOpen) renderSkillPickerList();
+        const params = [];
+        if (cwd) params.push("cwd=" + encodeURIComponent(cwd));
+        else if (selectedTerminalKey) params.push("terminal_key=" + encodeURIComponent(selectedTerminalKey));
+        const url = "/api/skills" + (params.length ? "?" + params.join("&") : "");
+        try {
+          const res = await fetch(url);
+          const data = await res.json().catch(function () { return {}; });
+          const list = Array.isArray(data.skills) ? data.skills : [];
+          skillsCacheByScope.set(scopeKey, { ts: Date.now(), skills: list });
+          currentSkills = list;
+        } catch (err) {
+          if (!currentSkills.length) currentSkills = [];
+        } finally {
+          skillsLoading = false;
+          if (skillPickerOpen) renderSkillPickerList();
+        }
+        return currentSkills;
+      }
+
+      function renderSkillPickerList() {
+        const listEl = document.getElementById("skill-picker-list");
+        const titleEl = document.getElementById("skill-picker-title");
+        const hintEl = document.getElementById("skill-picker-hint");
+        const argsEl = document.getElementById("skill-picker-args");
+        if (!listEl) return;
+
+        const isPty = screenMode === "pty";
+        if (argsEl) {
+          argsEl.style.display = (isPty && skillPickerTrigger === "button") ? "" : "none";
+          argsEl.disabled = !authenticated;
+        }
+        if (hintEl) {
+          if (!authenticated) {
+            hintEl.textContent = "Read-only preview. Sign in to insert or send skills.";
+          } else if (isPty) {
+            hintEl.textContent = "Enter inserts into Live PTY, Ctrl+Enter sends now, Esc closes";
+          } else {
+            hintEl.textContent = "Up/Down navigate, Enter/Tab insert, Ctrl+Enter send, Esc close";
+          }
+        }
+
+        if (skillsLoading && !currentSkills.length) {
+          if (titleEl) titleEl.textContent = "Skills";
+          skillPickerMatches = [];
+          listEl.innerHTML = '<div class="skill-picker-empty">Loading skills...</div>';
+          return;
+        }
+
+        const recentNames = loadRecentSkills();
+        const filtered = filterSkillsList(currentSkills, skillPickerQuery, recentNames);
+        skillPickerMatches = filtered.flat;
+        if (skillPickerActiveIdx >= skillPickerMatches.length) {
+          skillPickerActiveIdx = Math.max(0, skillPickerMatches.length - 1);
+        }
+        if (titleEl) {
+          titleEl.textContent = "Skills (" + skillPickerMatches.length + ")";
+        }
+
+        if (!skillPickerMatches.length) {
+          listEl.innerHTML = '<div class="skill-picker-empty">' +
+            (skillPickerQuery ? ('No skills match "/' + esc(skillPickerQuery) + '".') : "No SKILL.md files found.") +
+            '</div>';
+          return;
+        }
+
+        const disAttr = authenticated ? "" : " disabled";
+        let globalIdx = 0;
+        function renderRow(item) {
+          const idx = globalIdx;
+          globalIdx += 1;
+          const activeCls = idx === skillPickerActiveIdx ? " active" : "";
+          const isProject = String(item.source || "").startsWith("project");
+          const sourceLabel = isProject ? "Project" : "User";
+          const argHtml = item.argument_hint
+            ? '<span class="skill-arg">' + esc(item.argument_hint) + '</span>'
+            : "";
+          const descHtml = item.description
+            ? '<div class="skill-desc">' + esc(item.description) + '</div>'
+            : "";
+          const actionsHtml = isPty
+            ? '<button type="button" class="sm" data-skill-act="compose" data-skill-idx="' + idx + '"' + disAttr + ' title="Insert into composer to edit arguments">Args</button>' +
+              '<button type="button" class="sm primary" data-skill-act="send" data-skill-idx="' + idx + '"' + disAttr + ' title="Send immediately to Live PTY">Send</button>'
+            : '<button type="button" class="sm primary" data-skill-act="send" data-skill-idx="' + idx + '"' + disAttr + ' title="Send /' + esc(item.name) + ' immediately">Send</button>';
+          return (
+            '<div class="skill-item' + activeCls + '" role="option" aria-selected="' + (idx === skillPickerActiveIdx ? "true" : "false") + '" data-skill-idx="' + idx + '">' +
+              '<div class="skill-item-main">' +
+                '<div class="skill-item-top">' +
+                  '<span class="skill-name">/' + esc(item.name) + '</span>' +
+                  argHtml +
+                  '<span class="skill-source' + (isProject ? " is-project" : "") + '" title="' + esc(item.source || "") + '">' + sourceLabel + '</span>' +
+                '</div>' +
+                descHtml +
+              '</div>' +
+              '<div class="skill-item-actions">' + actionsHtml + '</div>' +
+            '</div>'
+          );
+        }
+
+        const parts = [];
+        if (filtered.recent.length) {
+          parts.push('<div class="skill-section-label">Recent</div>');
+          filtered.recent.forEach(function (item) { parts.push(renderRow(item)); });
+          if (filtered.others.length) {
+            parts.push('<div class="skill-section-label">All skills</div>');
+            filtered.others.forEach(function (item) { parts.push(renderRow(item)); });
+          }
+        } else {
+          filtered.others.forEach(function (item) { parts.push(renderRow(item)); });
+        }
+        listEl.innerHTML = parts.join("");
+        const activeRow = listEl.querySelector(".skill-item.active");
+        if (activeRow && typeof activeRow.scrollIntoView === "function") {
+          activeRow.scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      function openSkillPicker(trigger, initialQuery) {
+        const picker = document.getElementById("skill-picker");
+        const searchEl = document.getElementById("skill-picker-search");
+        const argsEl = document.getElementById("skill-picker-args");
+        if (!picker) return;
+        skillPickerOpen = true;
+        skillPickerTrigger = trigger === "inline" ? "inline" : "button";
+        skillPickerQuery = String(initialQuery || "");
+        skillPickerActiveIdx = 0;
+        picker.classList.add("open");
+        if (searchEl) {
+          searchEl.style.display = skillPickerTrigger === "inline" ? "none" : "";
+          searchEl.value = skillPickerQuery;
+        }
+        if (argsEl && skillPickerTrigger === "button") {
+          argsEl.value = "";
+        }
+        renderSkillPickerList();
+        fetchSkillsForTerminal(false);
+        if (skillPickerTrigger === "button" && searchEl && window.innerWidth > 720) {
+          searchEl.focus();
+        }
+      }
+
+      function closeSkillPicker(restoreFocus) {
+        const picker = document.getElementById("skill-picker");
+        if (picker) picker.classList.remove("open");
+        const wasTrigger = skillPickerTrigger;
+        skillPickerOpen = false;
+        skillPickerQuery = "";
+        skillPickerActiveIdx = 0;
+        if (restoreFocus) {
+          if (wasTrigger === "inline" || screenMode !== "pty") {
+            const composer = document.getElementById("screen-send-input");
+            if (composer && !composer.disabled) composer.focus();
+          } else if (ptyTerm) {
+            ptyTerm.focus();
+          }
+        }
+      }
+
+      function moveSkillSelection(delta) {
+        if (!skillPickerMatches.length) return;
+        skillPickerActiveIdx = (skillPickerActiveIdx + delta + skillPickerMatches.length) % skillPickerMatches.length;
+        renderSkillPickerList();
+      }
+
+      function applySkillSelection(index, mode) {
+        const item = skillPickerMatches[index];
+        if (!item) return;
+        if (!authenticated || !selectedTerminalKey) {
+          setScreenFeedback("Sign in to insert or send skills.", "state-warn");
+          return;
+        }
+        recordRecentSkill(item.name);
+        const argsEl = document.getElementById("skill-picker-args");
+        const extraArgs = (argsEl && screenMode === "pty" && skillPickerTrigger === "button")
+          ? String(argsEl.value || "").trim()
+          : "";
+        const baseCmd = "/" + item.name + (extraArgs ? " " + extraArgs : "");
+        const composer = document.getElementById("screen-send-input");
+        const isPty = screenMode === "pty";
+
+        if (mode === "compose" || (!isPty && mode === "insert")) {
+          closeSkillPicker(false);
+          if (composer) {
+            composer.value = baseCmd + " ";
+            composer.focus();
+            composer.selectionStart = composer.selectionEnd = composer.value.length;
+          }
+          setScreenFeedback("Inserted /" + item.name, "muted");
+          return;
+        }
+
+        if (isPty) {
+          closeSkillPicker(false);
+          const ptyPayload = mode === "send" ? (baseCmd + "\r") : (baseCmd + " ");
+          if (sendPtyInput(ptyPayload)) {
+            if (mode === "send") recordComposerHistory(selectedTerminalKey, baseCmd);
+            setScreenFeedback(
+              (mode === "send" ? "Sent " : "Inserted ") + baseCmd + " to Live PTY",
+              "state-ok"
+            );
+            if (ptyTerm) ptyTerm.focus();
+            return;
+          }
+          // Fallback to composer/daemon if Live PTY socket is not connected.
+          if (mode === "send") {
+            queueTerminalText(baseCmd).then(function (cmdId) {
+              if (cmdId !== null) {
+                recordComposerHistory(selectedTerminalKey, baseCmd);
+                trackDrawerCommand(cmdId, "Skill /" + item.name);
+              }
+            });
+          } else if (composer) {
+            composer.value = baseCmd + " ";
+            composer.focus();
+          }
+          return;
+        }
+
+        // Transcript mode + "send"
+        closeSkillPicker(false);
+        if (composer && composer.value.trim().startsWith("/")) {
+          composer.value = "";
+        }
+        queueTerminalText(baseCmd).then(function (cmdId) {
+          if (cmdId !== null) {
+            recordComposerHistory(selectedTerminalKey, baseCmd);
+            trackDrawerCommand(cmdId, "Skill /" + item.name);
+          }
+        });
+      }
+
+      function syncInlineSkillAutocomplete() {
+        const composer = document.getElementById("screen-send-input");
+        if (!composer || !selectedTerminalKey) return;
+        const val = composer.value;
+        const caret = composer.selectionStart;
+        if (
+          composer.selectionStart === composer.selectionEnd &&
+          val.startsWith("/") &&
+          caret >= 1
+        ) {
+          const beforeCaret = val.slice(1, caret);
+          const afterCaret = val.slice(caret);
+          // Only trigger inline autocomplete while typing the slash command token itself (no spaces).
+          if (!/\s/.test(beforeCaret) && !/\s/.test(afterCaret)) {
+            if (!skillPickerOpen || skillPickerTrigger !== "inline") {
+              openSkillPicker("inline", beforeCaret);
+            } else {
+              skillPickerQuery = beforeCaret;
+              skillPickerActiveIdx = 0;
+              renderSkillPickerList();
+            }
+            return;
+          }
+        }
+        if (skillPickerOpen && skillPickerTrigger === "inline") {
+          closeSkillPicker(false);
+        }
       }
 
       // Show the terminal at its real size: shrink the font until its columns fit, then scroll.
@@ -6265,8 +7293,35 @@
           document.getElementById("screen-pty-reconnect-btn").style.display = "";
         });
 
+        ptyTerm.attachCustomKeyEventHandler(function (ev) {
+          if (!interactive) return true;
+          const encoded = encodeKeyEventToPty(ev, stickyMods);
+          if (!encoded) return true;
+          ev.preventDefault();
+          if (sendPtyInput(encoded.bytes)) {
+            if (encoded.consumedSticky) {
+              clearStickyModifiers();
+              setScreenFeedback("Sent " + encoded.label, "muted");
+            }
+          }
+          return false;
+        });
+
         ptyTerm.onData(function (data) {
-          if (interactive) sendPtyInput(data);
+          if (!interactive) return;
+          if (stickyMods.ctrl || stickyMods.alt) {
+            const modSeq = applyStickyModifiersToPtyData(data, stickyMods);
+            if (modSeq) {
+              const prefix = stickyModifierPrefix();
+              clearStickyModifiers();
+              if (sendPtyInput(modSeq)) {
+                setScreenFeedback("Sent " + prefix + " chord", "muted");
+              }
+              return;
+            }
+            clearStickyModifiers();
+          }
+          sendPtyInput(data);
         });
 
         if (typeof ResizeObserver !== "undefined") {
@@ -6391,6 +7446,7 @@
           setScreenKeysOpen(isPty);
         }
         renderPtyBanner();
+        if (skillPickerOpen) renderSkillPickerList();
         if (isPty) {
           stopScreenTimer();
           cancelScreenRequest();
@@ -6415,6 +7471,9 @@
         setScreenOptionsOpen(false);
         hideTooltip();
         closeCloseModal();
+        closeSkillPicker(false);
+        clearStickyModifiers();
+        resetComposerHistoryNav();
         screenFollowBottom = true;
         if (screenRenderer) screenRenderer.reset();
         const vv = window.visualViewport;
@@ -6442,12 +7501,16 @@
         setScreenMode(resolvedMode);
         syncScreenViewport();
         autoResizeScreenInput();
+        fetchSkillsForTerminal(false);
       }
 
       function closeScreen() {
         disconnectPty();
         cancelScreenRequest();
         if (screenRenderer) screenRenderer.reset();
+        closeSkillPicker(false);
+        clearStickyModifiers();
+        resetComposerHistoryNav();
         screenMode = "snapshot";
         selectedTerminalKey = null;
         selectedTerminalGroup = null;
@@ -6515,6 +7578,9 @@
           sendInFlight = false;
         }
         if (commandId === null) return;
+        recordComposerHistory(targetKey, draft);
+        resetComposerHistoryNav();
+        if (skillPickerOpen) closeSkillPicker(false);
         if (input.value === draft) {
           input.value = "";
           autoResizeScreenInput();
@@ -6528,21 +7594,25 @@
 
       async function queueTerminalKey(keyName) {
         if (!authenticated || !selectedTerminalKey) return;
+        const hadSticky = stickyMods.ctrl || stickyMods.alt;
+        const resolvedKey = hadSticky ? combineKeyWithModifiers(keyName, stickyMods) : keyName;
+        if (hadSticky) clearStickyModifiers();
         if (screenMode === "pty") {
-          const seq = ptyKeyBytes(keyName);
+          const seq = ptyKeyBytes(resolvedKey);
           if (seq && sendPtyInput(seq)) {
+            if (hadSticky) setScreenFeedback("Sent " + resolvedKey, "muted");
             if (ptyTerm) ptyTerm.focus();
             return;
           }
         }
-        const payload = { keys: [keyName] };
+        const payload = { keys: [resolvedKey] };
         if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
         const res = await postJson(
           "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/keys",
           payload
         );
         if (res && res.ok) {
-          trackDrawerCommand(res.command_id, "Key " + keyName);
+          trackDrawerCommand(res.command_id, "Key " + resolvedKey);
         }
       }
 
@@ -7428,7 +8498,11 @@
       document.getElementById("screen-backdrop").addEventListener("click", closeScreen);
       document.getElementById("screen-send-btn").addEventListener("click", queueTerminalSend);
       const screenSendInputEl = document.getElementById("screen-send-input");
-      screenSendInputEl.addEventListener("input", autoResizeScreenInput);
+      screenSendInputEl.addEventListener("input", function () {
+        resetComposerHistoryNav();
+        syncInlineSkillAutocomplete();
+        autoResizeScreenInput();
+      });
       screenSendInputEl.addEventListener("focus", function () {
         setTimeout(syncScreenViewport, 50);
       });
@@ -7436,9 +8510,90 @@
         setTimeout(syncScreenViewport, 80);
       });
       screenSendInputEl.addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+        if (ev.isComposing) return;
+        if (skillPickerOpen && skillPickerTrigger === "inline") {
+          if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            moveSkillSelection(1);
+            return;
+          }
+          if (ev.key === "ArrowUp") {
+            ev.preventDefault();
+            moveSkillSelection(-1);
+            return;
+          }
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            closeSkillPicker(true);
+            return;
+          }
+          if ((ev.key === "Tab" || ev.key === "Enter") && skillPickerMatches.length) {
+            ev.preventDefault();
+            const sendNow = ev.key === "Enter" && (ev.ctrlKey || ev.metaKey);
+            applySkillSelection(skillPickerActiveIdx, sendNow ? "send" : "insert");
+            return;
+          }
+        }
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
           ev.preventDefault();
           queueTerminalSend();
+          return;
+        }
+        if (ev.key === "Enter" && !ev.shiftKey) {
+          ev.preventDefault();
+          queueTerminalSend();
+          return;
+        }
+        if (ev.key === "Escape" && (stickyMods.ctrl || stickyMods.alt)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          clearStickyModifiers();
+          return;
+        }
+        if (
+          ev.key === "ArrowUp" &&
+          !ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey
+        ) {
+          const el = ev.target;
+          const onFirstLine = el.selectionStart === el.selectionEnd &&
+            el.value.slice(0, el.selectionStart).indexOf("\n") === -1;
+          if (onFirstLine) {
+            const hist = getComposerHistory(selectedTerminalKey);
+            if (hist.length) {
+              ev.preventDefault();
+              if (composerHistoryIdx === -1) {
+                composerDraftSaved = el.value;
+                composerHistoryIdx = hist.length - 1;
+              } else if (composerHistoryIdx > 0) {
+                composerHistoryIdx -= 1;
+              }
+              el.value = hist[composerHistoryIdx];
+              el.selectionStart = el.selectionEnd = el.value.length;
+            }
+          }
+          return;
+        }
+        if (
+          ev.key === "ArrowDown" &&
+          composerHistoryIdx !== -1 &&
+          !ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey
+        ) {
+          const el = ev.target;
+          const onLastLine = el.selectionStart === el.selectionEnd &&
+            el.value.slice(el.selectionEnd).indexOf("\n") === -1;
+          if (onLastLine) {
+            const hist = getComposerHistory(selectedTerminalKey);
+            ev.preventDefault();
+            composerHistoryIdx += 1;
+            if (composerHistoryIdx >= hist.length) {
+              composerHistoryIdx = -1;
+              el.value = composerDraftSaved;
+            } else {
+              el.value = hist[composerHistoryIdx];
+            }
+            el.selectionStart = el.selectionEnd = el.value.length;
+          }
         }
       });
       if (window.visualViewport) {
@@ -7449,6 +8604,146 @@
         syncScreenViewport();
         autoResizeScreenInput();
       });
+
+      document.querySelectorAll("[data-key-mod]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          toggleStickyModifier(btn.getAttribute("data-key-mod"));
+        });
+      });
+      document.getElementById("screen-keys-more-btn").addEventListener("click", function () {
+        moreKeysOpen = !moreKeysOpen;
+        const moreEl = document.getElementById("screen-keys-more");
+        const btn = document.getElementById("screen-keys-more-btn");
+        if (moreEl) moreEl.classList.toggle("open", moreKeysOpen);
+        if (btn) {
+          btn.setAttribute("aria-expanded", moreKeysOpen ? "true" : "false");
+          btn.classList.toggle("active-view", moreKeysOpen);
+          btn.textContent = moreKeysOpen ? "Less" : "More";
+        }
+      });
+      document.getElementById("screen-chord-cancel").addEventListener("click", function () {
+        clearStickyModifiers();
+        setScreenFeedback("");
+      });
+      document.getElementById("screen-chord-chips").addEventListener("click", function (ev) {
+        const btn = ev.target.closest("[data-chord-key]");
+        if (!btn || btn.disabled) return;
+        const baseKey = btn.getAttribute("data-chord-key");
+        if (baseKey) queueTerminalKey(baseKey);
+      });
+      document.getElementById("screen-chord-input").addEventListener("keydown", function (ev) {
+        if (ev.isComposing) return;
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          clearStickyModifiers();
+          setScreenFeedback("");
+          return;
+        }
+        const keyMap = {
+          Enter: "enter",
+          Backspace: "backspace",
+          Tab: "tab",
+          ArrowUp: "up",
+          ArrowDown: "down",
+          ArrowLeft: "left",
+          ArrowRight: "right",
+          Home: "home",
+          End: "end"
+        };
+        if (keyMap[ev.key]) {
+          ev.preventDefault();
+          ev.target.value = "";
+          queueTerminalKey(keyMap[ev.key]);
+        }
+      });
+      document.getElementById("screen-chord-input").addEventListener("input", function (ev) {
+        const val = String(ev.target.value || "");
+        if (!val) return;
+        ev.target.value = "";
+        const ch = val.charAt(val.length - 1);
+        if (ch === " ") {
+          queueTerminalKey("space");
+        } else {
+          queueTerminalKey(ch);
+        }
+      });
+
+      document.getElementById("screen-skill-btn").addEventListener("click", function () {
+        if (skillPickerOpen && skillPickerTrigger === "button") {
+          closeSkillPicker(true);
+        } else {
+          openSkillPicker("button", "");
+        }
+      });
+      document.getElementById("skill-picker-close").addEventListener("click", function () {
+        closeSkillPicker(true);
+      });
+      document.getElementById("skill-picker-refresh").addEventListener("click", function () {
+        fetchSkillsForTerminal(true);
+      });
+      document.getElementById("skill-picker-search").addEventListener("input", function (ev) {
+        skillPickerQuery = ev.target.value;
+        skillPickerActiveIdx = 0;
+        renderSkillPickerList();
+      });
+      document.getElementById("skill-picker-search").addEventListener("keydown", function (ev) {
+        if (ev.isComposing) return;
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          moveSkillSelection(1);
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          moveSkillSelection(-1);
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeSkillPicker(true);
+        } else if ((ev.key === "Enter" || ev.key === "Tab") && skillPickerMatches.length) {
+          ev.preventDefault();
+          const sendNow = ev.key === "Enter" && (ev.ctrlKey || ev.metaKey || ev.shiftKey);
+          applySkillSelection(skillPickerActiveIdx, sendNow ? "send" : "insert");
+        }
+      });
+      document.getElementById("skill-picker-args").addEventListener("keydown", function (ev) {
+        if (ev.isComposing) return;
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeSkillPicker(true);
+        } else if (ev.key === "Enter" && skillPickerMatches.length) {
+          ev.preventDefault();
+          applySkillSelection(skillPickerActiveIdx, "send");
+        }
+      });
+      document.getElementById("skill-picker-list").addEventListener("click", function (ev) {
+        const actBtn = ev.target.closest("[data-skill-act]");
+        if (actBtn) {
+          ev.stopPropagation();
+          const act = actBtn.getAttribute("data-skill-act");
+          const idx = parseInt(actBtn.getAttribute("data-skill-idx"), 10);
+          if (!Number.isNaN(idx)) applySkillSelection(idx, act);
+          return;
+        }
+        const row = ev.target.closest("[data-skill-idx]");
+        if (!row) return;
+        const idx = parseInt(row.getAttribute("data-skill-idx"), 10);
+        if (!Number.isNaN(idx)) {
+          skillPickerActiveIdx = idx;
+          applySkillSelection(idx, "insert");
+        }
+      });
+      document.addEventListener("click", function (ev) {
+        if (!skillPickerOpen) return;
+        const t = ev.target;
+        if (
+          t && t.closest &&
+          (t.closest("#skill-picker") || t.closest("#screen-skill-btn") || t.closest("#screen-send-input"))
+        ) {
+          return;
+        }
+        closeSkillPicker(false);
+      });
       document.querySelectorAll("[data-send-key]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           queueTerminalKey(btn.getAttribute("data-send-key"));
@@ -7457,6 +8752,14 @@
       document.querySelectorAll("[data-send-text]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           const text = btn.getAttribute("data-send-text");
+          if (stickyMods.ctrl || stickyMods.alt) {
+            queueTerminalKey(text);
+            return;
+          }
+          if (screenMode === "pty" && sendPtyInput(text + "\r")) {
+            if (ptyTerm) ptyTerm.focus();
+            return;
+          }
           queueTerminalText(text).then(function (commandId) {
             if (commandId !== null) trackDrawerCommand(commandId, "Send " + text);
           });
@@ -8242,6 +9545,15 @@
 
       document.addEventListener("keydown", function (ev) {
         if (ev.key !== "Escape") return;
+        if (skillPickerOpen) {
+          closeSkillPicker(true);
+          return;
+        }
+        if (stickyMods.ctrl || stickyMods.alt) {
+          clearStickyModifiers();
+          setScreenFeedback("");
+          return;
+        }
         const closeModal = document.getElementById("close-term-modal");
         if (closeModal && closeModal.style.display !== "none") {
           closeCloseModal();
@@ -8254,8 +9566,11 @@
         }
         if (selectedTerminalKey) {
           const active = document.activeElement;
+          const isInPty = Boolean(
+            screenMode === "pty" && active && active.closest && active.closest("#screen-pty-stage")
+          );
           const isEditingReply = active && active.hasAttribute && active.hasAttribute("data-reply-input");
-          if (!isEditingReply) {
+          if (!isEditingReply && !isInPty) {
             closeScreen();
           }
         }
