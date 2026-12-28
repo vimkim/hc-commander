@@ -11,6 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from hc_commander.config import CommanderConfig, is_cwd_trusted
+from hc_commander.domain.blocked import (
+    BlockedDispatchPlan,
+    get_blocked_kind,
+    plan_blocked_dispatch,
+)
 from hc_commander.domain.models import (
     CloseAudit,
     CloseCheckItem,
@@ -43,6 +48,7 @@ __all__ = [
     "find_targets",
     "spawn_target",
     "resolve_send_if_status",
+    "dispatch_terminal_send",
     "send_target",
     "close_target",
     "handoff_write",
@@ -584,6 +590,56 @@ def resolve_send_if_status(target: Target, if_status: str | None) -> str | None:
     return if_status
 
 
+def _read_blocked_screen_text(client: HcClient, target: Target) -> str:
+    try:
+        res = client.read_terminal(target.address, lines=40)
+    except Exception:
+        return ""
+    if isinstance(res, Mapping):
+        return str(res.get("text", "") or "")
+    return ""
+
+
+def dispatch_terminal_send(
+    client: HcClient,
+    target: Target,
+    text: str,
+    *,
+    if_status: str | None = None,
+    force: bool = False,
+    wait: bool = False,
+    timeout: int | None = None,
+) -> tuple[dict[str, Any], BlockedDispatchPlan]:
+    """Dispatch text or menu keys to a terminal, handling blocked (question) prompts safely."""
+    screen_text = ""
+    if target.effective_status == "blocked" and get_blocked_kind(target) == "question":
+        screen_text = _read_blocked_screen_text(client, target)
+    plan = plan_blocked_dispatch(target, text, force=force, screen_text=screen_text)
+    if plan.mode == "reject":
+        raise CommanderError(
+            plan.error_code or "HC_BLOCKED",
+            plan.reason,
+            fix=plan.fix,
+            details={
+                "terminal_key": target.terminal_key,
+                "address": target.address,
+                "blocked_kind": get_blocked_kind(target),
+            },
+        )
+    if plan.mode == "keys":
+        result = client.keys_terminal(target.address, list(plan.keys))
+        return result, plan
+    result = client.send_terminal(
+        target.address,
+        plan.text,
+        if_status=resolve_send_if_status(target, if_status),
+        force=plan.force,
+        wait=wait,
+        timeout=timeout,
+    )
+    return result, plan
+
+
 def send_target(
     client: HcClient,
     repo: StateRepo,
@@ -690,14 +746,28 @@ def send_target(
         )
         return {"queued": True, "command": to_jsonable(cmd)}
 
-    result = client.send_terminal(
-        target.address,
+    result, plan = dispatch_terminal_send(
+        client,
+        target,
         final_text,
-        if_status=resolve_send_if_status(target, if_status),
+        if_status=if_status,
         force=force,
         wait=wait,
         timeout=timeout,
     )
+    audit_detail: dict[str, Any] = {
+        "turn": result.get("turn"),
+        "started": result.get("started"),
+        "dispatch_mode": plan.mode,
+    }
+    if plan.mode == "keys":
+        audit_detail["keys"] = list(plan.keys)
+    if plan.force:
+        audit_detail["force"] = True
+    if plan.menu_choice is not None:
+        audit_detail["menu_choice"] = plan.menu_choice
+    if target.effective_status == "blocked":
+        audit_detail["blocked_kind"] = get_blocked_kind(target)
     repo.append_audit(
         actor=actor,
         action="send",
@@ -705,11 +775,12 @@ def send_target(
         terminal_key=target.terminal_key,
         group_key=target.group,
         rule_id=guard.rule_id,
-        detail={"turn": result.get("turn"), "started": result.get("started")},
+        detail=audit_detail,
     )
     return {
         "queued": False,
         "terminal_key": target.terminal_key,
+        "dispatch_mode": plan.mode,
         "guard": to_jsonable(guard),
         "result": result,
     }

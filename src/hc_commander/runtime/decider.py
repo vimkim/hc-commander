@@ -184,7 +184,11 @@ def build_decide_prompt(
         "yet, or for ambiguous choices with no recommended default. Never put instructions "
         "addressed to the human in reply_prompt. When reply_prompt invokes a slash command "
         "(starting with '/'), write ONLY the single-line slash command with no leading "
-        "commentary or extra lines.\n"
+        "commentary or extra lines. When status='blocked' and status_kind='question' with a "
+        "numbered choice menu on screen, set reply_prompt (and suggested_replies[].prompt) "
+        "to the exact single option number (e.g. '1', '2') rather than free-text prose or a "
+        "slash command that cannot run while the menu is open; when status='blocked' and "
+        "status_kind is 'permission' or 'auth', leave reply_prompt as ''.\n"
         "- suggested_replies: optional array of up to 3 discrete quick-reply choices "
         '(each {"label": "...", "prompt": "..."}) for action=\'escalate\' when the '
         "human faces genuine discrete alternatives (e.g. Option A vs Option B) that can be "
@@ -1002,6 +1006,7 @@ def run_decide_cycle(
                 "group": target.group,
                 "role": target.role,
                 "status": target.effective_status,
+                "status_kind": target.status.kind if target.status and target.status.kind else "",
                 "turn": target.turn,
                 "signals": to_jsonable(sig_facts),
                 "screen_tail": tail,

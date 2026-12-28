@@ -217,6 +217,13 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                                         "two-step confirmation dialog."
                                     ),
                                 },
+                                "force": {
+                                    "type": "boolean",
+                                    "description": (
+                                        "True when the operator explicitly confirmed forcing "
+                                        "text into a blocked terminal dialog."
+                                    ),
+                                },
                                 "override_mutex": {
                                     "type": "boolean",
                                     "description": (

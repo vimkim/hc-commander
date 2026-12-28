@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hc_commander.config import CommanderConfig, default_state_dir
+from hc_commander.domain.blocked import get_blocked_kind
 from hc_commander.domain.models import (
     CommanderError,
     NotificationEvent,
@@ -37,7 +38,7 @@ from hc_commander.runtime.ops import (
     _emit_notifications,
     close_target,
     collect_signals,
-    resolve_send_if_status,
+    dispatch_terminal_send,
     send_target,
     spawn_target,
 )
@@ -218,6 +219,8 @@ def _guarded_dispatch(
         ctx_signals["command_id"] = command_id
     if decision_id is not None:
         ctx_signals["decision_id"] = decision_id
+    if target.effective_status == "blocked":
+        ctx_signals["blocked_kind"] = get_blocked_kind(target)
 
     audit_detail: dict[str, Any] = {
         "command_action": command_action,
@@ -301,13 +304,24 @@ def _guarded_dispatch(
 
     final_text = guard.rewritten_text if guard.verdict == "rewrite" else text
     assert final_text is not None
-    client.send_terminal(
-        target.address,
+    _, plan = dispatch_terminal_send(
+        client,
+        target,
         final_text,
-        if_status=resolve_send_if_status(target, if_status),
+        if_status=if_status,
         force=force,
     )
-    ok_detail = {**audit_detail, "reason": guard.reason} if guard.reason else audit_detail
+    ok_detail: dict[str, Any] = {**audit_detail, "dispatch_mode": plan.mode}
+    if plan.mode == "keys":
+        ok_detail["keys"] = list(plan.keys)
+    if plan.force:
+        ok_detail["force"] = True
+    if plan.menu_choice is not None:
+        ok_detail["menu_choice"] = plan.menu_choice
+    if target.effective_status == "blocked":
+        ok_detail["blocked_kind"] = get_blocked_kind(target)
+    if guard.reason:
+        ok_detail["reason"] = guard.reason
     repo.append_audit(
         actor=actor,
         action="command_send",
@@ -942,15 +956,26 @@ def process_pending_commands(
 
             raise ValueError(f"unsupported operator command action: {cmd.action!r}")
         except CommanderError as exc:
-            err_msg = f"{exc.code}: {exc.message}"
+            err_msg = (
+                f"{exc.code}: {exc.message} ({exc.fix})"
+                if exc.fix
+                else f"{exc.code}: {exc.message}"
+            )
             repo.mark_command(cmd.id, "failed", error=err_msg)
+            err_detail: dict[str, Any] = {
+                "command_id": cmd.id,
+                "code": exc.code,
+                "error": exc.message,
+            }
+            if exc.fix:
+                err_detail["fix"] = exc.fix
             repo.append_audit(
                 actor=cmd.actor,
                 action=cmd.action,
                 outcome="failed",
                 terminal_key=cmd.terminal_key,
                 group_key=cmd.expected_group,
-                detail={"command_id": cmd.id, "code": exc.code, "error": exc.message},
+                detail=err_detail,
             )
             results.append(
                 {

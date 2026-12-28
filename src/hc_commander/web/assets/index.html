@@ -5019,6 +5019,13 @@
           <span>Override active orchestrator mutex and send anyway</span>
         </label>
       </div>
+      <div class="close-modal-guard" id="confirm-send-force-box" style="display:none">
+        <div id="confirm-send-force-reason">This terminal is blocked on an interactive dialog.</div>
+        <label class="confirm-send-mutex-label">
+          <input type="checkbox" id="confirm-send-force-check">
+          <span>Force-paste text into the blocked dialog anyway</span>
+        </label>
+      </div>
       <div class="modal-actions">
         <button type="button" id="confirm-send-cancel-btn">Cancel</button>
         <button type="submit" id="confirm-send-submit-btn" class="warn-btn">Confirm and send</button>
@@ -7050,9 +7057,41 @@
         const unsupportedRuntime = isSlash && isUnsupportedSlashRuntime(t);
         const isReview = isTerminalReviewCheckout(t);
         const mutexActive = hasActiveOrchestratorWait(t);
+        const blockedForce = needsBlockedForceConfirm(text, t);
+        const blockedKind = getBlockedKind(t);
         const bearerAuth = authMethod === "bearer";
 
+        const warnEl = document.getElementById("confirm-send-warn");
+        if (warnEl) {
+          if (blockedForce && !isManualOnlySkillCommand(text) && !isApprovalDecisionCategory(opts && opts.category)) {
+            warnEl.textContent = "This terminal is blocked on an interactive dialog. Review whether to answer the prompt with an option number or keys before forcing text.";
+          } else {
+            warnEl.textContent = "This command triggers a manual-only skill or approval-gated action. Review the target terminal and exact command before sending.";
+          }
+        }
+
         const alerts = [];
+        if (blockedForce) {
+          if (blockedKind === "question") {
+            if (isSlash) {
+              alerts.push({
+                danger: true,
+                text: "Terminal is blocked (question) on an interactive menu. Slash commands cannot run until the question dialog is answered (e.g. 1, 2) or dismissed with Esc in the terminal."
+              });
+            } else {
+              alerts.push({
+                danger: false,
+                text: "Terminal is blocked (question) on an interactive menu. Reply with an option number (e.g. 1, 2), open the terminal to use keys or 'Type something else', or check force-paste below."
+              });
+            }
+          } else {
+            const kindLabel = blockedKind || "waiting";
+            alerts.push({
+              danger: true,
+              text: "Terminal is blocked (" + kindLabel + "). Unforced sends are rejected to avoid accidentally answering a permission or auth dialog. Open the terminal to answer via keys, or check force-paste below."
+            });
+          }
+        }
         if (unsupportedRuntime) {
           alerts.push({
             danger: true,
@@ -7076,7 +7115,8 @@
           onConfirm: opts && opts.onConfirm,
           onCancel: opts && opts.onCancel,
           unsupportedRuntime: unsupportedRuntime,
-          mutexActive: mutexActive
+          mutexActive: mutexActive,
+          blockedForce: blockedForce
         };
 
         document.getElementById("confirm-send-target").textContent = targetLabel;
@@ -7098,6 +7138,9 @@
         const mutexBox = document.getElementById("confirm-send-mutex-box");
         const mutexCheck = document.getElementById("confirm-send-mutex-check");
         const mutexReason = document.getElementById("confirm-send-mutex-reason");
+        const forceBox = document.getElementById("confirm-send-force-box");
+        const forceCheck = document.getElementById("confirm-send-force-check");
+        const forceReason = document.getElementById("confirm-send-force-reason");
         const submitBtn = document.getElementById("confirm-send-submit-btn");
         mutexCheck.checked = false;
         if (mutexActive) {
@@ -7107,21 +7150,38 @@
         } else {
           mutexBox.style.display = "none";
         }
-        submitBtn.disabled = Boolean(unsupportedRuntime || mutexActive);
+        if (forceCheck) forceCheck.checked = false;
+        if (forceBox && forceReason) {
+          if (blockedForce) {
+            const bLabel = blockedKind ? ("blocked (" + blockedKind + ")") : "blocked";
+            forceReason.textContent = blockedKind === "question"
+              ? "Terminal is " + bLabel + ". Pasting free text or slash commands into a menu requires explicit force confirmation."
+              : "Terminal is " + bLabel + ". Pasting text into a permission or auth dialog requires explicit force confirmation.";
+            forceBox.style.display = "flex";
+          } else {
+            forceBox.style.display = "none";
+          }
+        }
+        submitBtn.disabled = Boolean(unsupportedRuntime || mutexActive || blockedForce);
 
         document.getElementById("confirm-send-backdrop").classList.add("active");
         document.getElementById("confirm-send-modal").style.display = "block";
         document.getElementById("confirm-send-cancel-btn").focus();
       }
 
-      document.getElementById("confirm-send-mutex-check").addEventListener("change", function (ev) {
+      function syncConfirmSendSubmitState() {
         if (!confirmSendPending) return;
         const submitBtn = document.getElementById("confirm-send-submit-btn");
-        submitBtn.disabled = Boolean(
-          confirmSendPending.unsupportedRuntime ||
-          (confirmSendPending.mutexActive && !ev.target.checked)
-        );
-      });
+        const mutexOk = !confirmSendPending.mutexActive || document.getElementById("confirm-send-mutex-check").checked;
+        const forceCheck = document.getElementById("confirm-send-force-check");
+        const forceOk = !confirmSendPending.blockedForce || (forceCheck && forceCheck.checked);
+        submitBtn.disabled = Boolean(confirmSendPending.unsupportedRuntime || !mutexOk || !forceOk);
+      }
+
+      document.getElementById("confirm-send-mutex-check").addEventListener("change", syncConfirmSendSubmitState);
+      if (document.getElementById("confirm-send-force-check")) {
+        document.getElementById("confirm-send-force-check").addEventListener("change", syncConfirmSendSubmitState);
+      }
       document.getElementById("confirm-send-cancel-btn").addEventListener("click", function () {
         closeConfirmSendModal(true);
       });
@@ -7139,10 +7199,13 @@
           document.getElementById("confirm-send-mutex-check").checked
         );
         if (confirmSendPending.mutexActive && !overrideMutex) return;
+        const forceCheck = document.getElementById("confirm-send-force-check");
+        const forceSend = Boolean(confirmSendPending.blockedForce && forceCheck && forceCheck.checked);
+        if (confirmSendPending.blockedForce && !forceSend) return;
         const cb = confirmSendPending.onConfirm;
         closeConfirmSendModal(false);
         if (typeof cb === "function") {
-          cb({ confirmed: true, override_mutex: overrideMutex });
+          cb({ confirmed: true, override_mutex: overrideMutex, force: forceSend });
         }
       });
 
@@ -8572,8 +8635,9 @@
         const opts = sendOpts || {};
         let confirmed = Boolean(opts.confirmed);
         let overrideMutex = Boolean(opts.override_mutex);
-        if (!opts.skipConfirm && needsSendConfirmation(text, "")) {
-          const liveTerm = latestTerminalByKey[selectedTerminalKey] || null;
+        let forceSend = Boolean(opts.force);
+        const liveTerm = latestTerminalByKey[selectedTerminalKey] || null;
+        if (!opts.skipConfirm && needsSendConfirmation(text, "", liveTerm)) {
           const decision = await new Promise(function (resolve) {
             openConfirmSendModal({
               text: text,
@@ -8581,18 +8645,20 @@
               terminalKey: selectedTerminalKey,
               group: selectedTerminalGroup || "",
               terminal: liveTerm,
-              onConfirm: function (info) { resolve(info || { confirmed: true, override_mutex: false }); },
+              onConfirm: function (info) { resolve(info || { confirmed: true, override_mutex: false, force: false }); },
               onCancel: function () { resolve(null); }
             });
           });
           if (!decision) return null;
           confirmed = Boolean(decision.confirmed);
           overrideMutex = Boolean(decision.override_mutex);
+          forceSend = Boolean(decision.force);
         }
         const payload = { text: text };
         if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
         if (confirmed) payload.confirmed = true;
         if (overrideMutex) payload.override_mutex = true;
+        if (forceSend) payload.force = true;
         try {
           const res = await postJson(
             "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/send",
@@ -8966,8 +9032,48 @@
         return typeof manualOnlySkillNames !== "undefined" && manualOnlySkillNames.has(skill);
       }
 
-      function needsSendConfirmation(text, category) {
-        return Boolean(isManualOnlySkillCommand(text) || isApprovalDecisionCategory(category));
+      function getBlockedKind(terminal) {
+        if (!terminal) return "";
+        const raw = terminal.status_kind || (terminal.status && terminal.status.kind) || "";
+        return String(raw).trim().toLowerCase();
+      }
+
+      function isBlockedTerminal(terminal) {
+        return Boolean(terminal && String(terminal.effective_status || "").toLowerCase() === "blocked");
+      }
+
+      function isBlockedQuestionTerminal(terminal) {
+        return isBlockedTerminal(terminal) && getBlockedKind(terminal) === "question";
+      }
+
+      function isSingleMenuDigit(text) {
+        return /^[1-9]$/.test(String(text || "").trim());
+      }
+
+      function formatEffectiveStatusLabel(terminal) {
+        if (!terminal) return "";
+        const eff = String(terminal.effective_status || "");
+        if (eff === "blocked") {
+          const kind = getBlockedKind(terminal);
+          if (kind) return "blocked (" + kind + ")";
+        }
+        return eff;
+      }
+
+      function needsBlockedForceConfirm(text, terminal) {
+        if (!isBlockedTerminal(terminal)) return false;
+        if (isBlockedQuestionTerminal(terminal)) {
+          return !isSingleMenuDigit(text);
+        }
+        return true;
+      }
+
+      function needsSendConfirmation(text, category, terminal) {
+        return Boolean(
+          isManualOnlySkillCommand(text) ||
+          isApprovalDecisionCategory(category) ||
+          needsBlockedForceConfirm(text, terminal)
+        );
       }
 
       function resolveRuntimeApp(terminal) {
@@ -9009,8 +9115,9 @@
       function dispatchWithOptionalConfirm(opts, runFn) {
         const text = String((opts && opts.text) || "").trim();
         const category = (opts && opts.category) || "";
-        if (!needsSendConfirmation(text, category)) {
-          return runFn({ confirmed: false, override_mutex: false });
+        const terminal = (opts && opts.terminal) || null;
+        if (!needsSendConfirmation(text, category, terminal)) {
+          return runFn({ confirmed: false, override_mutex: false, force: false });
         }
         if (typeof openConfirmSendModal === "function") {
           openConfirmSendModal({
@@ -9018,11 +9125,12 @@
             category: category,
             terminalKey: opts && opts.terminalKey,
             group: opts && opts.group,
-            terminal: opts && opts.terminal,
+            terminal: terminal,
             onConfirm: function (info) {
               runFn({
                 confirmed: Boolean(info && info.confirmed),
-                override_mutex: Boolean(info && info.override_mutex)
+                override_mutex: Boolean(info && info.override_mutex),
+                force: Boolean(info && info.force)
               });
             },
             onCancel: opts && opts.onCancel
@@ -9144,7 +9252,11 @@
             : (hasTerminal
               ? '<button type="button" class="sm" disabled data-tip="' + esc(TIP_TERMINAL_CLOSED) + '">Open</button>'
               : "");
-          const acceptNeedsConfirm = Boolean(canActOnTerminal && replyPrompt && needsSendConfirmation(replyPrompt, d.category));
+          const acceptNeedsConfirm = Boolean(
+            canActOnTerminal &&
+            replyPrompt &&
+            needsSendConfirmation(replyPrompt, d.category, meta.terminal)
+          );
           let actHtml = "";
           if (isQueued) {
             actHtml = renderQueuedControls(pending);
@@ -9214,7 +9326,10 @@
           const isQueued = Boolean(pending && pending.phase !== "failed");
           const viewBtn = '<button type="button" class="sm" data-hero-view="' + esc(t.terminal_key) + '" data-group="' + esc(t.group || "") + '" data-tip="' + esc(TIP_OPEN_TERMINAL) + '">Open</button>';
           const triageCategory = (t.triage && t.triage.category) || "";
-          const termAcceptNeedsConfirm = Boolean(triageReplyPrompt && needsSendConfirmation(triageReplyPrompt, triageCategory));
+          const termAcceptNeedsConfirm = Boolean(
+            triageReplyPrompt &&
+            needsSendConfirmation(triageReplyPrompt, triageCategory, t)
+          );
           let actHtml = "";
           if (isQueued) {
             actHtml = renderQueuedControls(pending);
@@ -9244,9 +9359,10 @@
                 '</div>' +
               '</div>'
             : "";
+          const statusLabel = formatEffectiveStatusLabel(t);
           const summary = (t.triage && t.triage.summary)
             ? t.triage.summary
-            : ("Terminal is in state '" + t.effective_status + "'" + (t.pause_reason ? " (" + t.pause_reason + ")" : "") + ".");
+            : ("Terminal is in state '" + statusLabel + "'" + (t.pause_reason ? " (" + t.pause_reason + ")" : "") + ".");
           cards.push(
             '<div class="action-hero-card' + (isQueued ? " is-queued" : "") + '">' +
               '<div class="action-hero-card-top">' +
@@ -9254,7 +9370,7 @@
                   '<span class="status-pill state-danger">Needs Decision</span>' +
                   '<span class="term-ref">' + esc(t.address) + '</span>' +
                   (groupLabel ? '<span class="term-sub">' + esc(groupLabel) + '</span>' : "") +
-                  '<span class="cat-tag">' + esc(t.effective_status) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</span>' +
+                  '<span class="cat-tag">' + esc(statusLabel) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</span>' +
                   manualCue +
                 '</div>' +
                 '<div class="decision-actions">' + viewBtn + actHtml + '</div>' +
@@ -9309,6 +9425,7 @@
                 const body = { action: "accept_recommended" };
                 if (confirmInfo.confirmed) body.confirmed = true;
                 if (confirmInfo.override_mutex) body.override_mutex = true;
+                if (confirmInfo.force) body.force = true;
                 return startScopedCommand(
                   "dec:" + decId,
                   "Sending suggested...",
@@ -9344,6 +9461,7 @@
                 const body = { action: "custom_reply", message: msg };
                 if (confirmInfo.confirmed) body.confirmed = true;
                 if (confirmInfo.override_mutex) body.override_mutex = true;
+                if (confirmInfo.force) body.force = true;
                 return startScopedCommand(
                   "dec:" + decId,
                   "Sending choice...",
@@ -9380,6 +9498,7 @@
                 if (grp) payload.expected_group = grp;
                 if (confirmInfo.confirmed) payload.confirmed = true;
                 if (confirmInfo.override_mutex) payload.override_mutex = true;
+                if (confirmInfo.force) payload.force = true;
                 return startScopedCommand(
                   "term:" + tkey,
                   "Sending suggested...",
@@ -9499,12 +9618,14 @@
                     const body = { action: "custom_reply", message: msg };
                     if (confirmInfo.confirmed) body.confirmed = true;
                     if (confirmInfo.override_mutex) body.override_mutex = true;
+                    if (confirmInfo.force) body.force = true;
                     return postJson("/api/decisions/" + decId + "/act", body);
                   }
                   const payload = { text: msg };
                   if (grp) payload.expected_group = grp;
                   if (confirmInfo.confirmed) payload.confirmed = true;
                   if (confirmInfo.override_mutex) payload.override_mutex = true;
+                  if (confirmInfo.force) payload.force = true;
                   return postJson("/api/terminals/" + encodeURIComponent(tkey) + "/send", payload);
                 });
                 if (status === null || status === "failed") {
@@ -9574,7 +9695,11 @@
               ? '<button type="button" class="sm" disabled data-tip="' + esc(TIP_TERMINAL_CLOSED) + '">Open</button>'
               : "");
 
-          const decAcceptNeedsConfirm = Boolean(canActOnTerminal && replyPrompt && needsSendConfirmation(replyPrompt, d.category));
+          const decAcceptNeedsConfirm = Boolean(
+            canActOnTerminal &&
+            replyPrompt &&
+            needsSendConfirmation(replyPrompt, d.category, meta.terminal)
+          );
           let actHtml = "";
           if (isOpen) {
             if (isQueued) {
@@ -9666,6 +9791,7 @@
                 const body = { action: "accept_recommended" };
                 if (confirmInfo.confirmed) body.confirmed = true;
                 if (confirmInfo.override_mutex) body.override_mutex = true;
+                if (confirmInfo.force) body.force = true;
                 return startScopedCommand(
                   "dec:" + decId,
                   "Sending suggested...",
@@ -9701,6 +9827,7 @@
                 const body = { action: "custom_reply", message: msg };
                 if (confirmInfo.confirmed) body.confirmed = true;
                 if (confirmInfo.override_mutex) body.override_mutex = true;
+                if (confirmInfo.force) body.force = true;
                 return startScopedCommand(
                   "dec:" + decId,
                   "Sending choice...",
@@ -9773,6 +9900,7 @@
                 const body = { action: "custom_reply", message: msg };
                 if (confirmInfo.confirmed) body.confirmed = true;
                 if (confirmInfo.override_mutex) body.override_mutex = true;
+                if (confirmInfo.force) body.force = true;
                 const status = await startScopedCommand(
                   "dec:" + decId,
                   "Sending reply...",
@@ -9885,7 +10013,7 @@
                 miniHtml +
                 '<span class="status-pill state-danger">needs decision</span>' +
               '</div>' +
-              '<div class="status-sub muted">' + esc(t.effective_status) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</div>';
+              '<div class="status-sub muted">' + esc(formatEffectiveStatusLabel(t)) + (t.pause_reason ? " · " + esc(t.pause_reason) : "") + '</div>';
           } else if (t.attention_state === "waiting_external" && t.wait_state) {
             const waitPillCls = termAgent.mood === "waiting_review"
               ? "state-review-wait"
@@ -12340,36 +12468,50 @@
             const text = (ta ? ta.value : "").trim();
             if (!text) return;
             const term = latestTerminalByKey[key];
-            const payload = { text: text };
-            if (term && term.group) payload.expected_group = term.group;
-            if (btn) btn.disabled = true;
-            commanderQuickFeedback[key] = { msg: "Queueing instruction...", cls: "muted" };
-            if (fbEl) {
-              fbEl.textContent = "Queueing instruction...";
-              fbEl.className = "commander-quick-feedback muted";
-            }
-            const res = await postJson("/api/terminals/" + encodeURIComponent(key) + "/send", payload);
-            if (btn) btn.disabled = false;
-            if (res && res.ok) {
-              commanderQuickDrafts[key] = "";
-              if (ta) ta.value = "";
-              await trackCommand(res.command_id, "Send to HC Commander", function (msg, tone) {
-                const cls = tone === "muted" ? "muted" : "state-" + tone;
-                commanderQuickFeedback[key] = { msg: msg, cls: cls };
-                const liveFb = document.querySelector('[data-cmd-send-fb="' + key.replace(/"/g, '\\"') + '"]');
-                if (liveFb) {
-                  liveFb.textContent = msg;
-                  liveFb.className = "commander-quick-feedback " + cls;
+            dispatchWithOptionalConfirm(
+              {
+                text: text,
+                category: "",
+                terminalKey: key,
+                group: (term && term.group) || "",
+                terminal: term || null
+              },
+              async function (confirmInfo) {
+                const payload = { text: text };
+                if (term && term.group) payload.expected_group = term.group;
+                if (confirmInfo.confirmed) payload.confirmed = true;
+                if (confirmInfo.override_mutex) payload.override_mutex = true;
+                if (confirmInfo.force) payload.force = true;
+                if (btn) btn.disabled = true;
+                commanderQuickFeedback[key] = { msg: "Queueing instruction...", cls: "muted" };
+                if (fbEl) {
+                  fbEl.textContent = "Queueing instruction...";
+                  fbEl.className = "commander-quick-feedback muted";
                 }
-              });
-            } else {
-              const errMsg = lastPostError || "Failed to send instruction.";
-              commanderQuickFeedback[key] = { msg: errMsg, cls: "state-danger" };
-              if (fbEl) {
-                fbEl.textContent = errMsg;
-                fbEl.className = "commander-quick-feedback state-danger";
+                const res = await postJson("/api/terminals/" + encodeURIComponent(key) + "/send", payload);
+                if (btn) btn.disabled = false;
+                if (res && res.ok) {
+                  commanderQuickDrafts[key] = "";
+                  if (ta) ta.value = "";
+                  await trackCommand(res.command_id, "Send to HC Commander", function (msg, tone) {
+                    const cls = tone === "muted" ? "muted" : "state-" + tone;
+                    commanderQuickFeedback[key] = { msg: msg, cls: cls };
+                    const liveFb = document.querySelector('[data-cmd-send-fb="' + key.replace(/"/g, '\\"') + '"]');
+                    if (liveFb) {
+                      liveFb.textContent = msg;
+                      liveFb.className = "commander-quick-feedback " + cls;
+                    }
+                  });
+                } else {
+                  const errMsg = lastPostError || "Failed to send instruction.";
+                  commanderQuickFeedback[key] = { msg: errMsg, cls: "state-danger" };
+                  if (fbEl) {
+                    fbEl.textContent = errMsg;
+                    fbEl.className = "commander-quick-feedback state-danger";
+                  }
+                }
               }
-            }
+            );
           });
         });
 

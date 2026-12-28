@@ -789,3 +789,119 @@ def test_send_target_via_daemon_marks_cli_source_and_not_operator_direct(tmp_pat
         payload = json.loads(cmds[0].payload_json)
         assert payload["source"] == "cli"
         assert payload["operator_direct"] is False
+
+
+def test_send_target_blocked_question_and_permission_fail_closed(tmp_path: Path) -> None:
+    menu_screen = """
+────────────────────────────────────────
+  Ask · Merge?
+  ❯ 1. Answer later
+    2. Merge now
+    3. Type something else
+  ↑/↓ to navigate · enter to select · esc to cancel
+"""
+    t_question = Target(
+        core_id="core1",
+        address="t8t",
+        name="t8t",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.launcher": "claude"},
+        status=AgentStatus(state="blocked", kind="question", app="claude-code"),
+        reported=True,
+    )
+    t_perm = Target(
+        core_id="core1",
+        address="t99",
+        name="t99",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp", "hcc.launcher": "claude"},
+        status=AgentStatus(state="blocked", kind="permission", app="claude-code"),
+        reported=True,
+    )
+
+    class _FakeBlockedClient:
+        core_id = "core1"
+
+        def __init__(self, target: Target, screen: str = "") -> None:
+            self._target = target
+            self._screen = screen
+            self.sent: list[tuple[str, str, bool]] = []
+            self.keys_sent: list[tuple[str, list[str]]] = []
+
+        def get_terminal(self, terminal: str) -> Target:
+            return self._target
+
+        def read_terminal(self, terminal: str, *, lines: int = 0) -> dict[str, Any]:
+            return {"text": self._screen}
+
+        def send_terminal(
+            self,
+            terminal: str,
+            text: str,
+            *,
+            if_status: str | None = None,
+            force: bool = False,
+            wait: bool = False,
+            timeout: int | None = None,
+        ) -> dict[str, Any]:
+            self.sent.append((terminal, text, force))
+            return {"turn": 3, "started": True}
+
+        def keys_terminal(self, terminal: str, keys: list[str]) -> dict[str, Any]:
+            self.keys_sent.append((terminal, list(keys)))
+            return {"turn": 3}
+
+    class _DenyOneGuard:
+        guard_id = "test:deny_one"
+
+        def evaluate_action(self, t: Target, *, text: str, action: str, signals) -> GuardDecision:
+            if text.strip() == "1":
+                return GuardDecision("deny", self.guard_id, "option 1 blocked by test guard")
+            return GuardDecision("allow", self.guard_id, "")
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        q_client = _FakeBlockedClient(t_question, menu_screen)
+        res = send_target(
+            q_client,
+            repo,
+            CommanderConfig(),
+            PluginRegistry(),
+            terminal="t8t",
+            text="2",
+            actor="user",
+        )
+        assert res["dispatch_mode"] == "keys"
+        assert q_client.keys_sent == [("t8t", ["down", "enter"])]
+        assert q_client.sent == []
+
+        # PolicyGuard still runs fail-closed before blocked dispatch.
+        guard_reg = PluginRegistry()
+        guard_reg.register_policy_guard(_DenyOneGuard())
+        with pytest.raises(CommanderError) as exc_guard:
+            send_target(
+                q_client,
+                repo,
+                CommanderConfig(),
+                guard_reg,
+                terminal="t8t",
+                text="1",
+                actor="user",
+            )
+        assert exc_guard.value.code == "POLICY_BLOCKED"
+
+        # Non-question blocked dialog fails closed without force=True.
+        p_client = _FakeBlockedClient(t_perm)
+        with pytest.raises(CommanderError) as exc_perm:
+            send_target(
+                p_client,
+                repo,
+                CommanderConfig(),
+                PluginRegistry(),
+                terminal="t99",
+                text="1",
+                actor="user",
+            )
+        assert exc_perm.value.code == "HC_BLOCKED"
+        assert p_client.sent == [] and p_client.keys_sent == []

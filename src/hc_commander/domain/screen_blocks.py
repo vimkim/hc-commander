@@ -72,6 +72,7 @@ _CHROME_LINE_RE = re.compile(
     r"|ctrl\+o\s+to\s+expand"
     r"|shift\+tab\s+to\s+"
     r"|Press\s+Ctrl\+C"
+    r"|[↑↓←→/]+\s+to\s+navigate\b"
     r")"
 )
 
@@ -725,12 +726,12 @@ def detect_screen_prompt(text: str, *, app: str = "") -> DetectedPrompt | None:
         # Take the last contiguous block of numbered items.
         block: list[tuple[int, str, int, str]] = [opt_runs[-1]]
         for item in reversed(opt_runs[:-1]):
-            if block[0][0] - item[0] <= 2 and item[2] == block[0][2] - 1:
+            if block[0][0] - item[0] <= 6 and item[2] == block[0][2] - 1:
                 block.insert(0, item)
             else:
                 break
         active_positions = [pos for pos, (_, cur, _, _) in enumerate(block) if cur]
-        if len(block) >= 2 and len(active_positions) == 1 and block[-1][0] >= len(region) - 4:
+        if len(block) >= 2 and len(active_positions) == 1 and block[-1][0] >= len(region) - 10:
             active_pos = active_positions[0]
             first_opt_idx = block[0][0]
             header_lines = region[max(0, first_opt_idx - 4) : first_opt_idx]

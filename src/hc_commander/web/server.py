@@ -1168,6 +1168,8 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                         }
                         if body.get("confirmed") is True or body.get("confirm_merge") is True:
                             dec_payload["operator_confirmed"] = True
+                        if body.get("force") is True:
+                            dec_payload["force"] = True
                         if (
                             body.get("override_mutex") is True
                             or body.get("override_pr_flow") is True

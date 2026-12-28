@@ -821,6 +821,47 @@ def test_web_snapshot_deduplicates_badges_links_and_banners(tmp_path: Path, monk
     ]
 
 
+def test_web_terminals_exposes_status_kind(tmp_path: Path, monkeypatch) -> None:
+    target = Target(
+        core_id="core1",
+        address="t8t",
+        name="t8t",
+        state="live",
+        cwd="/tmp",
+        labels={"hcc.managed": "1", "hcc.group": "grp"},
+        status=AgentStatus(state="blocked", kind="question", app="claude-code"),
+        reported=True,
+    )
+    row = {
+        "terminal_key": target.terminal_key,
+        "address": target.address,
+        "name": target.name,
+        "group": target.group,
+        "role": target.role,
+        "owner": target.owner,
+        "launcher": target.launcher,
+        "managed": target.is_managed,
+        "state": target.state,
+        "effective_status": target.effective_status,
+        "status_kind": "question",
+        "attention_rank": target.attention_rank,
+        "reported": target.reported,
+        "turn": target.turn,
+        "cwd": target.cwd,
+        "where": target.where,
+    }
+    monkeypatch.setattr(
+        web_snapshot,
+        "_fetch_live_terminals",
+        lambda _session, _sock: ([row], [target], ""),
+    )
+    web_snapshot._SIGNAL_CACHE.clear()
+    terms = web_snapshot.load_web_terminals(
+        CommanderConfig(), PluginRegistry(), state_dir=tmp_path / "state"
+    )
+    assert terms["terminals"][0]["status_kind"] == "question"
+
+
 def test_tailscale_auth_unit_and_config_parsing() -> None:
     cfg = parse_config_text(
         """
@@ -3478,11 +3519,11 @@ def test_web_decisions_detail_suggested_replies_and_act_dispatch(tmp_path: Path)
             res_choice = json.loads(resp.read().decode())
         assert res_choice["ok"] is True
 
-        # accept_recommended with explicit message override also succeeds.
+        # accept_recommended with explicit message override + force=True passes force into payload.
         req_override = urllib.request.Request(
             f"{base}/api/decisions/{dec_multi.id}/act",
             data=json.dumps(
-                {"action": "accept_recommended", "message": "wait for upstream PR"}
+                {"action": "accept_recommended", "message": "wait for upstream PR", "force": True}
             ).encode(),
             headers=headers,
             method="POST",
@@ -3495,10 +3536,14 @@ def test_web_decisions_detail_suggested_replies_and_act_dispatch(tmp_path: Path)
             cmds = {c.id: c for c in ro.list_commands(status="pending")}
         c1 = cmds[res_choice["command_id"]]
         assert c1.action == "decision_reply"
-        assert json.loads(c1.payload_json)["text"] == "implement option A now"
+        c1_payload = json.loads(c1.payload_json)
+        assert c1_payload["text"] == "implement option A now"
+        assert "force" not in c1_payload
         c2 = cmds[res_override["command_id"]]
         assert c2.action == "decision_accept"
-        assert json.loads(c2.payload_json)["text"] == "wait for upstream PR"
+        c2_payload = json.loads(c2.payload_json)
+        assert c2_payload["text"] == "wait for upstream PR"
+        assert c2_payload["force"] is True
     finally:
         server.shutdown()
         server.server_close()
@@ -3590,7 +3635,7 @@ const latestTerminals = [
   },
   {
     terminal_key: 'c1:t3', address: 't3', group: 'grp-extra',
-    attention_state: 'needs_decision', effective_status: 'blocked',
+    attention_state: 'needs_decision', effective_status: 'done',
     paused: true, pause_reason: 'escalate',
     triage: {
       summary: 'Waiting on confirmation',
@@ -3983,6 +4028,50 @@ assert.strictEqual(isUnsupportedSlashRuntime(latestTerminals[2]), true);
 assert.strictEqual(isUnsupportedSlashRuntime(latestTerminals[3]), true);
 assert.strictEqual(hasActiveOrchestratorWait(latestTerminals[0]), true);
 assert.strictEqual(hasActiveOrchestratorWait(latestTerminals[1]), false);
+
+// 5. Blocked question vs permission force-confirmation rules
+const blockedQuestionTerm = {
+  terminal_key: 'c1:t8t', address: 't8t', group: 'grp-q',
+  app: 'claude-code', effective_status: 'blocked', status_kind: 'question'
+};
+const blockedPermTerm = {
+  terminal_key: 'c1:t99', address: 't99', group: 'grp-p',
+  app: 'claude-code', effective_status: 'blocked', status_kind: 'permission'
+};
+assert.strictEqual(needsBlockedForceConfirm('1', blockedQuestionTerm), false);
+assert.strictEqual(needsBlockedForceConfirm('2', blockedQuestionTerm), false);
+assert.strictEqual(needsBlockedForceConfirm('/manual-merge 9462', blockedQuestionTerm), true);
+assert.strictEqual(needsBlockedForceConfirm('free text reply', blockedQuestionTerm), true);
+assert.strictEqual(needsBlockedForceConfirm('1', blockedPermTerm), true);
+
+assert.strictEqual(needsSendConfirmation('1', 'design_decision', blockedQuestionTerm), false);
+assert.strictEqual(
+  needsSendConfirmation('free text reply', 'design_decision', blockedQuestionTerm),
+  true
+);
+assert.strictEqual(needsSendConfirmation('1', 'design_decision', blockedPermTerm), true);
+
+// 6. Opening modal on blocked question free-text sets force=true on confirm
+modalRequests.length = 0;
+dispatchWithOptionalConfirm(
+  {
+    text: 'free text reply',
+    category: 'design_decision',
+    terminalKey: 'c1:t8t',
+    group: 'grp-q',
+    terminal: blockedQuestionTerm
+  },
+  function (info) {
+    dispatched.push({ url: '/api/decisions/999/act', payload: info });
+  }
+);
+assert.strictEqual(modalRequests.length, 1);
+modalRequests[0].onConfirm({ confirmed: true, override_mutex: false, force: true });
+assert(dispatched.some(d => (
+  d.url === '/api/decisions/999/act'
+  && d.payload.confirmed === true
+  && d.payload.force === true
+)));
 console.log('CONFIRM_MODAL_UI_OK');
 """
     )

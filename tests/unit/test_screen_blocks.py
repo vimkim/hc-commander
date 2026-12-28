@@ -154,3 +154,24 @@ def test_detect_screen_prompt_yn_and_press_enter_and_negatives() -> None:
     # Idle prompt at bottom must not trigger false positive even if scrollback had y/n.
     idle_screen = "Proceed? [y/N]\ny\nDone.\n────────────\n❯ \n"
     assert detect_screen_prompt(idle_screen) is None
+
+
+def test_detect_screen_prompt_handles_multiline_ask_user_question_menu() -> None:
+    screen = """
+────────────────────────────────────────
+  Ask · Merge decision
+  ❯ 1. Wait for reply (Recommended)
+       Keep PR open until reviewer responds.
+       Extra detail line.
+    2. Merge now
+       Immediately squash and resolve JIRA.
+    3. Type something else
+  ↑/↓ to navigate · enter to select · esc to cancel
+"""
+    prompt = detect_screen_prompt(screen, app="claude-code")
+    assert prompt is not None
+    assert prompt.kind == "choice"
+    assert len(prompt.options) == 3
+    assert prompt.options[0].keys == ("enter",)
+    assert prompt.options[1].keys == ("down", "enter")
+    assert prompt.options[2].keys == ("down", "down", "enter")

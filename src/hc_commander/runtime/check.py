@@ -216,6 +216,7 @@ def run_check(
                 "group": target.group,
                 "role": target.role,
                 "status": target.effective_status,
+                "status_kind": target.status.kind if target.status and target.status.kind else "",
                 "turn": target.turn,
                 "signals": to_jsonable(sig_facts),
                 "screen_tail": tail,

@@ -1382,3 +1382,186 @@ def test_daemon_loop_survives_transient_sqlite_lock_in_loop_error_and_shutdown(
     assert res == {"stopped": True}
     assert passes == 2
     assert meta_reads >= 2
+
+
+def test_process_pending_commands_handles_blocked_question_replies_and_guards(
+    tmp_path: Path,
+) -> None:
+    menu_screen = """
+────────────────────────────────────────
+  Ask · Merge decision
+  ❯ 1. 답변 후 머지 (Recommended)
+       Wait for hornetmj reply.
+    2. 지금 머지
+       Squash merge right now.
+    3. Type something else
+  ↑/↓ to navigate · enter to select · esc to cancel
+"""
+    t_question = Target(
+        core_id="core1",
+        address="t8t",
+        name="t8t",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp-q", "hcc.launcher": "claude"},
+        status=AgentStatus(state="blocked", kind="question", app="claude-code"),
+        reported=True,
+        turn=4,
+    )
+    t_perm = Target(
+        core_id="core1",
+        address="t11",
+        name="t11",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp-p", "hcc.launcher": "claude"},
+        status=AgentStatus(state="blocked", kind="permission", app="claude-code"),
+        reported=True,
+        turn=2,
+    )
+
+    class _BlockedFakeClient(_FakeClient):
+        def __init__(self, target: Target, screen: str = "") -> None:
+            super().__init__(target)
+            self._screen = screen
+            self.sent_with_force: list[tuple[str, str, bool]] = []
+
+        def read_terminal(self, terminal: str, *, lines: int = 0) -> dict[str, Any]:
+            return {"text": self._screen}
+
+        def send_terminal(
+            self,
+            terminal: str,
+            text: str,
+            *,
+            if_status: str | None = None,
+            force: bool = False,
+            wait: bool = False,
+            timeout: int | None = None,
+        ) -> dict[str, Any]:
+            self.sent_with_force.append((terminal, text, force))
+            return super().send_terminal(
+                terminal, text, if_status=if_status, force=force, wait=wait, timeout=timeout
+            )
+
+    class _BlockedKindGuard:
+        guard_id = "test:blocked_guard"
+
+        def __init__(self) -> None:
+            self.seen_signals: list[dict[str, Any]] = []
+
+        def evaluate_action(self, t: Target, *, text: str, action: str, signals) -> GuardDecision:
+            self.seen_signals.append(dict(signals))
+            if "FORBID" in text or text.strip() == "9":
+                return GuardDecision("deny", self.guard_id, "blocked by policy")
+            return GuardDecision("allow", self.guard_id, "")
+
+    guard = _BlockedKindGuard()
+    reg = PluginRegistry()
+    reg.register_policy_guard(guard)
+
+    # 1. decision_reply="1" on blocked (question) dispatches via keys_terminal, resolves decision,
+    #    unpauses terminal, and records dispatch_mode="keys" in audit.
+    q_client = _BlockedFakeClient(t_question, menu_screen)
+    with StateRepo(tmp_path / "q.db") as repo:
+        repo.upsert_terminal(t_question.terminal_key, paused=True, pause_reason="escalate")
+        dec = repo.upsert_decision(
+            dedupe_key="ask-1",
+            terminal_key=t_question.terminal_key,
+            group_key=t_question.group,
+            category="merge_approval",
+            summary="AskUserQuestion active",
+            reply_prompt="/cubrid-pr-merge 9454",
+        )
+        # Guard deny still stops before dispatch.
+        cmd_guard_deny = repo.enqueue_command(
+            actor="tailscale:alice@example.com",
+            terminal_key=t_question.terminal_key,
+            expected_group=t_question.group,
+            action="decision_reply",
+            payload={
+                "decision_id": dec.id,
+                "text": "9",
+                "operator_direct": True,
+                "source": "web",
+            },
+        )
+        # Unforced slash command on blocked question menu fails closed with guidance.
+        cmd_slash = repo.enqueue_command(
+            actor="tailscale:alice@example.com",
+            terminal_key=t_question.terminal_key,
+            expected_group=t_question.group,
+            action="send",
+            payload={
+                "text": "/cubrid-pr-merge 9454",
+                "force": False,
+                "operator_direct": True,
+                "source": "web",
+            },
+        )
+        # Valid single-digit choice "1" succeeds via keys_terminal("enter").
+        cmd_ok = repo.enqueue_command(
+            actor="tailscale:alice@example.com",
+            terminal_key=t_question.terminal_key,
+            expected_group=t_question.group,
+            action="decision_reply",
+            payload={
+                "decision_id": dec.id,
+                "text": "1",
+                "operator_direct": True,
+                "source": "web",
+            },
+        )
+        # Explicit force=True on send dispatches via send_terminal(..., force=True).
+        cmd_force = repo.enqueue_command(
+            actor="tailscale:alice@example.com",
+            terminal_key=t_question.terminal_key,
+            expected_group=t_question.group,
+            action="send",
+            payload={
+                "text": "/cubrid-pr-merge 9454",
+                "force": True,
+                "operator_direct": True,
+                "source": "web",
+            },
+        )
+
+        results = process_pending_commands(q_client, repo, CommanderConfig(), reg)
+        by_id = {r["id"]: r for r in results}
+        assert by_id[cmd_guard_deny.id]["status"] == "failed"
+        assert by_id[cmd_slash.id]["status"] == "failed"
+        assert by_id[cmd_slash.id]["code"] == "HC_BLOCKED_QUESTION_MENU"
+        assert by_id[cmd_ok.id]["status"] == "done"
+        assert by_id[cmd_force.id]["status"] == "done"
+
+        assert q_client.keys_sent == [("t8t", ["enter"])]
+        assert q_client.sent_with_force == [("t8t", "/cubrid-pr-merge 9454", True)]
+        assert guard.seen_signals[0]["blocked_kind"] == "question"
+
+        dec_after = next(d for d in repo.list_decisions(status=None) if d.id == dec.id)
+        assert dec_after.status == "resolved"
+        trow = repo.get_terminal(t_question.terminal_key)
+        assert trow is not None and bool(trow["paused"]) is False
+
+        ok_audit = next(
+            a for a in repo.list_audit(limit=20) if a["detail"].get("command_id") == cmd_ok.id
+        )
+        assert ok_audit["detail"]["dispatch_mode"] == "keys"
+        assert ok_audit["detail"]["keys"] == ["enter"]
+        assert ok_audit["detail"]["blocked_kind"] == "question"
+
+    # 2. Non-question blocked (permission) fails closed with HC_BLOCKED unless force=True.
+    p_client = _BlockedFakeClient(t_perm)
+    with StateRepo(tmp_path / "p.db") as repo:
+        repo.enqueue_command(
+            actor="tailscale:alice@example.com",
+            terminal_key=t_perm.terminal_key,
+            expected_group=t_perm.group,
+            action="send",
+            payload={"text": "1", "force": False, "operator_direct": True, "source": "web"},
+        )
+        res_p = process_pending_commands(p_client, repo, CommanderConfig(), reg)
+        assert res_p[0]["status"] == "failed"
+        assert res_p[0]["code"] == "HC_BLOCKED"
+        assert "HC_BLOCKED:" in res_p[0]["error"]
+        assert p_client.sent_with_force == [] and p_client.keys_sent == []

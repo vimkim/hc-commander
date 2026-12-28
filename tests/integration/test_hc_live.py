@@ -16,9 +16,9 @@ from pathlib import Path
 import pytest
 
 from hc_commander.config import CommanderConfig
-from hc_commander.domain.models import CapacityResult, LaunchPlan
+from hc_commander.domain.models import CapacityResult, CommanderError, LaunchPlan
 from hc_commander.plugins.api import PluginRegistry
-from hc_commander.runtime.ops import spawn_target
+from hc_commander.runtime.ops import send_target, spawn_target
 from hc_commander.store.repo import StateRepo
 from hc_commander.transport.hc_client import HcClient
 
@@ -336,3 +336,145 @@ time.sleep(60)
             text = client.read_terminal(address)["text"]
             time.sleep(0.1)
     assert "GOT:boot-race-token" in text
+
+
+def test_send_target_answers_blocked_question_menu_via_keys_not_paste(
+    isolated_hc: dict, tmp_path: Path
+) -> None:
+    """Blocked (question) menu choices use terminal.keys without bracketed paste;
+    unforced free-text and blocked (permission) fail closed.
+    """
+    log_path = tmp_path / "pty_bytes.log"
+    q_script = tmp_path / "blocked_question_tui.py"
+    q_script.write_text(
+        f"""
+import os, select, sys, termios, time, tty
+sys.stdout.write("\\x1b[?2004h")
+sys.stdout.write("\\x1b]7501;state=blocked:kind=question\\x07")
+sys.stdout.write(
+    "────────────────────────────────────────\\r\\n"
+    "  Ask · Choose mode\\r\\n"
+    "  ❯ 1. Wait for review\\r\\n"
+    "       Keep PR open.\\r\\n"
+    "    2. Merge now\\r\\n"
+    "       Squash merge immediately.\\r\\n"
+    "    3. Type something else\\r\\n"
+    "  ↑/↓ to navigate · enter to select · esc to cancel\\r\\n"
+)
+sys.stdout.flush()
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setraw(fd)
+try:
+    deadline = time.time() + 15.0
+    while time.time() < deadline:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            data = os.read(fd, 4096)
+            with open({str(log_path)!r}, "ab") as fh:
+                fh.write(data)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+""",
+        encoding="utf-8",
+    )
+
+    p_script = tmp_path / "blocked_perm_tui.py"
+    p_script.write_text(
+        """
+import sys, time
+sys.stdout.write("\\x1b]7501;state=blocked:kind=permission\\x07")
+sys.stdout.write("Allow tool?\\r\\n  ❯ 1. Yes\\r\\n    2. No\\r\\n")
+sys.stdout.flush()
+time.sleep(15)
+""",
+        encoding="utf-8",
+    )
+
+    env = isolated_hc["env"]
+    socket_path = Path(env["XDG_RUNTIME_DIR"]) / "herdr-core" / f"{env['HC_SESSION']}.sock"
+    with (
+        HcClient(socket_path=str(socket_path)) as client,
+        StateRepo(tmp_path / "state.db") as repo,
+    ):
+        tq = client.run_terminal(
+            argv=[sys.executable, str(q_script)],
+            cwd=str(tmp_path),
+            labels={"hcc.managed": "1", "hcc.group": "q-grp", "hcc.launcher": "claude"},
+            keep=True,
+            no_parent=True,
+        )
+        tp = client.run_terminal(
+            argv=[sys.executable, str(p_script)],
+            cwd=str(tmp_path),
+            labels={"hcc.managed": "1", "hcc.group": "p-grp", "hcc.launcher": "claude"},
+            keep=True,
+            no_parent=True,
+        )
+
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            gq = client.get_terminal(tq.address)
+            gp = client.get_terminal(tp.address)
+            if gq.effective_status == "blocked" and gp.effective_status == "blocked":
+                break
+            time.sleep(0.1)
+
+        assert gq.status is not None and gq.status.kind == "question"
+        assert gp.status is not None and gp.status.kind == "permission"
+
+        # Unforced slash command on blocked (question) menu fails closed with guidance.
+        with pytest.raises(CommanderError) as exc_slash:
+            send_target(
+                client,
+                repo,
+                CommanderConfig(),
+                PluginRegistry(),
+                terminal=tq.address,
+                text="/cubrid-pr-merge 9462",
+                actor="user",
+            )
+        assert exc_slash.value.code == "HC_BLOCKED_QUESTION_MENU"
+
+        # Menu digit "2" routes via terminal.keys (Down + Enter) without bracketed paste.
+        res = send_target(
+            client,
+            repo,
+            CommanderConfig(),
+            PluginRegistry(),
+            terminal=tq.address,
+            text="2",
+            actor="user",
+        )
+        assert res["dispatch_mode"] == "keys"
+
+        byte_deadline = time.monotonic() + 5.0
+        received = b""
+        while time.monotonic() < byte_deadline:
+            if log_path.exists():
+                received = log_path.read_bytes()
+                if b"\x1b[B" in received and b"\r" in received:
+                    break
+            time.sleep(0.1)
+
+        assert b"\x1b[B" in received
+        assert b"\r" in received
+        assert b"\x1b[200~" not in received
+
+        # Blocked (permission) rejects unforced "1" with HC_BLOCKED.
+        with pytest.raises(CommanderError) as exc_perm:
+            send_target(
+                client,
+                repo,
+                CommanderConfig(),
+                PluginRegistry(),
+                terminal=tp.address,
+                text="1",
+                actor="user",
+            )
+        assert exc_perm.value.code == "HC_BLOCKED"
+
+        client.kill_terminal(tq.address)
+        client.rm_terminal(tq.address)
+        client.kill_terminal(tp.address)
+        client.rm_terminal(tp.address)

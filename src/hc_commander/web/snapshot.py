@@ -225,6 +225,7 @@ def _fetch_live_terminals(
                             "managed": t.is_managed,
                             "state": t.state,
                             "effective_status": t.effective_status,
+                            "status_kind": t.status.kind if (t.status and t.status.kind) else "",
                             "attention_rank": t.attention_rank,
                             "reported": t.reported,
                             "turn": t.turn,
