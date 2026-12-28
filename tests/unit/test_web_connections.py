@@ -365,3 +365,102 @@ def test_server_wakes_daemon_on_enqueue_not_on_cancel(web, monkeypatch) -> None:
     assert resp_cancel.status == 200
     assert cancel_body["ok"] is True
     assert woken == [state_dir, state_dir]
+
+
+def test_web_context_ws_drain_tracks_active_sessions(tmp_path: Path) -> None:
+    ctx = web_server.WebServerContext(
+        config=CommanderConfig(),
+        registry=PluginRegistry(),
+        state_dir=tmp_path,
+        session=None,
+        socket_path=None,
+        token="tok",
+    )
+    assert ctx.wait_ws_drained(timeout=0.05) is True
+
+    ctx.enter_ws()
+    assert ctx.wait_ws_drained(timeout=0.05) is False
+
+    def _leave_soon() -> None:
+        time.sleep(0.05)
+        ctx.leave_ws()
+
+    t = threading.Thread(target=_leave_soon, daemon=True)
+    t.start()
+    assert ctx.wait_ws_drained(timeout=1.0) is True
+    t.join(timeout=1.0)
+
+
+def test_arm_exit_watchdog_triggers_and_cancels() -> None:
+    fired: list[int] = []
+    done = threading.Event()
+
+    def _exit(code: int) -> None:
+        fired.append(code)
+        done.set()
+
+    cancelled: list[int] = []
+    t_cancel = web_server._arm_exit_watchdog(0, grace_seconds=0.2, exit_fn=cancelled.append)
+    t_cancel.cancel()
+    time.sleep(0.25)
+    assert cancelled == []
+
+    t_fire = web_server._arm_exit_watchdog(0, grace_seconds=0.05, exit_fn=_exit)
+    assert done.wait(timeout=1.0)
+    assert fired == [0]
+    t_fire.cancel()
+
+
+def test_hcc_web_exits_promptly_on_sigterm_with_busy_thread_pool(tmp_path: Path) -> None:
+    import signal
+    import subprocess
+    import sys
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        free_port = probe.getsockname()[1]
+
+    env = dict(os.environ)
+    env.pop("HC_SOCKET", None)
+    env.pop("HC_SESSION", None)
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "cfg")
+    env["XDG_STATE_HOME"] = str(tmp_path / "state")
+    env["XDG_RUNTIME_DIR"] = str(tmp_path / "run")
+
+    script = (
+        "import concurrent.futures, time\n"
+        "from hc_commander.web import server as server_mod\n"
+        "pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)\n"
+        "pool.submit(time.sleep, 30)\n"
+        "server_mod._EXIT_GRACE_SECONDS = 0.2\n"
+        f"server_mod.main(['--host', '127.0.0.1', '--port', '{free_port}'])\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    try:
+        assert proc.stderr is not None
+        deadline = time.monotonic() + 5.0
+        ready = False
+        lines: list[str] = []
+        while time.monotonic() < deadline:
+            line = proc.stderr.readline()
+            if not line:
+                break
+            lines.append(line)
+            if "hcc-web listening on" in line:
+                ready = True
+                break
+        assert ready, f"hcc-web did not start: {''.join(lines)}"
+
+        proc.send_signal(signal.SIGTERM)
+        rc = proc.wait(timeout=5.0)
+        assert rc == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=2.0)

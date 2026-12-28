@@ -11,8 +11,9 @@ import re
 import signal
 import sys
 import threading
+import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -92,6 +93,9 @@ _COMMAND_CANCEL_RE = re.compile(r"^/api/commands/(\d+)/cancel$")
 _MAX_BODY_BYTES = 64 * 1024
 _MAX_PUT_BODY_BYTES = 12 * 1024 * 1024
 _GZIP_MIN_BYTES = 1024
+_SERVE_POLL_INTERVAL = 0.2
+_WS_DRAIN_TIMEOUT = 2.0
+_EXIT_GRACE_SECONDS = 2.0
 _COMPRESSIBLE_PREFIXES = (
     "text/",
     "application/javascript",
@@ -167,6 +171,29 @@ class WebServerContext:
     trusted_proxy_ips: tuple[str, ...] = ("127.0.0.1", "::1")
     shutdown_event: threading.Event = field(default_factory=threading.Event)
     event_hub: WebEventHub | None = None
+    _active_ws_cond: threading.Condition = field(default_factory=threading.Condition)
+    _active_ws_count: int = 0
+
+    def enter_ws(self) -> None:
+        with self._active_ws_cond:
+            object.__setattr__(self, "_active_ws_count", self._active_ws_count + 1)
+
+    def leave_ws(self) -> None:
+        with self._active_ws_cond:
+            next_count = max(0, self._active_ws_count - 1)
+            object.__setattr__(self, "_active_ws_count", next_count)
+            if next_count == 0:
+                self._active_ws_cond.notify_all()
+
+    def wait_ws_drained(self, timeout: float = _WS_DRAIN_TIMEOUT) -> bool:
+        deadline = time.monotonic() + max(0.0, timeout)
+        with self._active_ws_cond:
+            while self._active_ws_count > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._active_ws_cond.wait(timeout=remaining)
+            return True
 
 
 class _HccHTTPServer(ThreadingHTTPServer):
@@ -483,14 +510,18 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
                                 outcome="ok",
                                 terminal_key=tkey,
                             )
-                handle_terminal_ws(
-                    self,
-                    terminal_key=tkey,
-                    session=ctx.session,
-                    socket_path=ctx.socket_path,
-                    observe=observe,
-                    shutdown_event=ctx.shutdown_event,
-                )
+                ctx.enter_ws()
+                try:
+                    handle_terminal_ws(
+                        self,
+                        terminal_key=tkey,
+                        session=ctx.session,
+                        socket_path=ctx.socket_path,
+                        observe=observe,
+                        shutdown_event=ctx.shutdown_event,
+                    )
+                finally:
+                    ctx.leave_ws()
                 return
             if path == "/api/skills":
                 raw_cwd = qs.get("cwd", [""])[0].strip() or None
@@ -1572,6 +1603,28 @@ def create_server(
     )[0]
 
 
+def _arm_exit_watchdog(
+    exit_code: int,
+    *,
+    grace_seconds: float = _EXIT_GRACE_SECONDS,
+    exit_fn: Callable[[int], Any] = os._exit,
+) -> threading.Timer:
+    """Force-exit if interpreter atexit hooks (e.g. plugin ThreadPoolExecutor) stall."""
+
+    def _force_exit() -> None:
+        try:
+            os.write(2, b"hcc-web: forced exit after shutdown grace period\n")
+        except OSError:
+            pass
+        exit_fn(exit_code)
+
+    timer = threading.Timer(max(0.0, grace_seconds), _force_exit)
+    timer.daemon = True
+    timer.name = "hcc-web-exit-watchdog"
+    timer.start()
+    return timer
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="hcc-web", description="hc-commander status web server")
     parser.add_argument(
@@ -1611,11 +1664,26 @@ def main(argv: list[str] | None = None) -> None:
         sys.stderr.write(f"hcc-web: {exc.message}\n{exc.fix}\n")
         raise SystemExit(exc.exit_code) from None
 
+    shutdown_lock = threading.Lock()
+    shut_down_servers: set[int] = set()
     stopped = False
 
     def _shutdown_all() -> None:
         for srv in servers:
-            srv.shutdown()
+            srv.ctx.shutdown_event.set()
+            if srv.ctx.event_hub is not None:
+                srv.ctx.event_hub.stop()
+        with shutdown_lock:
+            pending = [srv for srv in servers if id(srv) not in shut_down_servers]
+            for srv in pending:
+                shut_down_servers.add(id(srv))
+        threads: list[threading.Thread] = []
+        for srv in pending:
+            t = threading.Thread(target=srv.shutdown, daemon=True)
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join(timeout=2.0)
 
     def _handle_signal(signum: int, _frame: Any) -> None:
         nonlocal stopped
@@ -1642,21 +1710,30 @@ def main(argv: list[str] | None = None) -> None:
 
     extra_threads: list[threading.Thread] = []
     for srv in servers[1:]:
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t = threading.Thread(
+            target=srv.serve_forever,
+            kwargs={"poll_interval": _SERVE_POLL_INTERVAL},
+            daemon=True,
+        )
         t.start()
         extra_threads.append(t)
 
+    exit_code = EXIT_OK
     try:
-        servers[0].serve_forever()
+        servers[0].serve_forever(poll_interval=_SERVE_POLL_INTERVAL)
     except KeyboardInterrupt:
-        raise SystemExit(EXIT_SIGINT) from None
+        exit_code = EXIT_SIGINT
     finally:
         _shutdown_all()
         for t in extra_threads:
             t.join(timeout=2.0)
         for srv in servers:
             srv.server_close()
-    raise SystemExit(EXIT_OK)
+        servers[0].ctx.wait_ws_drained(timeout=_WS_DRAIN_TIMEOUT)
+        sys.stdout.flush()
+        sys.stderr.flush()
+    _arm_exit_watchdog(exit_code, grace_seconds=_EXIT_GRACE_SECONDS)
+    raise SystemExit(exit_code)
 
 
 if __name__ == "__main__":
