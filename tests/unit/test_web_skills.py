@@ -311,8 +311,12 @@ def test_index_html_keyboard_and_skill_picker_markup() -> None:
         'data-send-key="ctrl+r"',
         'data-send-key="ctrl+l"',
         'data-send-key="backspace"',
+        'data-send-key="space"',
         'id="screen-keys-more-btn"',
         'id="screen-keys-more"',
+        'id="screen-keys-seq-input"',
+        'id="screen-keys-delay-input"',
+        'id="screen-keys-seq-send"',
         'id="screen-chord-bar"',
         'id="screen-chord-input"',
         'id="screen-chord-chips"',
@@ -351,6 +355,7 @@ const assert = require("assert");
 
 // Base and special keys
 assert.strictEqual(ptyKeyBytes("enter"), "\\r");
+assert.strictEqual(ptyKeyBytes("submit"), "\\r");
 assert.strictEqual(ptyKeyBytes("esc"), "\\x1b");
 assert.strictEqual(ptyKeyBytes("tab"), "\\t");
 assert.strictEqual(ptyKeyBytes("shift+tab"), "\\x1b[Z");
@@ -625,6 +630,15 @@ assert.deepStrictEqual(names(emptyQ.others), ["alpha-test", "code-review"]);
 const reviewQ = filterSkillsList(sampleSkills, "review", ["deploy-helper"]);
 // code-review matches in name (rank 2), deploy-helper matches in description (rank 4)
 assert.deepStrictEqual(names(reviewQ.flat), ["code-review", "deploy-helper"]);
+
+// Custom key sequence parser
+assert.deepStrictEqual(parseKeySequenceInput("  down   submit  tab "), {
+  ok: true,
+  keys: ["down", "enter", "tab"]
+});
+assert.strictEqual(parseKeySequenceInput("   ").ok, false);
+assert.strictEqual(parseKeySequenceInput(Array(21).fill("enter").join(" ")).ok, false);
+assert.strictEqual(parseKeySequenceInput("x".repeat(33)).ok, false);
 
 console.log("OK");
 """

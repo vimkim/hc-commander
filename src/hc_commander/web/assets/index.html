@@ -3003,6 +3003,39 @@
     .screen-keys-more button {
       flex: 0 0 auto;
     }
+    .screen-keys-seq {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      flex: 1 0 100%;
+      margin-top: 2px;
+      padding-top: 5px;
+      border-top: 1px solid var(--line);
+    }
+    .screen-keys-seq-input {
+      flex: 1 1 170px;
+      min-width: 130px;
+      padding: 3px 7px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      background: var(--surface);
+    }
+    .screen-keys-delay-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      color: var(--muted);
+      flex: 0 0 auto;
+    }
+    .screen-keys-delay-input {
+      width: 68px;
+      padding: 3px 6px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      background: var(--surface);
+    }
     .screen-chord-bar {
       display: none;
       align-items: center;
@@ -4812,10 +4845,19 @@
         <button type="button" class="sm" data-send-key="ctrl+r" title="Ctrl+R (Reverse search)">Ctrl+R</button>
         <button type="button" class="sm" data-send-key="ctrl+l" title="Ctrl+L (Clear screen)">Ctrl+L</button>
         <button type="button" class="sm" data-send-key="backspace" title="Backspace">Bksp</button>
+        <button type="button" class="sm" data-send-key="space" title="Space">Space</button>
         <button type="button" class="sm" data-send-key="home" title="Home">Home</button>
         <button type="button" class="sm" data-send-key="end" title="End">End</button>
         <button type="button" class="sm" data-send-text="y" title="Send y">y</button>
         <button type="button" class="sm" data-send-text="n" title="Send n">n</button>
+        <div class="screen-keys-seq">
+          <input type="text" id="screen-keys-seq-input" class="screen-keys-seq-input" placeholder="Key sequence: e.g. down enter tab enter" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-label="Custom key sequence">
+          <label class="screen-keys-delay-wrap" title="Delay between keys in milliseconds">
+            <input type="number" id="screen-keys-delay-input" class="screen-keys-delay-input" min="0" max="5000" step="50" value="0" aria-label="Inter-key delay milliseconds">
+            <span>ms</span>
+          </label>
+          <button type="button" class="sm" id="screen-keys-seq-send" title="Send custom key sequence">Send keys</button>
+        </div>
       </div>
       <div class="screen-chord-bar" id="screen-chord-bar" aria-label="Modifier chord input">
         <span class="screen-chord-badge" id="screen-chord-badge">Alt +</span>
@@ -6933,6 +6975,12 @@
         });
         const chordInput = document.getElementById("screen-chord-input");
         if (chordInput) chordInput.disabled = disabled;
+        const seqInput = document.getElementById("screen-keys-seq-input");
+        if (seqInput) seqInput.disabled = disabled;
+        const seqDelay = document.getElementById("screen-keys-delay-input");
+        if (seqDelay) seqDelay.disabled = disabled;
+        const seqSend = document.getElementById("screen-keys-seq-send");
+        if (seqSend) seqSend.disabled = disabled;
         document.querySelectorAll("#screen-chord-chips button").forEach(function (btn) {
           btn.disabled = disabled;
         });
@@ -7616,6 +7664,7 @@
         }
         const simpleMap = {
           enter: "\r",
+          submit: "\r",
           esc: "\x1b",
           escape: "\x1b",
           tab: "\t",
@@ -7824,6 +7873,26 @@
           state.ptyReadyState === 1
         );
       }
+      function parseKeySequenceInput(raw) {
+        const text = String(raw || "").trim();
+        if (!text) {
+          return { ok: false, error: "Enter at least one key name." };
+        }
+        const tokens = text.split(/\s+/).filter(Boolean);
+        if (tokens.length > 20) {
+          return { ok: false, error: "At most 20 keys per sequence." };
+        }
+        const normalized = [];
+        for (let i = 0; i < tokens.length; i += 1) {
+          const tok = tokens[i];
+          if (tok.length > 32) {
+            return { ok: false, error: "Key name exceeds 32 characters: " + tok };
+          }
+          normalized.push(tok.toLowerCase() === "submit" ? "enter" : tok);
+        }
+        return { ok: true, keys: normalized };
+      }
+
       // HCC_KEY_HELPERS_END
 
       function sendPtyInput(text) {
@@ -8864,6 +8933,42 @@
           input.value = draft;
           autoResizeScreenInput();
         }
+      }
+
+      async function queueTerminalKeys(keys, delayMs) {
+        if (!authenticated || !selectedTerminalKey || !Array.isArray(keys) || !keys.length) return false;
+        const delay = Math.max(0, Math.min(5000, Number(delayMs) || 0));
+        if (screenMode === "pty") {
+          const encoded = keys.map(function (k) { return ptyKeyBytes(k); });
+          if (encoded.every(function (seq) { return Boolean(seq); })) {
+            if (delay <= 0 || encoded.length === 1) {
+              if (sendPtyInput(encoded.join(""))) {
+                if (ptyTerm) ptyTerm.focus();
+                return true;
+              }
+            } else if (sendPtyInput(encoded[0])) {
+              for (let i = 1; i < encoded.length; i += 1) {
+                (function (seq, waitMs) {
+                  setTimeout(function () { sendPtyInput(seq); }, waitMs);
+                })(encoded[i], delay * i);
+              }
+              if (ptyTerm) ptyTerm.focus();
+              return true;
+            }
+          }
+        }
+        const payload = { keys: keys };
+        if (delay > 0) payload.delay_ms = delay;
+        if (selectedTerminalGroup) payload.expected_group = selectedTerminalGroup;
+        const res = await postJson(
+          "/api/terminals/" + encodeURIComponent(selectedTerminalKey) + "/keys",
+          payload
+        );
+        if (res && res.ok) {
+          trackDrawerCommand(res.command_id, "Keys " + keys.join(" "));
+          return true;
+        }
+        return false;
       }
 
       async function queueTerminalKey(keyName) {
@@ -10294,7 +10399,9 @@
           try {
             const p = JSON.parse(c.payload_json);
             if (p.decision_id) extra = "decision #" + p.decision_id;
-            else if (Array.isArray(p.keys)) extra = p.keys.join(", ");
+            else if (Array.isArray(p.keys)) {
+              extra = p.keys.join(", ") + (p.delay_ms ? " (" + p.delay_ms + "ms)" : "");
+            }
             else if (p.text) extra = String(p.text).slice(0, 48);
           } catch (e) {}
         }
@@ -10769,6 +10876,36 @@
           queueTerminalKey(btn.getAttribute("data-send-key"));
         });
       });
+      async function submitCustomKeySequence() {
+        const seqInput = document.getElementById("screen-keys-seq-input");
+        const delayInput = document.getElementById("screen-keys-delay-input");
+        if (!seqInput) return;
+        const parsed = parseKeySequenceInput(seqInput.value);
+        if (!parsed.ok) {
+          setScreenFeedback(parsed.error, "state-warn");
+          return;
+        }
+        const rawDelay = delayInput ? parseInt(delayInput.value || "0", 10) : 0;
+        const delayMs = Number.isFinite(rawDelay) ? Math.max(0, Math.min(5000, rawDelay)) : 0;
+        const ok = await queueTerminalKeys(parsed.keys, delayMs);
+        if (ok) seqInput.value = "";
+      }
+      const seqSendBtn = document.getElementById("screen-keys-seq-send");
+      if (seqSendBtn) {
+        seqSendBtn.addEventListener("click", function () {
+          submitCustomKeySequence();
+        });
+      }
+      const seqInputEl = document.getElementById("screen-keys-seq-input");
+      if (seqInputEl) {
+        seqInputEl.addEventListener("keydown", function (ev) {
+          if (ev.isComposing) return;
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            submitCustomKeySequence();
+          }
+        });
+      }
       document.querySelectorAll("[data-send-text]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           const text = btn.getAttribute("data-send-text");

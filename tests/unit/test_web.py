@@ -470,6 +470,10 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
         spec = build_openapi_spec("0.1.0")
         screen_params = spec["paths"]["/api/terminals/{key}/screen"]["get"]["parameters"]
         assert {p["name"] for p in screen_params} == {"key", "lines", "render", "max_turns"}
+        keys_props = spec["paths"]["/api/terminals/{key}/keys"]["post"]["requestBody"]["content"][
+            "application/json"
+        ]["schema"]["properties"]
+        assert {"keys", "expected_group", "delay_ms", "if_status", "force"}.issubset(keys_props)
 
         # Missing socket returns 503 HC_UNAVAILABLE.
         try:
@@ -567,11 +571,14 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
             except urllib.error.HTTPError as exc:
                 assert exc.code == 401
 
-        # Authenticated empty payloads return 400.
+        # Authenticated invalid payloads return 400.
         for path, payload in (
             (f"{base}/api/terminals/{encoded_key}/send", {"text": "   "}),
             (f"{base}/api/terminals/{encoded_key}/keys", {"keys": []}),
             (f"{base}/api/terminals/{encoded_key}/keys", {"keys": ["bad key"]}),
+            (f"{base}/api/terminals/{encoded_key}/keys", {"keys": ["enter"], "delay_ms": -1}),
+            (f"{base}/api/terminals/{encoded_key}/keys", {"keys": ["enter"], "delay_ms": 5001}),
+            (f"{base}/api/terminals/{encoded_key}/keys", {"keys": ["enter"], "if_status": "bad"}),
         ):
             req = urllib.request.Request(
                 path,
@@ -598,7 +605,15 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
 
         req_keys = urllib.request.Request(
             f"{base}/api/terminals/{encoded_key}/keys",
-            data=json.dumps({"keys": ["enter", "esc"], "expected_group": "grp"}).encode(),
+            data=json.dumps(
+                {
+                    "keys": ["submit", "esc"],
+                    "expected_group": "grp",
+                    "delay_ms": 50,
+                    "if_status": "blocked",
+                    "force": True,
+                }
+            ).encode(),
             headers=headers,
             method="POST",
         )
@@ -612,7 +627,13 @@ def test_web_screen_send_and_keys_routes(tmp_path: Path, monkeypatch) -> None:
         assert cmds[send_res["command_id"]].expected_group == "grp"
         assert json.loads(cmds[send_res["command_id"]].payload_json)["text"] == "echo hi"
         assert cmds[keys_res["command_id"]].action == "keys"
-        assert json.loads(cmds[keys_res["command_id"]].payload_json)["keys"] == ["enter", "esc"]
+        keys_payload = json.loads(cmds[keys_res["command_id"]].payload_json)
+        assert keys_payload["keys"] == ["enter", "esc"]
+        assert keys_payload["delay_ms"] == 50
+        assert keys_payload["if_status"] == "blocked"
+        assert keys_payload["force"] is True
+        assert keys_payload["operator_direct"] is True
+        assert keys_payload["source"] == "web"
     finally:
         server.shutdown()
         server.server_close()

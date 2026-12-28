@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from hc_commander.domain.keys import (
+    MAX_KEY_DELAY_MS,
+    MAX_KEYS_PER_COMMAND,
+    VALID_KEYS_IF_STATUSES,
+)
+
 __all__ = ["PUBLIC_API_ROUTES", "build_openapi_spec"]
 
 PUBLIC_API_ROUTES: tuple[tuple[str, str, str], ...] = (
@@ -308,9 +314,19 @@ def build_openapi_spec(version: str = "0.1.0") -> dict[str, Any]:
                                     "type": "array",
                                     "items": {"type": "string"},
                                     "minItems": 1,
-                                    "maxItems": 20,
+                                    "maxItems": MAX_KEYS_PER_COMMAND,
                                 },
                                 "expected_group": {"type": "string"},
+                                "delay_ms": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": MAX_KEY_DELAY_MS,
+                                },
+                                "if_status": {
+                                    "type": "string",
+                                    "enum": list(VALID_KEYS_IF_STATUSES),
+                                },
+                                "force": {"type": "boolean"},
                             },
                         }
                     }

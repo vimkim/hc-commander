@@ -16,6 +16,12 @@ from hc_commander.domain.blocked import (
     get_blocked_kind,
     plan_blocked_dispatch,
 )
+from hc_commander.domain.keys import (
+    check_keys_preconditions,
+    normalize_key_delay_ms,
+    normalize_key_sequence,
+    normalize_keys_if_status,
+)
 from hc_commander.domain.models import (
     CloseAudit,
     CloseCheckItem,
@@ -50,6 +56,8 @@ __all__ = [
     "resolve_send_if_status",
     "dispatch_terminal_send",
     "send_target",
+    "dispatch_keys_to_hc",
+    "keys_target",
     "close_target",
     "handoff_write",
     "handoff_read",
@@ -781,6 +789,186 @@ def send_target(
         "queued": False,
         "terminal_key": target.terminal_key,
         "dispatch_mode": plan.mode,
+        "guard": to_jsonable(guard),
+        "result": result,
+    }
+
+
+def dispatch_keys_to_hc(
+    client: HcClient,
+    address: str,
+    keys: Sequence[str],
+    *,
+    delay_ms: int = 0,
+) -> dict[str, Any]:
+    """Send normalized key presses to herdr-core, optionally pacing between keys."""
+    key_list = list(keys)
+    if delay_ms <= 0 or len(key_list) <= 1:
+        return client.keys_terminal(address, key_list)
+    result: dict[str, Any] = {}
+    for idx, key in enumerate(key_list):
+        if idx > 0:
+            time.sleep(delay_ms / 1000.0)
+        result = client.keys_terminal(address, [key])
+    return result
+
+
+def keys_target(
+    client: HcClient,
+    repo: StateRepo,
+    config: CommanderConfig,
+    registry: PluginRegistry,
+    *,
+    terminal: str,
+    keys: Sequence[str],
+    if_status: str | None = None,
+    force: bool = False,
+    delay_ms: int = 0,
+    via_daemon: bool = False,
+    actor: str = "user",
+) -> dict[str, Any]:
+    """Send named keys to a live terminal after fail-closed PolicyGuard evaluation."""
+    normalized_keys = normalize_key_sequence(list(keys))
+    clean_delay = normalize_key_delay_ms(delay_ms)
+    clean_if = normalize_keys_if_status(if_status)
+
+    target = _resolve_target(client, terminal)
+    check_keys_preconditions(target, if_status=clean_if)
+
+    signals_map, _, _ = collect_signals(registry, [target]) if registry.signals else ({}, [], [])
+    entry = signals_map.get(target.terminal_key)
+    ctx_signals: dict[str, Any] = {
+        **(entry.facts if entry is not None else {}),
+        "actor": actor,
+        "keys": normalized_keys,
+        "force": force,
+        "source": "cli",
+        "operator_direct": False,
+    }
+
+    guard = evaluate_guards(
+        registry.guards,
+        target,
+        text=f"[keys] {' '.join(normalized_keys)}",
+        action="keys",
+        signals=ctx_signals,
+    )
+    if guard.verdict in ("deny", "escalate", "defer"):
+        outcome = "deferred" if guard.verdict == "defer" else guard.verdict
+        repo.append_audit(
+            actor=actor,
+            action="keys",
+            outcome=outcome,
+            terminal_key=target.terminal_key,
+            group_key=target.group,
+            rule_id=guard.rule_id,
+            detail={"reason": guard.reason, "keys": normalized_keys, "force": force},
+        )
+        if guard.verdict == "escalate":
+            repo.upsert_decision(
+                dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
+                terminal_key=target.terminal_key,
+                group_key=target.group,
+                category="policy",
+                summary=guard.reason,
+                recommendation=format_guard_recommendation(
+                    guard,
+                    has_reply_prompt=False,
+                ),
+                reply_prompt="",
+                detail={
+                    "rule_id": guard.rule_id,
+                    "verdict": guard.verdict,
+                    "actor": actor,
+                    "keys": normalized_keys,
+                },
+                terminal_turn=target.turn,
+                terminal_status=target.effective_status,
+                reopen=True,
+            )
+            _emit_notifications(
+                registry,
+                NotificationEvent(
+                    dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
+                    kind="policy_escalate",
+                    title=f"Policy escalation on {target.name or target.address}",
+                    summary=guard.reason,
+                    terminal_key=target.terminal_key,
+                    group_key=target.group,
+                ),
+                repo=repo,
+            )
+        raise CommanderError(
+            "POLICY_BLOCKED",
+            f"keys blocked by guard '{guard.rule_id}': {guard.reason}",
+            details={"verdict": guard.verdict, "rule_id": guard.rule_id},
+        )
+
+    if via_daemon:
+        from hc_commander.runtime.daemon import wake_daemon
+
+        payload: dict[str, Any] = {
+            "address": target.address,
+            "keys": normalized_keys,
+            "if_status": clean_if,
+            "force": force,
+            "delay_ms": clean_delay,
+            "source": "cli",
+            "operator_direct": False,
+        }
+        cmd = repo.enqueue_command(
+            actor=actor,
+            terminal_key=target.terminal_key,
+            expected_group=target.group,
+            action="keys",
+            payload=payload,
+        )
+        wake_daemon(repo.path.parent)
+        repo.append_audit(
+            actor=actor,
+            action="keys_queued",
+            outcome="queued",
+            terminal_key=target.terminal_key,
+            group_key=target.group,
+            rule_id=guard.rule_id,
+            detail={
+                "command_id": cmd.id,
+                "keys": normalized_keys,
+                "delay_ms": clean_delay,
+                "if_status": clean_if,
+                "force": force,
+            },
+        )
+        return {"queued": True, "command": to_jsonable(cmd)}
+
+    result = dispatch_keys_to_hc(
+        client,
+        target.address,
+        normalized_keys,
+        delay_ms=clean_delay,
+    )
+    repo.append_audit(
+        actor=actor,
+        action="keys",
+        outcome="ok",
+        terminal_key=target.terminal_key,
+        group_key=target.group,
+        rule_id=guard.rule_id,
+        detail={
+            "keys": normalized_keys,
+            "delay_ms": clean_delay,
+            "force": force,
+            "if_status": clean_if,
+            "turn": result.get("turn"),
+            "status": result.get("status"),
+        },
+    )
+    return {
+        "queued": False,
+        "terminal_key": target.terminal_key,
+        "address": target.address,
+        "keys": normalized_keys,
+        "delay_ms": clean_delay,
         "guard": to_jsonable(guard),
         "result": result,
     }

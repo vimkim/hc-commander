@@ -78,6 +78,35 @@ def render_success(command: str, data: Any, *, mode: str) -> str:
     if command == "read" and isinstance(data, dict):
         return str(data.get("text", ""))
 
+    if command == "keys" and isinstance(data, dict):
+        if data.get("queued"):
+            cmd_info = data.get("command") if isinstance(data.get("command"), dict) else {}
+            cmd_id = cmd_info.get("id", "")
+            tkey = cmd_info.get("terminal_key", "")
+            keys: list[str] = []
+            payload_raw = cmd_info.get("payload_json")
+            if isinstance(payload_raw, str) and payload_raw:
+                try:
+                    parsed_payload = json.loads(payload_raw)
+                    if isinstance(parsed_payload, dict) and isinstance(
+                        parsed_payload.get("keys"), list
+                    ):
+                        keys = [str(k) for k in parsed_payload["keys"]]
+                except json.JSONDecodeError:
+                    keys = []
+            if mode == "plain":
+                return f"queued\t{cmd_id}\t{tkey}\t{','.join(keys)}"
+            return f"queued keys command #{cmd_id} for {tkey}: {' '.join(keys)}"
+
+        keys = [str(k) for k in data.get("keys", [])]
+        address = data.get("address", "")
+        result = data.get("result") if isinstance(data.get("result"), dict) else {}
+        turn = result.get("turn")
+        status = result.get("status")
+        if mode == "plain":
+            return f"sent\t{address}\t{','.join(keys)}\t{status}"
+        return f"sent keys to {address}: {' '.join(keys)} (turn={turn}, status={status})"
+
     if command == "digest" and isinstance(data, dict):
         changes = data.get("changes", [])
         header = (

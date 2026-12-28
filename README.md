@@ -67,6 +67,7 @@ hcc status --managed
 hcc find --group auth-fix
 hcc read <target> --lines 60
 hcc send <target> --text "Apply the fix and re-run tests." --if idle
+hcc keys <target> down enter --if blocked --delay-ms 50
 hcc wait <target> --timeout 180
 hcc handoff write --summary "auth-fix tests passing" --next "Open PR"
 hcc close <target>
@@ -119,6 +120,7 @@ Pass `--json` to any command for `{ "ok": true, "schema_version": 1, "data": ...
 | `hcc find` | Query terminals by `--group`, `--role`, `--cwd`, or `--label key=value` |
 | `hcc spawn` | Deduplicated launch with `max_session_agents` cap and `hcc.*` labels |
 | `hcc send` | `PolicyGuard`-checked send, direct or queued via `--via-daemon` |
+| `hcc keys` | `PolicyGuard`-checked named key presses (works on `blocked` TUIs, supports `--if`, `--delay-ms`, `--via-daemon`, `submit` -> `enter`) |
 | `hcc read` | Read terminal screen and scrollback history (`--lines`) |
 | `hcc wait` | Wait for one terminal, output pattern, or `--children any\|all` |
 | `hcc close` | Run `CloseGate` checks, then kill and remove a terminal |

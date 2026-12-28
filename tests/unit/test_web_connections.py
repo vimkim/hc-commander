@@ -464,3 +464,29 @@ def test_hcc_web_exits_promptly_on_sigterm_with_busy_thread_pool(tmp_path: Path)
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=2.0)
+
+
+def test_web_keys_commands_are_marked_operator_direct(web) -> None:
+    conn, headers, state_dir = web
+    body = json.dumps(
+        {
+            "keys": ["down", "submit"],
+            "delay_ms": 25,
+            "operator_direct": False,
+            "source": "cli",
+            "auth_method": "tailscale",
+        }
+    )
+    conn.request("POST", "/api/terminals/core1%3At1/keys", body=body, headers=headers)
+    response = conn.getresponse()
+    response.read()
+    assert response.status == 200
+    with StateRepo(state_dir / "state.db", readonly=True) as repo:
+        payload = json.loads(repo.list_commands(status=None)[0].payload_json)
+    assert payload == {
+        "keys": ["down", "enter"],
+        "delay_ms": 25,
+        "operator_direct": True,
+        "source": "web",
+        "auth_method": "bearer",
+    }

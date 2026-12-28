@@ -112,7 +112,7 @@ cat ~/.config/hc-commander/web-token
 | `POST` | `/api/terminals/spawn` | Auth | Queue spawning a new managed terminal |
 | `POST` | `/api/decisions/{id}/act` | Auth | Queue `accept_recommended` (sends `reply_prompt`), `custom_reply`, or `resolve_only` |
 | `POST` | `/api/terminals/{key}/send` | Auth | Queue text send (`{ "text": "...", "expected_group": ..., "force": false }`) |
-| `POST` | `/api/terminals/{key}/keys` | Auth | Queue 1 to 20 key names (`{ "keys": ["Enter"] }`) |
+| `POST` | `/api/terminals/{key}/keys` | Auth | Queue 1 to 20 key names (`{ "keys": ["enter"], "delay_ms": 50, "if_status": "blocked" }`) |
 | `POST` | `/api/terminals/{key}/put` | Auth | Stage and upload a file via `terminal.put` with optional guarded prompt |
 | `POST` | `/api/terminals/{key}/pause` | Auth | Queue terminal pause (`{ "reason": "..." }`) |
 | `POST` | `/api/terminals/{key}/resume` | Auth | Queue terminal resume and reset circuit breaker |

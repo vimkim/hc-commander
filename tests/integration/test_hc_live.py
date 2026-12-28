@@ -478,3 +478,124 @@ time.sleep(15)
         client.rm_terminal(tq.address)
         client.kill_terminal(tp.address)
         client.rm_terminal(tp.address)
+
+
+def test_cli_keys_on_blocked_tui_and_via_daemon(isolated_hc: dict, tmp_path: Path) -> None:
+    """Verify hcc keys works on blocked terminals, paces multi-key sequences, and honors guards."""
+    env = isolated_hc["env"]
+    log_path = tmp_path / "tui_keys.log"
+    tui_script = tmp_path / "blocked_tui.py"
+    tui_script.write_text(
+        """
+import os, sys, termios, time, tty
+
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setraw(fd)
+sys.stdout.write("\\x1b]7501;state=blocked\\x07")
+sys.stdout.flush()
+log_file = sys.argv[1]
+t0 = time.monotonic()
+try:
+    while True:
+        ch = os.read(fd, 64)
+        if not ch:
+            break
+        with open(log_file, "a", encoding="utf-8") as fh:
+            fh.write(f"{time.monotonic() - t0:.4f} {ch!r}\\n")
+        if b"\\x03" in ch:
+            break
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+""",
+        encoding="utf-8",
+    )
+
+    sock = Path(env["XDG_RUNTIME_DIR"]) / "herdr-core" / f"{isolated_hc['session']}.sock"
+    with HcClient(socket_path=str(sock)) as client:
+        target = client.run_terminal(
+            argv=[sys.executable, str(tui_script), str(log_path)],
+            name="blocked-tui",
+            cwd=str(tmp_path),
+            labels={"hcc.managed": "1", "hcc.group": "keys-it"},
+        )
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            cur = client.get_terminal(target.address)
+            if cur.effective_status == "blocked":
+                break
+            time.sleep(0.05)
+        assert client.get_terminal(target.address).effective_status == "blocked"
+
+    # 1. Direct multi-key sequence with --if blocked and --delay-ms pacing.
+    rc, res_paced = _run_cli(
+        env,
+        "keys",
+        "blocked-tui",
+        "down",
+        "enter",
+        "--if",
+        "blocked",
+        "--delay-ms",
+        "50",
+    )
+    assert rc == 0 and res_paced["data"]["queued"] is False
+    assert res_paced["data"]["keys"] == ["down", "enter"]
+
+    # 2. 'submit' normalizes to 'enter' and delivers '\r'.
+    rc, res_submit = _run_cli(env, "keys", "blocked-tui", "submit", "--if", "blocked")
+    assert rc == 0 and res_submit["data"]["keys"] == ["enter"]
+
+    # 3. --if mismatch fails cleanly with STATUS_MISMATCH.
+    rc, res_mismatch = _run_cli(env, "keys", "blocked-tui", "enter", "--if", "idle")
+    assert rc == 1 and res_mismatch["error"]["code"] == "STATUS_MISMATCH"
+
+    # 4. PolicyGuard still blocks forbidden key names even with --force.
+    rc, res_blocked = _run_cli(env, "keys", "blocked-tui", "FORBIDDEN_TOKEN", "--force")
+    assert rc == 1 and res_blocked["error"]["code"] == "POLICY_BLOCKED"
+
+    # 5. --via-daemon queues and executes cleanly on daemon run --once.
+    rc, res_queued = _run_cli(
+        env,
+        "keys",
+        "blocked-tui",
+        "tab",
+        "submit",
+        "--if",
+        "blocked",
+        "--via-daemon",
+        "--actor",
+        "test-keys",
+    )
+    assert rc == 0 and res_queued["data"]["queued"] is True
+    cmd_id = res_queued["data"]["command"]["id"]
+
+    rc, daemon_res = _run_cli(env, "daemon", "run", "--once")
+    assert rc == 0
+    cmd_statuses = {c["id"]: c["status"] for c in daemon_res["data"]["commands"]}
+    assert cmd_statuses[cmd_id] == "done"
+
+    # Send ctrl+c to terminate raw reader cleanly and verify delivered keystrokes.
+    rc, res_exit = _run_cli(env, "keys", "blocked-tui", "ctrl+c")
+    assert rc == 0
+
+    deadline = time.monotonic() + 3.0
+    content = ""
+    while time.monotonic() < deadline:
+        if log_path.exists():
+            content = log_path.read_text(encoding="utf-8")
+            if "b'\\x03'" in content:
+                break
+        time.sleep(0.05)
+    assert "b'\\x1b[B'" in content
+    assert "b'\\r'" in content
+    assert "b'\\t'" in content
+    assert "b'\\x03'" in content
+
+    lines = [ln for ln in content.splitlines() if ln.strip()]
+    ts_down = next(float(ln.split()[0]) for ln in lines if "b'\\x1b[B'" in ln)
+    ts_first_enter = next(float(ln.split()[0]) for ln in lines if "b'\\r'" in ln)
+    assert ts_first_enter - ts_down >= 0.04
+
+    rc, closed = _run_cli(env, "close", "blocked-tui", "--force")
+    assert rc == 0 and closed["data"]["closed"] is True

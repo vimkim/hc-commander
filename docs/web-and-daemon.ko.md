@@ -112,7 +112,7 @@ cat ~/.config/hc-commander/web-token
 | `POST` | `/api/terminals/spawn` | 인증 | 새 관리 터미널 생성(`spawn`) 큐 적재 |
 | `POST` | `/api/decisions/{id}/act` | 인증 | `accept_recommended`(`reply_prompt` 전송), `custom_reply`, `resolve_only` 명령 큐 적재 |
 | `POST` | `/api/terminals/{key}/send` | 인증 | 텍스트 전송 큐 적재 (`{ "text": "...", "expected_group": ..., "force": false }`) |
-| `POST` | `/api/terminals/{key}/keys` | 인증 | 1~20개 키 이름 입력 큐 적재 (`{ "keys": ["Enter"] }`) |
+| `POST` | `/api/terminals/{key}/keys` | 인증 | 1~20개 키 이름 입력 큐 적재 (`{ "keys": ["enter"], "delay_ms": 50, "if_status": "blocked" }`) |
 | `POST` | `/api/terminals/{key}/put` | 인증 | `terminal.put` 파일 업로드 및 선택적 프롬프트 전송 큐 적재 |
 | `POST` | `/api/terminals/{key}/pause` | 인증 | 터미널 일시정지 큐 적재 (`{ "reason": "..." }`) |
 | `POST` | `/api/terminals/{key}/resume` | 인증 | 터미널 재개 및 서킷 브레이커 초기화 큐 적재 |

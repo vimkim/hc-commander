@@ -7,6 +7,7 @@ import sys
 from typing import Any
 
 from hc_commander.config import CommanderConfig
+from hc_commander.domain.keys import VALID_KEYS_IF_STATUSES
 from hc_commander.domain.models import EXIT_USAGE, CommanderError, to_jsonable
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.runtime.ops import (
@@ -15,6 +16,7 @@ from hc_commander.runtime.ops import (
     get_status,
     handoff_read,
     handoff_write,
+    keys_target,
     send_target,
     spawn_target,
 )
@@ -105,6 +107,43 @@ def register_ops_commands(
     p_send.add_argument("--timeout", type=int, help="Wait timeout in seconds")
     p_send.add_argument("--via-daemon", action="store_true", help="Queue in operator_commands")
     p_send.add_argument("--actor", default="user", help="Actor provenance label")
+
+    p_keys = subparsers.add_parser(
+        "keys",
+        parents=[common],
+        help="Send guarded named key presses to a terminal (works on blocked TUIs)",
+    )
+    p_keys.add_argument("terminal", help="Target terminal address or name")
+    p_keys.add_argument(
+        "keys",
+        nargs="+",
+        help=(
+            "Named keys: enter, down, up, left, right, tab, shift+tab, "
+            "space, esc, ctrl+c, ... ('submit' aliases 'enter')"
+        ),
+    )
+    p_keys.add_argument(
+        "--if",
+        dest="if_status",
+        choices=VALID_KEYS_IF_STATUSES,
+        help=(
+            "Only send if terminal effective_status matches; "
+            "default allows any live status including blocked"
+        ),
+    )
+    p_keys.add_argument(
+        "--force",
+        action="store_true",
+        help="Explicit force intent flag; never bypasses PolicyGuard or --if",
+    )
+    p_keys.add_argument(
+        "--delay-ms",
+        type=int,
+        default=0,
+        help="Inter-key delay in milliseconds for multi-step TUI prompts (0-5000)",
+    )
+    p_keys.add_argument("--via-daemon", action="store_true", help="Queue in operator_commands")
+    p_keys.add_argument("--actor", default="user", help="Actor provenance label")
 
     p_read = subparsers.add_parser("read", parents=[common], help="Read terminal screen/history")
     p_read.add_argument("terminal", help="Target terminal address or name")
@@ -227,6 +266,22 @@ def dispatch_ops(
             actor=args.actor,
         )
         return "send", data
+
+    if cmd == "keys":
+        data = keys_target(
+            client,
+            repo,
+            config,
+            registry,
+            terminal=args.terminal,
+            keys=args.keys,
+            if_status=args.if_status,
+            force=args.force,
+            delay_ms=args.delay_ms,
+            via_daemon=args.via_daemon,
+            actor=args.actor,
+        )
+        return "keys", data
 
     if cmd == "read":
         return "read", client.read_terminal(args.terminal, lines=args.lines)

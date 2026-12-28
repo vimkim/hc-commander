@@ -67,6 +67,7 @@ hcc status --managed
 hcc find --group auth-fix
 hcc read <target> --lines 60
 hcc send <target> --text "Apply the fix and re-run tests." --if idle
+hcc keys <target> down enter --if blocked --delay-ms 50
 hcc wait <target> --timeout 180
 hcc handoff write --summary "auth-fix tests passing" --next "Open PR"
 hcc close <target>
@@ -119,6 +120,7 @@ hcc plugin signals
 | `hcc find` | `--group`, `--role`, `--cwd`, `--label key=value` 조건으로 터미널 검색 |
 | `hcc spawn` | 중복 방지와 `max_session_agents` 상한을 적용해 `hcc.*` 라벨 터미널 실행 |
 | `hcc send` | `PolicyGuard` 검증 후 직접 전송 또는 `--via-daemon`으로 큐 적재 |
+| `hcc keys` | `PolicyGuard` 검증 후 네임드 키 시퀀스 전송 (`blocked` TUI 대화형 메뉴 지원, `--if`, `--delay-ms`, `--via-daemon`, `submit` -> `enter`) |
 | `hcc read` | 터미널 현재 화면과 스크롤백 히스토리(`--lines`) 읽기 |
 | `hcc wait` | 특정 터미널, 출력 문자열, 또는 `--children any\|all` 완료 대기 |
 | `hcc close` | `CloseGate` 검증 후 터미널 종료 및 제거 |

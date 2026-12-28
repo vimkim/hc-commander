@@ -28,6 +28,11 @@ from hc_commander.config import (
     default_state_dir,
     load_config,
 )
+from hc_commander.domain.keys import (
+    normalize_key_delay_ms,
+    normalize_key_sequence,
+    normalize_keys_if_status,
+)
 from hc_commander.domain.models import EXIT_OK, EXIT_SIGINT, CommanderError
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.plugins.loader import load_plugins
@@ -1237,42 +1242,44 @@ def _make_handler(ctx: WebServerContext) -> type[BaseHTTPRequestHandler]:
             m_keys = _TERMINAL_KEYS_RE.match(path)
             if m_keys:
                 tkey = unquote(m_keys.group(1))
-                raw_keys = body.get("keys")
-                cleaned_keys: list[str] = []
-                valid_keys = isinstance(raw_keys, list) and (1 <= len(raw_keys) <= 20)
-                if valid_keys:
-                    for item in raw_keys:
-                        if not isinstance(item, str):
-                            valid_keys = False
-                            break
-                        cleaned = item.strip()
-                        if not cleaned or len(cleaned) > 32 or any(ch.isspace() for ch in cleaned):
-                            valid_keys = False
-                            break
-                        cleaned_keys.append(cleaned)
-                if not valid_keys:
+                try:
+                    cleaned_keys = normalize_key_sequence(body.get("keys"))
+                    delay_ms = normalize_key_delay_ms(body.get("delay_ms"))
+                    if_status = normalize_keys_if_status(body.get("if_status"))
+                except CommanderError as exc:
                     self._send_json(
                         HTTPStatus.BAD_REQUEST,
                         {
                             "ok": False,
                             "error": {
-                                "code": "INVALID_KEYS",
-                                "message": (
-                                    "keys must be a list of 1 to 20 non-whitespace key names"
-                                ),
+                                "code": exc.code,
+                                "message": exc.message,
                             },
                         },
                     )
                     return
                 raw_group = body.get("expected_group")
                 expected_group = raw_group if isinstance(raw_group, str) and raw_group else None
+                force = bool(body.get("force", False))
+                keys_payload: dict[str, Any] = {
+                    "keys": cleaned_keys,
+                    "operator_direct": True,
+                    "source": "web",
+                    "auth_method": auth.method,
+                }
+                if delay_ms > 0:
+                    keys_payload["delay_ms"] = delay_ms
+                if if_status is not None:
+                    keys_payload["if_status"] = if_status
+                if force:
+                    keys_payload["force"] = True
                 with StateRepo(db_path) as repo:
                     cmd = repo.enqueue_command(
                         actor=auth.actor,
                         terminal_key=tkey,
                         expected_group=expected_group,
                         action="keys",
-                        payload={"keys": cleaned_keys},
+                        payload=keys_payload,
                     )
                 self._notify_change("command", wake=True)
                 self._send_json(

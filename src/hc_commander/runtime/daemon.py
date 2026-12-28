@@ -19,6 +19,12 @@ from typing import Any
 
 from hc_commander.config import CommanderConfig, default_state_dir
 from hc_commander.domain.blocked import get_blocked_kind
+from hc_commander.domain.keys import (
+    check_keys_preconditions,
+    normalize_key_delay_ms,
+    normalize_key_sequence,
+    normalize_keys_if_status,
+)
 from hc_commander.domain.models import (
     CommanderError,
     NotificationEvent,
@@ -38,6 +44,7 @@ from hc_commander.runtime.ops import (
     _emit_notifications,
     close_target,
     collect_signals,
+    dispatch_keys_to_hc,
     dispatch_terminal_send,
     send_target,
     spawn_target,
@@ -499,22 +506,45 @@ def process_pending_commands(
                         f"expected group '{cmd.expected_group}' but live group is "
                         f"'{target.group or ''}'",
                     )
-                raw_keys = payload.get("keys")
-                if not isinstance(raw_keys, list) or not (1 <= len(raw_keys) <= 20):
-                    raise ValueError("keys requires a non-empty list of key names")
-                keys: list[str] = []
-                for item in raw_keys:
-                    if not isinstance(item, str):
-                        raise ValueError("keys requires a non-empty list of key names")
-                    cleaned = item.strip()
-                    if not cleaned or len(cleaned) > 32 or any(ch.isspace() for ch in cleaned):
-                        raise ValueError("keys requires a non-empty list of key names")
-                    keys.append(cleaned)
+                keys = normalize_key_sequence(payload.get("keys"))
+                delay_ms = normalize_key_delay_ms(payload.get("delay_ms"))
+                if_status = normalize_keys_if_status(payload.get("if_status"))
+                force = bool(payload.get("force", False))
+                check_keys_preconditions(target, if_status=if_status)
+
+                source = str(payload.get("source") or "")
+                operator_direct = payload.get("operator_direct") is True and source != "cli"
+                auth_method = str(payload.get("auth_method") or "")
+
                 signals_map, _, _ = (
                     collect_signals(registry, [target]) if registry.signals else ({}, [], [])
                 )
                 entry = signals_map.get(target.terminal_key)
-                ctx_signals = {**(entry.facts if entry is not None else {}), "actor": cmd.actor}
+                ctx_signals: dict[str, Any] = {
+                    **(entry.facts if entry is not None else {}),
+                    "actor": cmd.actor,
+                    "keys": keys,
+                    "force": force,
+                    "operator_direct": operator_direct,
+                    "source": source,
+                    "auth_method": auth_method,
+                    "command_action": cmd.action,
+                    "command_id": cmd.id,
+                }
+                audit_detail: dict[str, Any] = {
+                    "keys": keys,
+                    "delay_ms": delay_ms,
+                    "force": force,
+                    "command_id": cmd.id,
+                    "operator_direct": operator_direct,
+                }
+                if if_status is not None:
+                    audit_detail["if_status"] = if_status
+                if source:
+                    audit_detail["source"] = source
+                if auth_method:
+                    audit_detail["auth_method"] = auth_method
+
                 guard = evaluate_guards(
                     registry.guards,
                     target,
@@ -522,6 +552,28 @@ def process_pending_commands(
                     action="broker_keys",
                     signals=ctx_signals,
                 )
+                if guard.verdict == "defer":
+                    repo.append_audit(
+                        actor=cmd.actor,
+                        action="command_keys",
+                        outcome="deferred",
+                        terminal_key=target.terminal_key,
+                        group_key=target.group,
+                        rule_id=guard.rule_id,
+                        detail={**audit_detail, "reason": guard.reason},
+                    )
+                    err = f"deferred by guard '{guard.rule_id}': {guard.reason}"
+                    repo.mark_command(cmd.id, "failed", error=err)
+                    results.append(
+                        {
+                            "id": cmd.id,
+                            "action": cmd.action,
+                            "status": "failed",
+                            "rule_id": guard.rule_id,
+                            "error": err,
+                        }
+                    )
+                    continue
                 if guard.verdict in ("deny", "escalate"):
                     repo.append_audit(
                         actor=cmd.actor,
@@ -530,9 +582,9 @@ def process_pending_commands(
                         terminal_key=target.terminal_key,
                         group_key=target.group,
                         rule_id=guard.rule_id,
-                        detail={"reason": guard.reason, "keys": keys},
+                        detail={**audit_detail, "reason": guard.reason},
                     )
-                    if guard.verdict == "escalate":
+                    if guard.verdict == "escalate" and not operator_direct:
                         repo.upsert_decision(
                             dedupe_key=f"guard:{guard.rule_id}:{target.terminal_key}",
                             terminal_key=target.terminal_key,
@@ -578,7 +630,7 @@ def process_pending_commands(
                         }
                     )
                     continue
-                client.keys_terminal(target.address, keys)
+                dispatch_keys_to_hc(client, target.address, keys, delay_ms=delay_ms)
                 repo.append_audit(
                     actor=cmd.actor,
                     action="command_keys",
@@ -586,7 +638,7 @@ def process_pending_commands(
                     terminal_key=target.terminal_key,
                     group_key=target.group,
                     rule_id=guard.rule_id,
-                    detail={"keys": keys, "command_id": cmd.id},
+                    detail=audit_detail,
                 )
                 repo.mark_command(cmd.id, "done")
                 results.append({"id": cmd.id, "action": cmd.action, "status": "done"})

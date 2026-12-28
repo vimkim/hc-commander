@@ -8,6 +8,12 @@ from datetime import UTC, datetime
 import pytest
 
 from hc_commander.config import is_within_active_hours, parse_config_text
+from hc_commander.domain.keys import (
+    check_keys_preconditions,
+    normalize_key_delay_ms,
+    normalize_key_sequence,
+    normalize_keys_if_status,
+)
 from hc_commander.domain.models import (
     AgentStatus,
     CloseAudit,
@@ -270,3 +276,44 @@ active_hours_end = 22
     assert is_within_active_hours(datetime(2026, 12, 22, 3, 0, tzinfo=tz), 0, 24) is True
     assert is_within_active_hours(datetime(2026, 12, 22, 23, 0, tzinfo=tz), 22, 6) is True
     assert is_within_active_hours(datetime(2026, 12, 22, 12, 0, tzinfo=tz), 22, 6) is False
+
+
+def test_keys_domain_normalization_and_preconditions() -> None:
+    assert normalize_key_sequence([" down ", "submit", "Submit", "ctrl+c", "Enter"]) == [
+        "down",
+        "enter",
+        "enter",
+        "ctrl+c",
+        "Enter",
+    ]
+    for bad in ([], ["a"] * 21, [123], [""], ["   "], ["x" * 33], ["bad key"], "enter"):
+        with pytest.raises(CommanderError) as exc_info:
+            normalize_key_sequence(bad)
+        assert exc_info.value.code == "INVALID_KEYS"
+
+    assert normalize_key_delay_ms(None) == 0
+    assert normalize_key_delay_ms(0) == 0
+    assert normalize_key_delay_ms(5000) == 5000
+    for bad_delay in (True, False, -1, 5001, "100", 1.5):
+        with pytest.raises(CommanderError) as exc_info:
+            normalize_key_delay_ms(bad_delay)
+        assert exc_info.value.code == "INVALID_DELAY_MS"
+
+    assert normalize_keys_if_status(None) is None
+    assert normalize_keys_if_status("") is None
+    assert normalize_keys_if_status("blocked") == "blocked"
+    with pytest.raises(CommanderError) as exc_info:
+        normalize_keys_if_status("bogus")
+    assert exc_info.value.code == "INVALID_STATUS"
+
+    blocked_target = _target(status=AgentStatus(state="blocked"))
+    check_keys_preconditions(blocked_target)
+    check_keys_preconditions(blocked_target, if_status="blocked")
+    with pytest.raises(CommanderError) as exc_mismatch:
+        check_keys_preconditions(blocked_target, if_status="idle")
+    assert exc_mismatch.value.code == "STATUS_MISMATCH"
+
+    finished_target = _target(state="finished", status=AgentStatus(state="done"))
+    with pytest.raises(CommanderError) as exc_fin:
+        check_keys_preconditions(finished_target)
+    assert exc_fin.value.code == "HC_FINISHED"

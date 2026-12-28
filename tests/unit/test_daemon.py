@@ -1565,3 +1565,118 @@ def test_process_pending_commands_handles_blocked_question_replies_and_guards(
         assert res_p[0]["code"] == "HC_BLOCKED"
         assert "HC_BLOCKED:" in res_p[0]["error"]
         assert p_client.sent_with_force == [] and p_client.keys_sent == []
+
+
+def test_process_pending_commands_keys_if_status_delay_defer_and_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(
+        "hc_commander.runtime.ops.time",
+        type("T", (), {"sleep": staticmethod(sleeps.append), "time": time.time})(),
+    )
+
+    blocked_target = Target(
+        core_id="core1",
+        address="t1",
+        name="t1",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp"},
+        status=AgentStatus(state="blocked"),
+        reported=True,
+        turn=1,
+    )
+
+    class _RecordingGuard:
+        guard_id = "test:rec_keys"
+
+        def __init__(self) -> None:
+            self.seen: list[dict[str, Any]] = []
+
+        def evaluate_action(self, target, *, text: str, action: str, signals) -> GuardDecision:
+            self.seen.append({"text": text, "action": action, "signals": dict(signals)})
+            if "DEFER_KEY" in text:
+                return GuardDecision("defer", self.guard_id, "wait for settle")
+            if "ESC_KEY" in text:
+                return GuardDecision("escalate", self.guard_id, "needs human")
+            return GuardDecision("allow", self.guard_id, "")
+
+    guard = _RecordingGuard()
+    reg = PluginRegistry()
+    reg.register_policy_guard(guard)
+    client = _FakeClient(blocked_target)
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        c_paced = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="keys",
+            payload={
+                "keys": ["down", "submit"],
+                "delay_ms": 60,
+                "if_status": "blocked",
+                "operator_direct": True,
+                "source": "web",
+                "auth_method": "cookie",
+            },
+        )
+        c_mismatch = repo.enqueue_command(
+            actor="cli",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="keys",
+            payload={"keys": ["enter"], "if_status": "idle"},
+        )
+        c_defer = repo.enqueue_command(
+            actor="cli",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="keys",
+            payload={"keys": ["DEFER_KEY"]},
+        )
+        c_web_esc = repo.enqueue_command(
+            actor="web",
+            terminal_key="core1:t1",
+            expected_group="grp",
+            action="keys",
+            payload={"keys": ["ESC_KEY"], "operator_direct": True, "source": "web"},
+        )
+
+        results = process_pending_commands(client, repo, CommanderConfig(), reg)
+        by_id = {r["id"]: r for r in results}
+        assert by_id[c_paced.id]["status"] == "done"
+        assert by_id[c_mismatch.id]["status"] == "failed"
+        assert "STATUS_MISMATCH" in by_id[c_mismatch.id]["error"]
+        assert by_id[c_defer.id]["status"] == "failed"
+        assert "deferred by guard" in by_id[c_defer.id]["error"]
+        assert by_id[c_web_esc.id]["status"] == "failed"
+        assert "blocked by guard" in by_id[c_web_esc.id]["error"]
+
+        assert client.keys_sent == [("t1", ["down"]), ("t1", ["enter"])]
+        assert sleeps == [pytest.approx(0.06)]
+        assert guard.seen[0]["signals"]["operator_direct"] is True
+        assert guard.seen[0]["signals"]["auth_method"] == "cookie"
+        # operator_direct=True web keys escalation does not create recursive decision.
+        assert repo.list_decisions(status="open") == []
+
+        # Finished target fails cleanly.
+        finished = Target(
+            core_id="core1",
+            address="t1",
+            name="t1",
+            state="finished",
+            cwd=str(tmp_path),
+            labels={"hcc.managed": "1", "hcc.group": "grp"},
+        )
+        c_fin = repo.enqueue_command(
+            actor="cli",
+            terminal_key="core1:t1",
+            action="keys",
+            payload={"keys": ["enter"]},
+        )
+        res_fin = process_pending_commands(_FakeClient(finished), repo, CommanderConfig(), reg)
+        fin_row = next(r for r in res_fin if r["id"] == c_fin.id)
+        assert fin_row["status"] == "failed"
+        assert "HC_FINISHED" in fin_row["error"]

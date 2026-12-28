@@ -10,6 +10,9 @@ from typing import Any
 
 import pytest
 
+from hc_commander.cli.cmd_ops import dispatch_ops
+from hc_commander.cli.formatters import render_success
+from hc_commander.cli.main import build_parser
 from hc_commander.config import CommanderConfig, CoreConfig, is_cwd_trusted, parse_config_text
 from hc_commander.domain.models import (
     AgentStatus,
@@ -21,7 +24,13 @@ from hc_commander.domain.models import (
 )
 from hc_commander.plugins.api import PluginRegistry
 from hc_commander.runtime import ops as ops_mod
-from hc_commander.runtime.ops import close_target, resolve_send_if_status, send_target, spawn_target
+from hc_commander.runtime.ops import (
+    close_target,
+    keys_target,
+    resolve_send_if_status,
+    send_target,
+    spawn_target,
+)
 from hc_commander.store.repo import StateRepo
 
 
@@ -905,3 +914,245 @@ def test_send_target_blocked_question_and_permission_fail_closed(tmp_path: Path)
             )
         assert exc_perm.value.code == "HC_BLOCKED"
         assert p_client.sent == [] and p_client.keys_sent == []
+
+
+def test_keys_target_blocked_pacing_guard_and_daemon_queue(
+    tmp_path: Path, fake_clock: list[float]
+) -> None:
+    blocked_target = Target(
+        core_id="core1",
+        address="t12",
+        name="t12",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp-keys"},
+        status=AgentStatus(state="blocked", kind="question"),
+        reported=True,
+        turn=2,
+    )
+    finished_target = Target(
+        core_id="core1",
+        address="t13",
+        name="t13",
+        state="finished",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp-keys"},
+    )
+
+    class _FakeKeysClient:
+        core_id = "core1"
+
+        def __init__(self, target: Target) -> None:
+            self._target = target
+            self.calls: list[tuple[str, list[str]]] = []
+
+        def get_terminal(self, terminal: str) -> Target:
+            return self._target
+
+        def keys_terminal(self, terminal: str, keys) -> dict[str, Any]:
+            self.calls.append((terminal, list(keys)))
+            return {"turn": self._target.turn, "status": self._target.effective_status}
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        # 1. Default works on blocked terminals and maps submit -> enter in one RPC when delay=0.
+        client = _FakeKeysClient(blocked_target)
+        res = keys_target(
+            client,
+            repo,
+            CommanderConfig(),
+            PluginRegistry(),
+            terminal="t12",
+            keys=["down", "submit"],
+            actor="agent1",
+        )
+        assert res["queued"] is False
+        assert res["keys"] == ["down", "enter"]
+        assert client.calls == [("t12", ["down", "enter"])]
+        assert fake_clock[0] == 0.0
+
+        # 2. --delay-ms paces each key individually.
+        client_paced = _FakeKeysClient(blocked_target)
+        res_paced = keys_target(
+            client_paced,
+            repo,
+            CommanderConfig(),
+            PluginRegistry(),
+            terminal="t12",
+            keys=["enter", "tab", "submit"],
+            if_status="blocked",
+            delay_ms=100,
+        )
+        assert res_paced["delay_ms"] == 100
+        assert client_paced.calls == [("t12", ["enter"]), ("t12", ["tab"]), ("t12", ["enter"])]
+        assert fake_clock[0] == pytest.approx(0.2)
+
+        # 3. --if mismatch and finished terminals fail before reaching hc.
+        with pytest.raises(CommanderError) as exc_mismatch:
+            keys_target(
+                client,
+                repo,
+                CommanderConfig(),
+                PluginRegistry(),
+                terminal="t12",
+                keys=["enter"],
+                if_status="idle",
+            )
+        assert exc_mismatch.value.code == "STATUS_MISMATCH"
+
+        with pytest.raises(CommanderError) as exc_finished:
+            keys_target(
+                _FakeKeysClient(finished_target),
+                repo,
+                CommanderConfig(),
+                PluginRegistry(),
+                terminal="t13",
+                keys=["enter"],
+            )
+        assert exc_finished.value.code == "HC_FINISHED"
+
+        # 4. PolicyGuard deny / escalate / defer block even with force=True.
+        class _KeysGuard:
+            def __init__(self, verdict: str) -> None:
+                self.guard_id = f"test:{verdict}"
+                self._verdict = verdict
+                self.seen: list[dict[str, Any]] = []
+
+            def evaluate_action(self, t, *, text: str, action: str, signals) -> GuardDecision:
+                self.seen.append({"text": text, "action": action, "signals": dict(signals)})
+                return GuardDecision(self._verdict, self.guard_id, f"blocked {self._verdict}")  # type: ignore[arg-type]
+
+        for verdict in ("deny", "defer", "escalate"):
+            g = _KeysGuard(verdict)
+            reg_g = PluginRegistry()
+            reg_g.register_policy_guard(g)
+            c_no_send = _FakeKeysClient(blocked_target)
+            with pytest.raises(CommanderError) as exc_pol:
+                keys_target(
+                    c_no_send,
+                    repo,
+                    CommanderConfig(),
+                    reg_g,
+                    terminal="t12",
+                    keys=["ctrl+c"],
+                    force=True,
+                    actor="agent1",
+                )
+            assert exc_pol.value.code == "POLICY_BLOCKED"
+            assert c_no_send.calls == []
+            assert g.seen[0]["action"] == "keys"
+            assert g.seen[0]["text"] == "[keys] ctrl+c"
+            assert g.seen[0]["signals"]["force"] is True
+            assert g.seen[0]["signals"]["keys"] == ["ctrl+c"]
+        assert len(repo.list_decisions(status="open")) == 1
+
+        # 5. --via-daemon queues operator_commands with source="cli" and operator_direct=False.
+        queued = keys_target(
+            client,
+            repo,
+            CommanderConfig(),
+            PluginRegistry(),
+            terminal="t12",
+            keys=["tab", "submit"],
+            if_status="blocked",
+            force=True,
+            delay_ms=50,
+            via_daemon=True,
+            actor="orch",
+        )
+        assert queued["queued"] is True
+        cmds = repo.list_commands(status="pending")
+        assert len(cmds) == 1
+        assert cmds[0].action == "keys"
+        assert cmds[0].expected_group == "grp-keys"
+        q_payload = json.loads(cmds[0].payload_json)
+        assert q_payload == {
+            "address": "t12",
+            "keys": ["tab", "enter"],
+            "if_status": "blocked",
+            "force": True,
+            "delay_ms": 50,
+            "source": "cli",
+            "operator_direct": False,
+        }
+
+
+def test_cli_keys_parser_dispatch_and_formatters(tmp_path: Path) -> None:
+    parser = build_parser()
+    args = parser.parse_args(
+        [
+            "keys",
+            "t12",
+            "down",
+            "submit",
+            "--if",
+            "blocked",
+            "--force",
+            "--delay-ms",
+            "75",
+            "--via-daemon",
+            "--actor",
+            "coord",
+            "--json",
+        ]
+    )
+    assert args.command == "keys"
+    assert args.terminal == "t12"
+    assert args.keys == ["down", "submit"]
+    assert args.if_status == "blocked"
+    assert args.force is True
+    assert args.delay_ms == 75
+    assert args.via_daemon is True
+    assert args.actor == "coord"
+    assert args.as_json is True
+
+    target = Target(
+        core_id="core1",
+        address="t12",
+        name="t12",
+        state="live",
+        cwd=str(tmp_path),
+        labels={"hcc.managed": "1", "hcc.group": "grp"},
+        status=AgentStatus(state="blocked"),
+        reported=True,
+        turn=3,
+    )
+
+    class _CliClient:
+        core_id = "core1"
+
+        def get_terminal(self, terminal: str) -> Target:
+            return target
+
+        def keys_terminal(self, terminal: str, keys) -> dict[str, Any]:
+            return {"turn": 3, "status": "blocked"}
+
+    with StateRepo(tmp_path / "state.db") as repo:
+        cmd_name, queued_data = dispatch_ops(
+            args,
+            client=_CliClient(),
+            repo=repo,
+            config=CommanderConfig(),
+            registry=PluginRegistry(),
+        )
+        assert cmd_name == "keys"
+        assert queued_data["queued"] is True
+        assert "queued keys command #" in render_success("keys", queued_data, mode="human")
+        assert render_success("keys", queued_data, mode="plain").startswith("queued\t")
+        parsed_json = json.loads(render_success("keys", queued_data, mode="json"))
+        assert parsed_json["ok"] is True
+
+        direct_args = parser.parse_args(["keys", "t12", "enter"])
+        cmd_name2, direct_data = dispatch_ops(
+            direct_args,
+            client=_CliClient(),
+            repo=repo,
+            config=CommanderConfig(),
+            registry=PluginRegistry(),
+        )
+        assert cmd_name2 == "keys"
+        assert direct_data["queued"] is False
+        assert (
+            render_success("keys", direct_data, mode="human")
+            == "sent keys to t12: enter (turn=3, status=blocked)"
+        )
+        assert render_success("keys", direct_data, mode="plain") == "sent\tt12\tenter\tblocked"
