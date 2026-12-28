@@ -8,6 +8,8 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -58,6 +60,26 @@ __all__ = [
 
 _ACTIVE_WAKE_LOCK = threading.Lock()
 _ACTIVE_WAKE_EVENTS: dict[Path, threading.Event] = {}
+_HEARTBEAT_INTERVAL_SECONDS = 10.0
+
+
+def _safe_set_meta(repo: StateRepo, key: str, value: str) -> bool:
+    try:
+        repo.set_meta(key, value)
+        return True
+    except sqlite3.OperationalError as exc:
+        print(f"hcc daemon warning: set_meta({key!r}) failed: {exc}", file=sys.stderr)
+        return False
+
+
+def _safe_append_audit(repo: StateRepo, **kwargs: Any) -> bool:
+    try:
+        repo.append_audit(**kwargs)
+        return True
+    except sqlite3.OperationalError as exc:
+        action = kwargs.get("action", "")
+        print(f"hcc daemon warning: append_audit({action!r}) failed: {exc}", file=sys.stderr)
+        return False
 
 
 def wake_daemon(state_dir: Path | None = None) -> bool:
@@ -996,7 +1018,8 @@ def run_watcher_tick(
             intents = watcher.tick(ctx)
         except Exception as exc:
             err = f"{type(exc).__name__}: {exc}"
-            repo.append_audit(
+            _safe_append_audit(
+                repo,
                 actor=f"watcher:{watcher.plugin_id}",
                 action="watcher_tick",
                 outcome="error",
@@ -1209,7 +1232,14 @@ def run_daemon_once(
     run_decide: bool = False,
 ) -> dict[str, Any]:
     """Run a single deterministic daemon pass (commands, reconcile, watchers, optional decide)."""
-    repo.set_meta("daemon_heartbeat_at", utc_now_iso())
+    now_epoch = time.time()
+    if (
+        last_runs is None
+        or (now_epoch - last_runs.get("__heartbeat__", 0.0)) >= _HEARTBEAT_INTERVAL_SECONDS
+    ):
+        repo.set_meta("daemon_heartbeat_at", utc_now_iso())
+        if last_runs is not None:
+            last_runs["__heartbeat__"] = now_epoch
     runs_map = last_runs if last_runs is not None else {}
     commands = process_pending_commands(client, repo, config, registry)
     transitions: list[dict[str, Any]] = []
@@ -1418,11 +1448,17 @@ def run_daemon_loop(
                     ok, err_msg = res
                     if ok:
                         decide_failed = False
-                        if repo.get_meta("last_error", ""):
-                            repo.set_meta("last_error", "")
+                        try:
+                            if repo.get_meta("last_error", ""):
+                                _safe_set_meta(repo, "last_error", "")
+                        except sqlite3.OperationalError as exc:
+                            print(
+                                f"hcc daemon warning: get_meta('last_error') failed: {exc}",
+                                file=sys.stderr,
+                            )
                     elif not stop_event.is_set():
                         decide_failed = True
-                        repo.set_meta("last_error", err_msg)
+                        _safe_set_meta(repo, "last_error", err_msg)
                 if decide_thread is not None and not decide_thread.is_alive():
                     decide_thread = None
 
@@ -1430,8 +1466,14 @@ def run_daemon_loop(
                 while not stop_event.is_set():
                     wake_event.clear()
                     _drain_decide_result()
-                    enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
-                    watch_only = repo.get_meta("watch_only", "0") == "1"
+                    try:
+                        enabled = repo.get_meta("auto_decide_enabled", "0") == "1"
+                        watch_only = repo.get_meta("watch_only", "0") == "1"
+                    except sqlite3.OperationalError as exc:
+                        print(f"hcc daemon warning: meta read failed: {exc}", file=sys.stderr)
+                        if not stop_event.is_set():
+                            wake_event.wait(poll_interval)
+                        continue
                     now_epoch = time.time()
                     decide_busy = decide_thread is not None and decide_thread.is_alive()
                     interval_due = (
@@ -1466,7 +1508,8 @@ def run_daemon_loop(
                         )
                     try:
                         with HcClient(session=session, socket_path=socket_path) as client:
-                            repo.set_meta("hc_connected", "1")
+                            if repo.get_meta("hc_connected") != "1":
+                                repo.set_meta("hc_connected", "1")
                             once_res = run_daemon_once(
                                 client,
                                 repo,
@@ -1494,15 +1537,15 @@ def run_daemon_loop(
                             if pending_fast_decide_at is None or target_at < pending_fast_decide_at:
                                 pending_fast_decide_at = target_at
                         if not (enabled and decide_failed) and repo.get_meta("last_error", ""):
-                            repo.set_meta("last_error", "")
+                            _safe_set_meta(repo, "last_error", "")
                     except Exception as exc:
                         # Stopping the service also kills a running LLM; that is not an error.
                         if not stop_event.is_set():
                             is_domain = isinstance(exc, CommanderError)
                             if is_domain and exc.code == "HC_UNAVAILABLE":
-                                repo.set_meta("hc_connected", "0")
+                                _safe_set_meta(repo, "hc_connected", "0")
                             message = exc.message if is_domain else f"{type(exc).__name__}: {exc}"
-                            repo.set_meta("last_error", message)
+                            _safe_set_meta(repo, "last_error", message)
 
                     if not stop_event.is_set():
                         wait_s = poll_interval
@@ -1516,7 +1559,7 @@ def run_daemon_loop(
                 evt_thread.join(timeout=2.0)
                 if decide_thread is not None and decide_thread.is_alive():
                     decide_thread.join(timeout=5.0)
-                repo.set_meta("daemon_pid", "")
+                _safe_set_meta(repo, "daemon_pid", "")
             return {"stopped": True}
     finally:
         if wake_registered:

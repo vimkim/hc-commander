@@ -292,3 +292,80 @@ def test_store_v5_decision_reply_prompt_migration_and_upsert(tmp_path: Path) -> 
             recommendation="Inspect logs",
         )
         assert d_default.reply_prompt == ""
+
+
+def test_store_pragmas_and_readonly_query_only(tmp_path: Path) -> None:
+    from hc_commander.store.db import DEFAULT_BUSY_TIMEOUT_MS, READONLY_BUSY_TIMEOUT_MS
+
+    db_path = tmp_path / "pragmas.db"
+    with StateRepo(db_path) as repo:
+        assert str(repo._conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal"
+        assert int(repo._conn.execute("PRAGMA synchronous").fetchone()[0]) == 1
+        assert (
+            int(repo._conn.execute("PRAGMA busy_timeout").fetchone()[0]) == DEFAULT_BUSY_TIMEOUT_MS
+        )
+        assert int(repo._conn.execute("PRAGMA foreign_keys").fetchone()[0]) == 1
+
+    with StateRepo(db_path, readonly=True) as ro:
+        assert int(ro._conn.execute("PRAGMA query_only").fetchone()[0]) == 1
+        assert (
+            int(ro._conn.execute("PRAGMA busy_timeout").fetchone()[0]) == READONLY_BUSY_TIMEOUT_MS
+        )
+
+
+def test_store_write_retries_transient_lock_and_rolls_back_on_exhaustion(tmp_path: Path) -> None:
+    import sqlite3
+    import threading
+    import time
+
+    import pytest
+
+    db_path = tmp_path / "lock_retry.db"
+    with StateRepo(db_path, busy_timeout_ms=30) as repo:
+        repo.set_meta("init", "1")
+
+        def _hold_lock(duration_s: float) -> threading.Event:
+            acquired = threading.Event()
+
+            def _locker() -> None:
+                raw = sqlite3.connect(str(db_path), timeout=0.05, isolation_level=None)
+                try:
+                    raw.execute("BEGIN IMMEDIATE")
+                    acquired.set()
+                    time.sleep(duration_s)
+                    raw.execute("COMMIT")
+                finally:
+                    raw.close()
+
+            t = threading.Thread(target=_locker, daemon=True)
+            t.start()
+            assert acquired.wait(timeout=2.0)
+            return acquired
+
+        _hold_lock(0.12)
+        repo.set_meta("retry_key", "ok")
+        assert repo.get_meta("retry_key") == "ok"
+        assert repo._conn.in_transaction is False
+
+        _hold_lock(0.12)
+        repo.upsert_terminal("c:t1", group_key="grp", last_turn=1, last_status="done")
+        trow = repo.get_terminal("c:t1")
+        assert trow is not None and trow["group_key"] == "grp"
+        assert repo._conn.in_transaction is False
+
+        # Hold lock longer than busy_timeout + all retries so _write raises cleanly.
+        raw_hold = sqlite3.connect(str(db_path), timeout=0.05, isolation_level=None)
+        try:
+            raw_hold.execute("BEGIN IMMEDIATE")
+            with pytest.raises(sqlite3.OperationalError):
+                repo.set_meta("fail_key", "nope")
+            assert repo._conn.in_transaction is False
+        finally:
+            if raw_hold.in_transaction:
+                raw_hold.execute("ROLLBACK")
+            raw_hold.close()
+
+        # Subsequent write succeeds once the external lock is released.
+        repo.set_meta("after_fail", "recovered")
+        assert repo.get_meta("after_fail") == "recovered"
+        assert repo._conn.in_transaction is False

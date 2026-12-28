@@ -1286,3 +1286,99 @@ def test_operator_direct_escalation_suppresses_recursive_decision_and_logs_prove
         assert ok_audit["detail"]["auth_method"] == "tailscale"
         assert ok_audit["detail"]["operator_confirmed"] is True
         assert ok_audit["detail"]["override_mutex"] is True
+
+
+def test_watcher_tick_survives_locked_audit_on_watcher_error(tmp_path: Path, monkeypatch) -> None:
+    import sqlite3
+
+    class _BoomWatcher:
+        plugin_id = "boom_watcher"
+        interval_seconds = 0
+
+        def tick(self, context: Any) -> list[WatchIntent]:
+            raise RuntimeError("boom")
+
+    target = _target()
+    reg = PluginRegistry()
+    reg.register_watcher(_BoomWatcher())
+
+    with StateRepo(tmp_path / "watcher_lock.db") as repo:
+
+        def _locked_audit(**_: Any) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(repo, "append_audit", _locked_audit)
+        outcomes = run_watcher_tick(
+            _FakeClient(target),
+            repo,
+            CommanderConfig(),
+            reg,
+            last_runs={},
+            now_epoch=100.0,
+        )
+        assert outcomes == [
+            {"plugin_id": "boom_watcher", "outcome": "error", "error": "RuntimeError: boom"}
+        ]
+
+
+def test_daemon_loop_survives_transient_sqlite_lock_in_loop_error_and_shutdown(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import sqlite3
+
+    stop_events: list[threading.Event] = []
+    target = _target()
+    fake_client = _FakeClient(target)
+
+    class _Client:
+        def __init__(self, **_: Any) -> None: ...
+        def __enter__(self):
+            return fake_client
+
+        def __exit__(self, *_: object) -> None: ...
+
+    def _fake_events(*, stop_event: Any, **_: Any):
+        stop_events.append(stop_event)
+        t = threading.Thread(target=lambda: None)
+        t.start()
+        return t
+
+    passes = 0
+
+    def _fake_once(client, repo, config, registry, *, last_runs, run_decide):
+        nonlocal passes
+        passes += 1
+        if passes == 1:
+            raise RuntimeError("pass-1-boom")
+        stop_events[0].set()
+        return {"commands": [], "reconciled": [], "watchers": [], "reminders": []}
+
+    orig_get_meta = StateRepo.get_meta
+    orig_set_meta = StateRepo.set_meta
+    meta_reads = 0
+
+    def _flaky_get_meta(self: StateRepo, key: str, default: str | None = None) -> str | None:
+        nonlocal meta_reads
+        if key == "auto_decide_enabled":
+            meta_reads += 1
+            if meta_reads == 1:
+                raise sqlite3.OperationalError("database is locked")
+        return orig_get_meta(self, key, default)
+
+    def _flaky_set_meta(self: StateRepo, key: str, value: str) -> None:
+        if key == "last_error" or (key == "daemon_pid" and value == ""):
+            raise sqlite3.OperationalError("database is locked")
+        orig_set_meta(self, key, value)
+
+    monkeypatch.setattr(daemon_mod, "HcClient", _Client)
+    monkeypatch.setattr(daemon_mod, "_start_event_thread", _fake_events)
+    monkeypatch.setattr(daemon_mod, "run_daemon_once", _fake_once)
+    monkeypatch.setattr(StateRepo, "get_meta", _flaky_get_meta)
+    monkeypatch.setattr(StateRepo, "set_meta", _flaky_set_meta)
+
+    res = daemon_mod.run_daemon_loop(
+        CommanderConfig(), PluginRegistry(), state_dir=tmp_path, poll_interval=0.01
+    )
+    assert res == {"stopped": True}
+    assert passes == 2
+    assert meta_reads >= 2

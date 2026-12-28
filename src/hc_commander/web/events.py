@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from hc_commander.store.db import open_db
 from hc_commander.transport.hc_client import HcClient
 
 __all__ = ["WebEventHub"]
@@ -54,8 +55,9 @@ def _visible_state_signature(state_dir: Path) -> str | None:
         return None
     digest = hashlib.sha256()
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+        conn = open_db(db_path, readonly=True, busy_timeout_ms=2000)
         try:
+            conn.row_factory = None
             for query in _VISIBLE_STATE_QUERIES:
                 for row in conn.execute(query):
                     digest.update(repr(row).encode("utf-8"))

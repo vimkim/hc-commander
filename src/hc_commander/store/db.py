@@ -6,8 +6,15 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import quote
 
-__all__ = ["SCHEMA_VERSION_SQL", "open_db"]
+__all__ = [
+    "DEFAULT_BUSY_TIMEOUT_MS",
+    "READONLY_BUSY_TIMEOUT_MS",
+    "SCHEMA_VERSION_SQL",
+    "open_db",
+]
 
+DEFAULT_BUSY_TIMEOUT_MS = 30_000
+READONLY_BUSY_TIMEOUT_MS = 10_000
 SCHEMA_VERSION_SQL = 5
 
 _MIGRATION_V1 = """
@@ -155,19 +162,53 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.commit()
 
 
-def open_db(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
+def open_db(
+    path: Path,
+    *,
+    readonly: bool = False,
+    busy_timeout_ms: int | None = None,
+) -> sqlite3.Connection:
     """Open the SQLite WAL database and run idempotent migrations when writable."""
     if readonly:
+        timeout_ms = (
+            READONLY_BUSY_TIMEOUT_MS if busy_timeout_ms is None else max(0, int(busy_timeout_ms))
+        )
         uri = f"file:{quote(str(path))}?mode=ro"
-        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        conn = sqlite3.connect(
+            uri,
+            uri=True,
+            timeout=timeout_ms / 1000.0,
+            isolation_level=None,
+        )
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute(f"PRAGMA busy_timeout = {timeout_ms}")
+            conn.execute("PRAGMA query_only = ON")
+            return conn
+        except Exception:
+            conn.close()
+            raise
 
+    timeout_ms = (
+        DEFAULT_BUSY_TIMEOUT_MS if busy_timeout_ms is None else max(0, int(busy_timeout_ms))
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=5.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA busy_timeout = 5000")
-    _migrate(conn)
-    return conn
+    conn = sqlite3.connect(
+        str(path),
+        timeout=timeout_ms / 1000.0,
+        isolation_level=None,
+    )
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute(f"PRAGMA busy_timeout = {timeout_ms}")
+        mode_row = conn.execute("PRAGMA journal_mode").fetchone()
+        current_mode = str(mode_row[0]).lower() if mode_row is not None else ""
+        if current_mode != "wal":
+            conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute("PRAGMA foreign_keys = ON")
+        _migrate(conn)
+        return conn
+    except Exception:
+        conn.close()
+        raise

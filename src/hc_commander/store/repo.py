@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from hc_commander.domain.models import (
     CommanderError,
@@ -22,6 +23,12 @@ from hc_commander.store.db import open_db
 __all__ = ["StateRepo", "utc_now_iso"]
 
 _UNSET: Any = object()
+_T = TypeVar("_T")
+
+
+def _is_sqlite_locked(exc: sqlite3.OperationalError) -> bool:
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
 
 
 def _wait_identity(payload: dict[str, Any]) -> tuple[str, str]:
@@ -37,10 +44,42 @@ def utc_now_iso() -> str:
 class StateRepo:
     """Thin data-access layer wrapping the 7 core tables in state.db."""
 
-    def __init__(self, path: Path, *, readonly: bool = False) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        readonly: bool = False,
+        busy_timeout_ms: int | None = None,
+    ) -> None:
         self.path = path
         self.readonly = readonly
-        self._conn = open_db(path, readonly=readonly)
+        self._conn = open_db(path, readonly=readonly, busy_timeout_ms=busy_timeout_ms)
+
+    def _write(self, fn: Callable[[], _T], *, retries: int = 3) -> _T:
+        for attempt in range(retries + 1):
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                result = fn()
+                self._conn.execute("COMMIT")
+                return result
+            except sqlite3.OperationalError as exc:
+                if self._conn.in_transaction:
+                    try:
+                        self._conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                if _is_sqlite_locked(exc) and attempt < retries:
+                    time.sleep(0.05 * (attempt + 1))
+                    continue
+                raise
+            except BaseException:
+                if self._conn.in_transaction:
+                    try:
+                        self._conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                raise
+        raise AssertionError("unreachable")
 
     def close(self) -> None:
         self._conn.close()
@@ -58,12 +97,14 @@ class StateRepo:
         return str(row["value"]) if row is not None else default
 
     def set_meta(self, key: str, value: str) -> None:
-        self._conn.execute(
-            "INSERT INTO meta (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, value),
-        )
-        self._conn.commit()
+        def _op() -> None:
+            self._conn.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
+        self._write(_op)
 
     # --- cursors ---
 
@@ -81,39 +122,51 @@ class StateRepo:
     def stage_cursor(self, scope: str, payload: dict[str, Any]) -> None:
         now = utc_now_iso()
         encoded = json.dumps(to_jsonable(payload), separators=(",", ":"))
-        self._conn.execute(
-            "INSERT INTO cursors (scope, pending_json, updated_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(scope) DO UPDATE SET pending_json = excluded.pending_json, "
-            "updated_at = excluded.updated_at",
-            (scope, encoded, now),
-        )
-        self._conn.commit()
+
+        def _op() -> None:
+            self._conn.execute(
+                "INSERT INTO cursors (scope, pending_json, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(scope) DO UPDATE SET pending_json = excluded.pending_json, "
+                "updated_at = excluded.updated_at",
+                (scope, encoded, now),
+            )
+
+        self._write(_op)
 
     def commit_cursor(self, scope: str, payload: dict[str, Any] | None = None) -> None:
         now = utc_now_iso()
-        if payload is not None:
-            encoded = json.dumps(to_jsonable(payload), separators=(",", ":"))
-            self._conn.execute(
-                "INSERT INTO cursors (scope, committed_json, pending_json, updated_at) "
-                "VALUES (?, ?, NULL, ?) "
-                "ON CONFLICT(scope) DO UPDATE SET committed_json = excluded.committed_json, "
-                "pending_json = NULL, updated_at = excluded.updated_at",
-                (scope, encoded, now),
-            )
-        else:
-            self._conn.execute(
-                "UPDATE cursors SET committed_json = COALESCE(pending_json, committed_json), "
-                "pending_json = NULL, updated_at = ? WHERE scope = ?",
-                (now, scope),
-            )
-        self._conn.commit()
+        encoded = (
+            json.dumps(to_jsonable(payload), separators=(",", ":")) if payload is not None else None
+        )
+
+        def _op() -> None:
+            if encoded is not None:
+                self._conn.execute(
+                    "INSERT INTO cursors (scope, committed_json, pending_json, updated_at) "
+                    "VALUES (?, ?, NULL, ?) "
+                    "ON CONFLICT(scope) DO UPDATE SET committed_json = excluded.committed_json, "
+                    "pending_json = NULL, updated_at = excluded.updated_at",
+                    (scope, encoded, now),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE cursors SET committed_json = COALESCE(pending_json, committed_json), "
+                    "pending_json = NULL, updated_at = ? WHERE scope = ?",
+                    (now, scope),
+                )
+
+        self._write(_op)
 
     def clear_pending_cursor(self, scope: str) -> None:
-        self._conn.execute(
-            "UPDATE cursors SET pending_json = NULL, updated_at = ? WHERE scope = ?",
-            (utc_now_iso(), scope),
-        )
-        self._conn.commit()
+        now = utc_now_iso()
+
+        def _op() -> None:
+            self._conn.execute(
+                "UPDATE cursors SET pending_json = NULL, updated_at = ? WHERE scope = ?",
+                (now, scope),
+            )
+
+        self._write(_op)
 
     # --- terminal_state ---
 
@@ -138,141 +191,154 @@ class StateRepo:
         wait_state: Any = _UNSET,
     ) -> None:
         now = utc_now_iso()
-        existing = self.get_terminal(terminal_key)
-        if wait_state is _UNSET:
-            wait_state_json = (existing or {}).get("wait_state_json")
-            wait_since = (existing or {}).get("wait_since")
-        elif wait_state is None:
-            wait_state_json = None
-            wait_since = None
-        else:
-            raw_wait = (
-                to_jsonable(wait_state) if isinstance(wait_state, WaitState) else dict(wait_state)
-            )
-            if not raw_wait or not (raw_wait.get("kind") or raw_wait.get("label")):
+
+        def _op() -> None:
+            existing = self.get_terminal(terminal_key)
+            if wait_state is _UNSET:
+                wait_state_json = (existing or {}).get("wait_state_json")
+                wait_since = (existing or {}).get("wait_since")
+            elif wait_state is None:
                 wait_state_json = None
                 wait_since = None
             else:
-                prev_raw = None
-                prev_json = (existing or {}).get("wait_state_json")
-                if prev_json:
-                    try:
-                        prev_raw = json.loads(prev_json)
-                    except json.JSONDecodeError:
-                        prev_raw = None
-                prev_since = (existing or {}).get("wait_since")
-                if (
-                    isinstance(prev_raw, dict)
-                    and prev_since
-                    and _wait_identity(prev_raw) == _wait_identity(raw_wait)
-                ):
-                    wait_since = prev_since
+                raw_wait = (
+                    to_jsonable(wait_state)
+                    if isinstance(wait_state, WaitState)
+                    else dict(wait_state)
+                )
+                if not raw_wait or not (raw_wait.get("kind") or raw_wait.get("label")):
+                    wait_state_json = None
+                    wait_since = None
                 else:
-                    wait_since = str(raw_wait.get("since") or now)
-                raw_wait["since"] = wait_since
-                wait_state_json = json.dumps(to_jsonable(raw_wait), separators=(",", ":"))
-        row = {
-            "group_key": group_key if group_key is not None else (existing or {}).get("group_key"),
-            "role": role if role is not None else (existing or {}).get("role"),
-            "paused": int(paused) if paused is not None else int((existing or {}).get("paused", 0)),
-            "excluded": (
-                int(excluded) if excluded is not None else int((existing or {}).get("excluded", 0))
-            ),
-            "pause_reason": (
-                pause_reason
-                if pause_reason is not None
-                else (existing or {}).get("pause_reason", "")
-            ),
-            "handled_key": (
-                handled_key if handled_key is not None else (existing or {}).get("handled_key")
-            ),
-            "triage_json": (
-                json.dumps(to_jsonable(triage), separators=(",", ":"))
-                if triage is not None
-                else (existing or {}).get("triage_json")
-            ),
-            "signals_json": (
-                json.dumps(to_jsonable(signals), separators=(",", ":"))
-                if signals is not None
-                else (existing or {}).get("signals_json")
-            ),
-            "consecutive_auto": (
-                consecutive_auto
-                if consecutive_auto is not None
-                else int((existing or {}).get("consecutive_auto", 0))
-            ),
-            "breaker_tripped": (
-                int(breaker_tripped)
-                if breaker_tripped is not None
-                else int((existing or {}).get("breaker_tripped", 0))
-            ),
-            "finished_at": (
-                finished_at if finished_at is not None else (existing or {}).get("finished_at")
-            ),
-            "last_turn": (
-                last_turn if last_turn is not None else (existing or {}).get("last_turn")
-            ),
-            "last_status": (
-                last_status if last_status is not None else (existing or {}).get("last_status", "")
-            ),
-            "last_user_activity_at": (
-                last_user_activity_at
-                if last_user_activity_at is not None
-                else (existing or {}).get("last_user_activity_at")
-            ),
-            "wait_state_json": wait_state_json,
-            "wait_since": wait_since,
-        }
-        self._conn.execute(
-            """
-            INSERT INTO terminal_state (
-                terminal_key, group_key, role, paused, excluded, pause_reason,
-                handled_key, triage_json, signals_json, consecutive_auto,
-                breaker_tripped, last_seen_at, finished_at,
-                last_turn, last_status, last_user_activity_at,
-                wait_state_json, wait_since
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(terminal_key) DO UPDATE SET
-                group_key = excluded.group_key,
-                role = excluded.role,
-                paused = excluded.paused,
-                excluded = excluded.excluded,
-                pause_reason = excluded.pause_reason,
-                handled_key = excluded.handled_key,
-                triage_json = excluded.triage_json,
-                signals_json = excluded.signals_json,
-                consecutive_auto = excluded.consecutive_auto,
-                breaker_tripped = excluded.breaker_tripped,
-                last_seen_at = excluded.last_seen_at,
-                finished_at = excluded.finished_at,
-                last_turn = excluded.last_turn,
-                last_status = excluded.last_status,
-                last_user_activity_at = excluded.last_user_activity_at,
-                wait_state_json = excluded.wait_state_json,
-                wait_since = excluded.wait_since
-            """,
-            (
-                terminal_key,
-                row["group_key"],
-                row["role"],
-                row["paused"],
-                row["excluded"],
-                row["pause_reason"],
-                row["handled_key"],
-                row["triage_json"],
-                row["signals_json"],
-                row["consecutive_auto"],
-                row["breaker_tripped"],
-                now,
-                row["finished_at"],
-                row["last_turn"],
-                row["last_status"],
-                row["last_user_activity_at"],
-                row["wait_state_json"],
-                row["wait_since"],
-            ),
-        )
-        self._conn.commit()
+                    prev_raw = None
+                    prev_json = (existing or {}).get("wait_state_json")
+                    if prev_json:
+                        try:
+                            prev_raw = json.loads(prev_json)
+                        except json.JSONDecodeError:
+                            prev_raw = None
+                    prev_since = (existing or {}).get("wait_since")
+                    if (
+                        isinstance(prev_raw, dict)
+                        and prev_since
+                        and _wait_identity(prev_raw) == _wait_identity(raw_wait)
+                    ):
+                        wait_since = prev_since
+                    else:
+                        wait_since = str(raw_wait.get("since") or now)
+                    raw_wait["since"] = wait_since
+                    wait_state_json = json.dumps(to_jsonable(raw_wait), separators=(",", ":"))
+            row = {
+                "group_key": (
+                    group_key if group_key is not None else (existing or {}).get("group_key")
+                ),
+                "role": role if role is not None else (existing or {}).get("role"),
+                "paused": (
+                    int(paused) if paused is not None else int((existing or {}).get("paused", 0))
+                ),
+                "excluded": (
+                    int(excluded)
+                    if excluded is not None
+                    else int((existing or {}).get("excluded", 0))
+                ),
+                "pause_reason": (
+                    pause_reason
+                    if pause_reason is not None
+                    else (existing or {}).get("pause_reason", "")
+                ),
+                "handled_key": (
+                    handled_key if handled_key is not None else (existing or {}).get("handled_key")
+                ),
+                "triage_json": (
+                    json.dumps(to_jsonable(triage), separators=(",", ":"))
+                    if triage is not None
+                    else (existing or {}).get("triage_json")
+                ),
+                "signals_json": (
+                    json.dumps(to_jsonable(signals), separators=(",", ":"))
+                    if signals is not None
+                    else (existing or {}).get("signals_json")
+                ),
+                "consecutive_auto": (
+                    consecutive_auto
+                    if consecutive_auto is not None
+                    else int((existing or {}).get("consecutive_auto", 0))
+                ),
+                "breaker_tripped": (
+                    int(breaker_tripped)
+                    if breaker_tripped is not None
+                    else int((existing or {}).get("breaker_tripped", 0))
+                ),
+                "finished_at": (
+                    finished_at if finished_at is not None else (existing or {}).get("finished_at")
+                ),
+                "last_turn": (
+                    last_turn if last_turn is not None else (existing or {}).get("last_turn")
+                ),
+                "last_status": (
+                    last_status
+                    if last_status is not None
+                    else (existing or {}).get("last_status", "")
+                ),
+                "last_user_activity_at": (
+                    last_user_activity_at
+                    if last_user_activity_at is not None
+                    else (existing or {}).get("last_user_activity_at")
+                ),
+                "wait_state_json": wait_state_json,
+                "wait_since": wait_since,
+            }
+            self._conn.execute(
+                """
+                INSERT INTO terminal_state (
+                    terminal_key, group_key, role, paused, excluded, pause_reason,
+                    handled_key, triage_json, signals_json, consecutive_auto,
+                    breaker_tripped, last_seen_at, finished_at,
+                    last_turn, last_status, last_user_activity_at,
+                    wait_state_json, wait_since
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(terminal_key) DO UPDATE SET
+                    group_key = excluded.group_key,
+                    role = excluded.role,
+                    paused = excluded.paused,
+                    excluded = excluded.excluded,
+                    pause_reason = excluded.pause_reason,
+                    handled_key = excluded.handled_key,
+                    triage_json = excluded.triage_json,
+                    signals_json = excluded.signals_json,
+                    consecutive_auto = excluded.consecutive_auto,
+                    breaker_tripped = excluded.breaker_tripped,
+                    last_seen_at = excluded.last_seen_at,
+                    finished_at = excluded.finished_at,
+                    last_turn = excluded.last_turn,
+                    last_status = excluded.last_status,
+                    last_user_activity_at = excluded.last_user_activity_at,
+                    wait_state_json = excluded.wait_state_json,
+                    wait_since = excluded.wait_since
+                """,
+                (
+                    terminal_key,
+                    row["group_key"],
+                    row["role"],
+                    row["paused"],
+                    row["excluded"],
+                    row["pause_reason"],
+                    row["handled_key"],
+                    row["triage_json"],
+                    row["signals_json"],
+                    row["consecutive_auto"],
+                    row["breaker_tripped"],
+                    now,
+                    row["finished_at"],
+                    row["last_turn"],
+                    row["last_status"],
+                    row["last_user_activity_at"],
+                    row["wait_state_json"],
+                    row["wait_since"],
+                ),
+            )
+
+        self._write(_op)
 
     def get_terminal(self, terminal_key: str) -> dict[str, Any] | None:
         row = self._conn.execute(
@@ -395,36 +461,39 @@ class StateRepo:
                         ELSE excluded.terminal_status
                     END
             """
-        self._conn.execute(
-            f"""
-            INSERT INTO decisions (
-                dedupe_key, terminal_key, group_key, category, summary,
-                recommendation, reply_prompt, detail_json, status, resolution_note,
-                created_at, updated_at, terminal_turn, terminal_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?, ?, ?)
-            {conflict_sql}
-            """,
-            (
-                dedupe_key,
-                terminal_key,
-                group_key,
-                category,
-                summary,
-                recommendation,
-                reply_prompt,
-                detail_json,
-                now,
-                now,
-                terminal_turn,
-                terminal_status,
-            ),
-        )
-        self._conn.commit()
-        row = self._conn.execute(
-            "SELECT * FROM decisions WHERE dedupe_key = ?", (dedupe_key,)
-        ).fetchone()
-        assert row is not None
-        return self._row_to_decision(row)
+
+        def _op() -> DecisionRecord:
+            self._conn.execute(
+                f"""
+                INSERT INTO decisions (
+                    dedupe_key, terminal_key, group_key, category, summary,
+                    recommendation, reply_prompt, detail_json, status, resolution_note,
+                    created_at, updated_at, terminal_turn, terminal_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', '', ?, ?, ?, ?)
+                {conflict_sql}
+                """,
+                (
+                    dedupe_key,
+                    terminal_key,
+                    group_key,
+                    category,
+                    summary,
+                    recommendation,
+                    reply_prompt,
+                    detail_json,
+                    now,
+                    now,
+                    terminal_turn,
+                    terminal_status,
+                ),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM decisions WHERE dedupe_key = ?", (dedupe_key,)
+            ).fetchone()
+            assert row is not None
+            return self._row_to_decision(row)
+
+        return self._write(_op)
 
     def dismiss_superseded_decisions(
         self,
@@ -437,22 +506,25 @@ class StateRepo:
         if not terminal_key:
             return 0
         now = utc_now_iso()
-        if keep_dedupe_key:
-            cur = self._conn.execute(
-                "UPDATE decisions SET status = 'dismissed', resolution_note = ?, "
-                "resolved_at = ?, updated_at = ? "
-                "WHERE terminal_key = ? AND status = 'open' AND dedupe_key != ?",
-                (note, now, now, terminal_key, keep_dedupe_key),
-            )
-        else:
-            cur = self._conn.execute(
-                "UPDATE decisions SET status = 'dismissed', resolution_note = ?, "
-                "resolved_at = ?, updated_at = ? "
-                "WHERE terminal_key = ? AND status = 'open'",
-                (note, now, now, terminal_key),
-            )
-        self._conn.commit()
-        return cur.rowcount
+
+        def _op() -> int:
+            if keep_dedupe_key:
+                cur = self._conn.execute(
+                    "UPDATE decisions SET status = 'dismissed', resolution_note = ?, "
+                    "resolved_at = ?, updated_at = ? "
+                    "WHERE terminal_key = ? AND status = 'open' AND dedupe_key != ?",
+                    (note, now, now, terminal_key, keep_dedupe_key),
+                )
+            else:
+                cur = self._conn.execute(
+                    "UPDATE decisions SET status = 'dismissed', resolution_note = ?, "
+                    "resolved_at = ?, updated_at = ? "
+                    "WHERE terminal_key = ? AND status = 'open'",
+                    (note, now, now, terminal_key),
+                )
+            return cur.rowcount
+
+        return self._write(_op)
 
     def list_decisions(self, *, status: str | None = None) -> list[DecisionRecord]:
         if status:
@@ -473,35 +545,48 @@ class StateRepo:
         *,
         note: str = "",
     ) -> DecisionRecord:
-        row = self._conn.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
-        if row is None:
-            raise CommanderError("DECISION_NOT_FOUND", f"decision {decision_id} not found")
-        next_status = transition_decision(row["status"], action)
         now = utc_now_iso()
-        resolved_at = now if next_status in ("resolved", "dismissed") else None
-        if action == "reopen":
-            tkey = str(row["terminal_key"] or "")
-            term = self.get_terminal(tkey) if tkey else None
-            terminal_turn = term.get("last_turn") if term else None
-            terminal_status = str(term.get("last_status") or "") if term else ""
-            self._conn.execute(
-                "UPDATE decisions SET status = ?, resolution_note = ?, updated_at = ?, "
-                "resolved_at = ?, terminal_turn = ?, terminal_status = ?, "
-                "reminders_sent_json = '[]', last_reminded_at = NULL WHERE id = ?",
-                (next_status, note, now, resolved_at, terminal_turn, terminal_status, decision_id),
-            )
-        else:
-            self._conn.execute(
-                "UPDATE decisions SET status = ?, resolution_note = ?, updated_at = ?, "
-                "resolved_at = ? WHERE id = ?",
-                (next_status, note, now, resolved_at, decision_id),
-            )
-        self._conn.commit()
-        updated = self._conn.execute(
-            "SELECT * FROM decisions WHERE id = ?", (decision_id,)
-        ).fetchone()
-        assert updated is not None
-        return self._row_to_decision(updated)
+
+        def _op() -> DecisionRecord:
+            row = self._conn.execute(
+                "SELECT * FROM decisions WHERE id = ?", (decision_id,)
+            ).fetchone()
+            if row is None:
+                raise CommanderError("DECISION_NOT_FOUND", f"decision {decision_id} not found")
+            next_status = transition_decision(row["status"], action)
+            resolved_at = now if next_status in ("resolved", "dismissed") else None
+            if action == "reopen":
+                tkey = str(row["terminal_key"] or "")
+                term = self.get_terminal(tkey) if tkey else None
+                terminal_turn = term.get("last_turn") if term else None
+                terminal_status = str(term.get("last_status") or "") if term else ""
+                self._conn.execute(
+                    "UPDATE decisions SET status = ?, resolution_note = ?, updated_at = ?, "
+                    "resolved_at = ?, terminal_turn = ?, terminal_status = ?, "
+                    "reminders_sent_json = '[]', last_reminded_at = NULL WHERE id = ?",
+                    (
+                        next_status,
+                        note,
+                        now,
+                        resolved_at,
+                        terminal_turn,
+                        terminal_status,
+                        decision_id,
+                    ),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE decisions SET status = ?, resolution_note = ?, updated_at = ?, "
+                    "resolved_at = ? WHERE id = ?",
+                    (next_status, note, now, resolved_at, decision_id),
+                )
+            updated = self._conn.execute(
+                "SELECT * FROM decisions WHERE id = ?", (decision_id,)
+            ).fetchone()
+            assert updated is not None
+            return self._row_to_decision(updated)
+
+        return self._write(_op)
 
     def record_decision_reminder(
         self,
@@ -510,26 +595,29 @@ class StateRepo:
         *,
         reminded_at: str | None = None,
     ) -> None:
-        row = self._conn.execute(
-            "SELECT reminders_sent_json FROM decisions WHERE id = ?",
-            (decision_id,),
-        ).fetchone()
-        if row is None:
-            return
-        existing: set[int] = set()
-        try:
-            parsed = json.loads(row["reminders_sent_json"] or "[]")
-            if isinstance(parsed, list):
-                existing.update(int(x) for x in parsed if isinstance(x, int))
-        except (json.JSONDecodeError, TypeError, ValueError):
-            pass
-        existing.update(int(m) for m in milestones if int(m) > 0)
         ts = reminded_at or utc_now_iso()
-        self._conn.execute(
-            "UPDATE decisions SET reminders_sent_json = ?, last_reminded_at = ? WHERE id = ?",
-            (json.dumps(sorted(existing), separators=(",", ":")), ts, decision_id),
-        )
-        self._conn.commit()
+
+        def _op() -> None:
+            row = self._conn.execute(
+                "SELECT reminders_sent_json FROM decisions WHERE id = ?",
+                (decision_id,),
+            ).fetchone()
+            if row is None:
+                return
+            existing: set[int] = set()
+            try:
+                parsed = json.loads(row["reminders_sent_json"] or "[]")
+                if isinstance(parsed, list):
+                    existing.update(int(x) for x in parsed if isinstance(x, int))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                pass
+            existing.update(int(m) for m in milestones if int(m) > 0)
+            self._conn.execute(
+                "UPDATE decisions SET reminders_sent_json = ?, last_reminded_at = ? WHERE id = ?",
+                (json.dumps(sorted(existing), separators=(",", ":")), ts, decision_id),
+            )
+
+        self._write(_op)
 
     # --- operator_commands ---
 
@@ -560,21 +648,24 @@ class StateRepo:
     ) -> OperatorCommand:
         now = utc_now_iso()
         payload_json = json.dumps(to_jsonable(payload or {}), separators=(",", ":"))
-        cur = self._conn.execute(
-            """
-            INSERT INTO operator_commands (
-                actor, terminal_key, expected_group, action, payload_json,
-                status, error, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'pending', '', ?, ?)
-            """,
-            (actor, terminal_key, expected_group, action, payload_json, now, now),
-        )
-        self._conn.commit()
-        row = self._conn.execute(
-            "SELECT * FROM operator_commands WHERE id = ?", (cur.lastrowid,)
-        ).fetchone()
-        assert row is not None
-        return self._row_to_command(row)
+
+        def _op() -> OperatorCommand:
+            cur = self._conn.execute(
+                """
+                INSERT INTO operator_commands (
+                    actor, terminal_key, expected_group, action, payload_json,
+                    status, error, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'pending', '', ?, ?)
+                """,
+                (actor, terminal_key, expected_group, action, payload_json, now, now),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM operator_commands WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            assert row is not None
+            return self._row_to_command(row)
+
+        return self._write(_op)
 
     def list_commands(self, *, status: str | None = None, limit: int = 50) -> list[OperatorCommand]:
         if status:
@@ -592,18 +683,21 @@ class StateRepo:
     def mark_command(self, command_id: int, status: str, *, error: str = "") -> OperatorCommand:
         now = utc_now_iso()
         processed_at = now if status in ("done", "failed", "cancelled") else None
-        self._conn.execute(
-            "UPDATE operator_commands SET status = ?, error = ?, updated_at = ?, "
-            "processed_at = ? WHERE id = ?",
-            (status, error, now, processed_at, command_id),
-        )
-        self._conn.commit()
-        row = self._conn.execute(
-            "SELECT * FROM operator_commands WHERE id = ?", (command_id,)
-        ).fetchone()
-        if row is None:
-            raise CommanderError("COMMAND_NOT_FOUND", f"command {command_id} not found")
-        return self._row_to_command(row)
+
+        def _op() -> OperatorCommand:
+            self._conn.execute(
+                "UPDATE operator_commands SET status = ?, error = ?, updated_at = ?, "
+                "processed_at = ? WHERE id = ?",
+                (status, error, now, processed_at, command_id),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM operator_commands WHERE id = ?", (command_id,)
+            ).fetchone()
+            if row is None:
+                raise CommanderError("COMMAND_NOT_FOUND", f"command {command_id} not found")
+            return self._row_to_command(row)
+
+        return self._write(_op)
 
     # --- watcher_state ---
 
@@ -630,22 +724,25 @@ class StateRepo:
     ) -> None:
         now = utc_now_iso()
         state_json = json.dumps(to_jsonable(state or {}), separators=(",", ":"))
-        self._conn.execute(
-            """
-            INSERT INTO watcher_state (
-                plugin_id, item_key, state_json, attempts, last_sig,
-                cooldown_until, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(plugin_id, item_key) DO UPDATE SET
-                state_json = excluded.state_json,
-                attempts = excluded.attempts,
-                last_sig = excluded.last_sig,
-                cooldown_until = excluded.cooldown_until,
-                updated_at = excluded.updated_at
-            """,
-            (plugin_id, item_key, state_json, attempts, last_sig, cooldown_until, now),
-        )
-        self._conn.commit()
+
+        def _op() -> None:
+            self._conn.execute(
+                """
+                INSERT INTO watcher_state (
+                    plugin_id, item_key, state_json, attempts, last_sig,
+                    cooldown_until, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(plugin_id, item_key) DO UPDATE SET
+                    state_json = excluded.state_json,
+                    attempts = excluded.attempts,
+                    last_sig = excluded.last_sig,
+                    cooldown_until = excluded.cooldown_until,
+                    updated_at = excluded.updated_at
+                """,
+                (plugin_id, item_key, state_json, attempts, last_sig, cooldown_until, now),
+            )
+
+        self._write(_op)
 
     def list_watcher_items(self, plugin_id: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
@@ -674,24 +771,29 @@ class StateRepo:
     ) -> None:
         if self.readonly:
             return
-        self._conn.execute(
-            """
-            INSERT INTO audit_log (
-                ts, actor, terminal_key, group_key, action, outcome, rule_id, detail_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                actor,
-                terminal_key,
-                group_key,
-                action,
-                outcome,
-                rule_id,
-                json.dumps(to_jsonable(detail or {}), separators=(",", ":")),
-            ),
-        )
-        self._conn.commit()
+        now = utc_now_iso()
+        detail_json = json.dumps(to_jsonable(detail or {}), separators=(",", ":"))
+
+        def _op() -> None:
+            self._conn.execute(
+                """
+                INSERT INTO audit_log (
+                    ts, actor, terminal_key, group_key, action, outcome, rule_id, detail_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now,
+                    actor,
+                    terminal_key,
+                    group_key,
+                    action,
+                    outcome,
+                    rule_id,
+                    detail_json,
+                ),
+            )
+
+        self._write(_op)
 
     def list_audit(self, *, limit: int = 50) -> list[dict[str, Any]]:
         rows = self._conn.execute(
@@ -716,40 +818,51 @@ class StateRepo:
         user_agent: str = "",
     ) -> dict[str, Any]:
         now = utc_now_iso()
-        self._conn.execute(
-            """
-            INSERT INTO push_subscriptions (
-                endpoint, p256dh, auth, actor, user_agent, created_at, updated_at, last_error
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, '')
-            ON CONFLICT(endpoint) DO UPDATE SET
-                p256dh = excluded.p256dh,
-                auth = excluded.auth,
-                actor = excluded.actor,
-                user_agent = excluded.user_agent,
-                updated_at = excluded.updated_at,
-                last_error = ''
-            """,
-            (endpoint, p256dh, auth, actor, user_agent, now, now),
-        )
-        self._conn.commit()
-        row = self._conn.execute(
-            "SELECT * FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
-        ).fetchone()
-        assert row is not None
-        return dict(row)
+
+        def _op() -> dict[str, Any]:
+            self._conn.execute(
+                """
+                INSERT INTO push_subscriptions (
+                    endpoint, p256dh, auth, actor, user_agent, created_at, updated_at, last_error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, '')
+                ON CONFLICT(endpoint) DO UPDATE SET
+                    p256dh = excluded.p256dh,
+                    auth = excluded.auth,
+                    actor = excluded.actor,
+                    user_agent = excluded.user_agent,
+                    updated_at = excluded.updated_at,
+                    last_error = ''
+                """,
+                (endpoint, p256dh, auth, actor, user_agent, now, now),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+            ).fetchone()
+            assert row is not None
+            return dict(row)
+
+        return self._write(_op)
 
     def delete_push_subscription(self, endpoint: str) -> bool:
-        cur = self._conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
-        self._conn.commit()
-        return cur.rowcount > 0
+        def _op() -> bool:
+            cur = self._conn.execute(
+                "DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+            )
+            return cur.rowcount > 0
+
+        return self._write(_op)
 
     def list_push_subscriptions(self) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM push_subscriptions ORDER BY id ASC").fetchall()
         return [dict(row) for row in rows]
 
     def mark_push_error(self, endpoint: str, error: str) -> None:
-        self._conn.execute(
-            "UPDATE push_subscriptions SET last_error = ?, updated_at = ? WHERE endpoint = ?",
-            (error[:400], utc_now_iso(), endpoint),
-        )
-        self._conn.commit()
+        now = utc_now_iso()
+
+        def _op() -> None:
+            self._conn.execute(
+                "UPDATE push_subscriptions SET last_error = ?, updated_at = ? WHERE endpoint = ?",
+                (error[:400], now, endpoint),
+            )
+
+        self._write(_op)
