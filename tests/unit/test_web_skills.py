@@ -317,11 +317,16 @@ def test_index_html_keyboard_and_skill_picker_markup() -> None:
         'id="screen-chord-input"',
         'id="screen-chord-chips"',
         'id="screen-skill-btn"',
+        'id="screen-pty-capture-btn"',
         'id="skill-picker"',
         'id="skill-picker-search"',
         'id="skill-picker-list"',
         'id="skill-picker-args"',
         "attachCustomKeyEventHandler",
+        "beforeunload",
+        "navigator.keyboard.lock",
+        "PTY_KEY_LOCK_CODES",
+        "shouldGuardPtyUnload",
         "hcc-composer-history",
         "hcc-recent-skills",
         "/api/skills",
@@ -443,6 +448,159 @@ const altGr = encodeKeyEventToPty(
   { alt: false, ctrl: false }
 );
 assert.strictEqual(altGr, null);
+
+// Ctrl+Backspace maps to Ctrl+W (\x17) for word deletion in normal browser windows
+const ctrlBackspace = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "Backspace",
+    code: "Backspace",
+    altKey: false,
+    ctrlKey: true,
+    shiftKey: false,
+    metaKey: false
+  },
+  { alt: false, ctrl: false }
+);
+assert.strictEqual(ctrlBackspace.bytes, "\\x17");
+assert.strictEqual(ctrlBackspace.consumedSticky, false);
+
+const stickyCtrlBackspace = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "Backspace",
+    code: "Backspace",
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false
+  },
+  { alt: false, ctrl: true }
+);
+assert.strictEqual(stickyCtrlBackspace.bytes, "\\x17");
+assert.strictEqual(stickyCtrlBackspace.consumedSticky, true);
+
+// Alt+Backspace, Ctrl+Alt+Backspace, and Ctrl+Shift+Backspace retain existing behavior
+const altBackspace = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "Backspace",
+    code: "Backspace",
+    altKey: true,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false
+  },
+  { alt: false, ctrl: false }
+);
+assert.strictEqual(altBackspace.bytes, "\\x1b\\x7f");
+
+const ctrlAltBackspace = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "Backspace",
+    code: "Backspace",
+    altKey: true,
+    ctrlKey: true,
+    shiftKey: false,
+    metaKey: false
+  },
+  { alt: false, ctrl: false }
+);
+assert.strictEqual(ctrlAltBackspace.bytes, "\\x1b\\x08");
+
+const ctrlShiftBackspace = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "Backspace",
+    code: "Backspace",
+    altKey: false,
+    ctrlKey: true,
+    shiftKey: true,
+    metaKey: false
+  },
+  { alt: false, ctrl: false }
+);
+assert.strictEqual(ctrlShiftBackspace, null);
+
+// Keyboard-locked Ctrl+W / Ctrl+T / Ctrl+N (including Korean IME key values)
+const ctrlW = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "w",
+    code: "KeyW",
+    altKey: false,
+    ctrlKey: true,
+    shiftKey: false,
+    metaKey: false
+  },
+  { alt: false, ctrl: false }
+);
+assert.strictEqual(ctrlW.bytes, "\\x17");
+
+const koreanCtrlW = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "\\u3148",
+    code: "KeyW",
+    altKey: false,
+    ctrlKey: true,
+    shiftKey: false,
+    metaKey: false
+  },
+  { alt: false, ctrl: false }
+);
+assert.strictEqual(koreanCtrlW.bytes, "\\x17");
+
+const ctrlT = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "t",
+    code: "KeyT",
+    altKey: false,
+    ctrlKey: true,
+    shiftKey: false,
+    metaKey: false
+  },
+  { alt: false, ctrl: false }
+);
+assert.strictEqual(ctrlT.bytes, "\\x14");
+
+const ctrlN = encodeKeyEventToPty(
+  {
+    type: "keydown",
+    key: "n",
+    code: "KeyN",
+    altKey: false,
+    ctrlKey: true,
+    shiftKey: false,
+    metaKey: false
+  },
+  { alt: false, ctrl: false }
+);
+assert.strictEqual(ctrlN.bytes, "\\x0e");
+
+// Live PTY beforeunload guard predicate
+assert.strictEqual(
+  shouldGuardPtyUnload({ screenMode: "pty", ptyInteractive: true, ptyReadyState: 1 }),
+  true
+);
+assert.strictEqual(
+  shouldGuardPtyUnload({ screenMode: "snapshot", ptyInteractive: true, ptyReadyState: 1 }),
+  false
+);
+assert.strictEqual(
+  shouldGuardPtyUnload({ screenMode: "pty", ptyInteractive: false, ptyReadyState: 1 }),
+  false
+);
+assert.strictEqual(
+  shouldGuardPtyUnload({ screenMode: "pty", ptyInteractive: true, ptyReadyState: 3 }),
+  false
+);
+assert.strictEqual(
+  shouldGuardPtyUnload({ screenMode: "pty", ptyInteractive: true, ptyReadyState: 0 }),
+  false
+);
 
 // Skill filtering & recent skills ordering
 const sampleSkills = [

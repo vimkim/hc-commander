@@ -2842,6 +2842,21 @@
     .screen-panel.wide {
       width: min(1280px, 96vw);
     }
+    .screen-panel:fullscreen,
+    .screen-panel:-webkit-full-screen {
+      width: 100vw;
+      max-width: none;
+      height: 100vh;
+      inset: 0;
+      border-left: none;
+      box-shadow: none;
+    }
+    #screen-pty-capture-btn[aria-pressed="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
     .screen-header {
       display: flex;
       flex-direction: column;
@@ -4730,6 +4745,7 @@
           <div class="screen-quick-actions">
             <button id="screen-refresh-btn" type="button" class="sm">Refresh</button>
             <button id="screen-pty-fit-btn" type="button" class="sm" style="display:none" title="Resize the real terminal to this window. Everyone attached to it sees the new size.">Fit to window</button>
+            <button id="screen-pty-capture-btn" type="button" class="sm" style="display:none" aria-pressed="false" title="Fullscreen and capture Ctrl+W, Ctrl+T, Ctrl+N, and Esc for the terminal (hold Esc to exit).">Capture keys</button>
             <button id="screen-pty-reconnect-btn" type="button" class="sm" style="display:none">Reconnect</button>
           </div>
           <button id="screen-wide-btn" type="button" class="sm">Wide</button>
@@ -5058,7 +5074,7 @@
       let toastTimer = null;
 
       const VIEW_HINT = "Transcript snapshot (auto-refreshes every 3s). Bottom input and keys go through the daemon and its safety rules.";
-      const CONTROL_HINT = "Live PTY attached directly to the terminal. Type directly in the pane; safety rules do not apply and each connection is logged.";
+      const CONTROL_HINT = "Live PTY attached directly to the terminal. Ctrl+Backspace or Alt+Backspace deletes a word; use Capture keys (fullscreen) to send Ctrl+W directly. Safety rules do not apply and each connection is logged.";
       const TIP_PAUSE_AUTO = "Pause automatic replies and supervision for this terminal. The running process keeps working.";
       const TIP_RESUME_AUTO = "Resume automatic supervision and clear any circuit-breaker pause for this terminal.";
       const TIP_INTERRUPT = "Send an interrupt signal (Ctrl+C) to stop the current turn or command. Keeps the terminal session open.";
@@ -5140,6 +5156,8 @@
       let ptyResizeTimer = null;
       let ptyFitted = false;
       let ptyAuthenticated = false;
+      const PTY_KEY_LOCK_CODES = ["Escape", "KeyW", "KeyT", "KeyN"];
+      let ptyKeyLockActive = false;
       let xtermLoadPromise = null;
       let pushSubscribed = false;
 
@@ -7489,6 +7507,7 @@
           clearTimeout(ptyResizeTimer);
           ptyResizeTimer = null;
         }
+        releasePtyKeyLock(true);
         document.getElementById("screen-pty-fit-btn").style.display = "none";
         document.getElementById("screen-pty-fit-btn").textContent = "Fit to window";
         document.getElementById("screen-pty-reconnect-btn").style.display = "none";
@@ -7682,6 +7701,27 @@
         if (k === "Tab" && ev.shiftKey && !effAlt && !effCtrl) {
           return { bytes: "\x1b[Z", consumedSticky: false, label: "Shift+Tab" };
         }
+        if (k === "Backspace" && effCtrl && !effAlt && !ev.shiftKey) {
+          return {
+            bytes: "\x17",
+            consumedSticky: Boolean(mods && mods.ctrl),
+            label: "ctrl+w"
+          };
+        }
+        if (effCtrl && !effAlt && !ev.shiftKey) {
+          const capturedCtrlCodeMap = { KeyW: "w", KeyT: "t", KeyN: "n" };
+          const capturedLetter = capturedCtrlCodeMap[String(ev.code || "")];
+          if (capturedLetter) {
+            const ctrlByte = ctrlCharByte(capturedLetter);
+            if (ctrlByte) {
+              return {
+                bytes: ctrlByte,
+                consumedSticky: Boolean(mods && mods.ctrl),
+                label: "ctrl+" + capturedLetter
+              };
+            }
+          }
+        }
         if (!effAlt && !(mods && mods.ctrl)) {
           return null;
         }
@@ -7774,6 +7814,15 @@
         });
         const flat = scored.map(function (entry) { return entry.item; });
         return { recent: [], others: flat, flat: flat };
+      }
+
+      function shouldGuardPtyUnload(state) {
+        return Boolean(
+          state &&
+          state.screenMode === "pty" &&
+          state.ptyInteractive &&
+          state.ptyReadyState === 1
+        );
       }
       // HCC_KEY_HELPERS_END
 
@@ -8290,6 +8339,123 @@
         ptyTerm.focus();
       }
 
+      function isPtyPanelFullscreen() {
+        const panel = document.getElementById("screen-panel");
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        return Boolean(panel && fsEl === panel);
+      }
+
+      function supportsPtyFullscreen() {
+        const panel = document.getElementById("screen-panel");
+        return Boolean(
+          panel &&
+          (typeof panel.requestFullscreen === "function" ||
+            typeof panel.webkitRequestFullscreen === "function")
+        );
+      }
+
+      function supportsPtyKeyboardLock() {
+        return Boolean(
+          window.isSecureContext &&
+          navigator.keyboard &&
+          typeof navigator.keyboard.lock === "function"
+        );
+      }
+
+      function syncPtyCaptureBtn() {
+        const btn = document.getElementById("screen-pty-capture-btn");
+        if (!btn) return;
+        const canShow = Boolean(
+          screenMode === "pty" &&
+          ptyAuthenticated &&
+          ptySocket &&
+          ptySocket.readyState === 1 &&
+          supportsPtyFullscreen()
+        );
+        btn.style.display = canShow ? "" : "none";
+        const inFs = isPtyPanelFullscreen();
+        const lockSupported = supportsPtyKeyboardLock();
+        btn.setAttribute("aria-pressed", inFs ? "true" : "false");
+        if (inFs) {
+          btn.textContent = ptyKeyLockActive ? "Unlock keys" : "Exit fullscreen";
+        } else {
+          btn.textContent = lockSupported ? "Capture keys" : "Fullscreen";
+        }
+        btn.title = lockSupported
+          ? "Fullscreen and capture Ctrl+W, Ctrl+T, Ctrl+N, and Esc for the terminal (hold Esc to exit)."
+          : "Fullscreen terminal (Chrome/Edge over HTTPS or localhost is required to capture Ctrl+W; Ctrl+Backspace deletes a word).";
+      }
+
+      function releasePtyKeyLock(exitFs) {
+        if (ptyKeyLockActive && navigator.keyboard && typeof navigator.keyboard.unlock === "function") {
+          try { navigator.keyboard.unlock(); } catch (e) {}
+        }
+        ptyKeyLockActive = false;
+        if (exitFs && isPtyPanelFullscreen()) {
+          try {
+            if (typeof document.exitFullscreen === "function") {
+              const res = document.exitFullscreen();
+              if (res && typeof res.catch === "function") res.catch(function () {});
+            } else if (typeof document.webkitExitFullscreen === "function") {
+              document.webkitExitFullscreen();
+            }
+          } catch (e) {}
+        }
+        syncPtyCaptureBtn();
+      }
+
+      async function togglePtyKeyCapture() {
+        if (isPtyPanelFullscreen()) {
+          releasePtyKeyLock(true);
+          setScreenFeedback("Exited fullscreen key capture", "muted");
+          if (ptyTerm) ptyTerm.focus();
+          return;
+        }
+        if (!ptySocket || ptySocket.readyState !== 1 || !ptyAuthenticated || !supportsPtyFullscreen()) {
+          return;
+        }
+        const panel = document.getElementById("screen-panel");
+        try {
+          const fsPromise = typeof panel.requestFullscreen === "function"
+            ? panel.requestFullscreen()
+            : panel.webkitRequestFullscreen();
+          if (fsPromise && typeof fsPromise.then === "function") {
+            await fsPromise;
+          }
+        } catch (err) {
+          setScreenFeedback(
+            "Could not enter fullscreen: " + (err && err.message ? err.message : String(err)),
+            "state-warn"
+          );
+          syncPtyCaptureBtn();
+          return;
+        }
+        if (supportsPtyKeyboardLock()) {
+          try {
+            await navigator.keyboard.lock(PTY_KEY_LOCK_CODES);
+            ptyKeyLockActive = true;
+            setScreenFeedback(
+              "Fullscreen key capture active (Ctrl+W/T/N -> PTY; hold Esc to exit)",
+              "state-ok"
+            );
+          } catch (err) {
+            ptyKeyLockActive = false;
+            setScreenFeedback(
+              "Fullscreen active, but browser blocked Keyboard Lock (use Ctrl+Backspace or Alt+Backspace)",
+              "state-warn"
+            );
+          }
+        } else {
+          ptyKeyLockActive = false;
+          setScreenFeedback(
+            "Fullscreen active (use HTTPS in Chrome/Edge to capture Ctrl+W; Ctrl+Backspace deletes a word)",
+            "muted"
+          );
+        }
+        syncPtyCaptureBtn();
+        if (ptyTerm) ptyTerm.focus();
+      }
+
       function applyPtySize(size) {
         ptyTerm.resize(size.cols, size.rows);
         if (ptyFitted) return;
@@ -8352,6 +8518,7 @@
             interactive ? "state-ok" : "state-warn"
           );
           document.getElementById("screen-pty-fit-btn").style.display = (interactive && ptyFitAddon) ? "" : "none";
+          syncPtyCaptureBtn();
           if (interactive) ptyTerm.focus();
         });
 
@@ -8372,6 +8539,7 @@
           setScreenFeedback("Live PTY disconnected", "state-warn");
           document.getElementById("screen-pty-fit-btn").style.display = "none";
           document.getElementById("screen-pty-reconnect-btn").style.display = "";
+          releasePtyKeyLock(true);
         });
 
         ptyTerm.attachCustomKeyEventHandler(function (ev) {
@@ -10225,7 +10393,33 @@
         setScreenMode("pty");
       });
       document.getElementById("screen-pty-fit-btn").addEventListener("click", togglePtyFit);
+      document.getElementById("screen-pty-capture-btn").addEventListener("click", togglePtyKeyCapture);
       document.getElementById("screen-pty-reconnect-btn").addEventListener("click", connectPty);
+
+      function handlePtyFullscreenChange() {
+        if (!isPtyPanelFullscreen() && ptyKeyLockActive) {
+          if (navigator.keyboard && typeof navigator.keyboard.unlock === "function") {
+            try { navigator.keyboard.unlock(); } catch (e) {}
+          }
+          ptyKeyLockActive = false;
+        }
+        syncPtyCaptureBtn();
+        if (screenMode === "pty" && ptyTerm) {
+          ptyTerm.focus();
+        }
+      }
+      document.addEventListener("fullscreenchange", handlePtyFullscreenChange);
+      document.addEventListener("webkitfullscreenchange", handlePtyFullscreenChange);
+      window.addEventListener("beforeunload", function (ev) {
+        if (shouldGuardPtyUnload({
+          screenMode: screenMode,
+          ptyInteractive: ptyAuthenticated,
+          ptyReadyState: ptySocket ? ptySocket.readyState : -1
+        })) {
+          ev.preventDefault();
+          ev.returnValue = "";
+        }
+      });
       document.getElementById("screen-pty-pause-btn").addEventListener("click", function () {
         if (!authenticated || !selectedTerminalKey) return;
         const tkey = selectedTerminalKey;
@@ -11733,7 +11927,7 @@
             screenMode === "pty" && active && active.closest && active.closest("#screen-pty-stage")
           );
           const isEditingReply = active && active.hasAttribute && active.hasAttribute("data-reply-input");
-          if (!isEditingReply && !isInPty) {
+          if (!isEditingReply && !isInPty && !isPtyPanelFullscreen()) {
             closeScreen();
           }
         }
